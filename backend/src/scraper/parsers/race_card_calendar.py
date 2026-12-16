@@ -131,3 +131,36 @@ def parse_race_ids_from_card_calendar(
     else:
         logger.info("Extracted %d race IDs from race-card calendar", len(race_ids))
     return race_ids
+
+
+_POST_TIME_RE = re.compile(r"(\d{1,2}):(\d{2})")
+
+
+def parse_post_times_from_card_calendar(
+    html: str, date: str, *, include_nar: bool = False
+) -> dict[str, str]:
+    """race_list_sub.html → ``{race_id: 発走時刻}``。
+
+    時刻は各 ``li.RaceList_DataItem`` の ``span.RaceList_Itemtime`` ("09:50")。
+    返り値は ``date`` と合わせた JST の ISO 8601 (``2026-12-13T09:50:00+09:00``)。
+    時刻の取れない行は落とす (発走 N 分前を決められないため)。
+    """
+    soup = BeautifulSoup(html, "lxml")
+    out: dict[str, str] = {}
+    for li in soup.select("li.RaceList_DataItem"):
+        race_id = None
+        for a in li.find_all("a", href=True):
+            m = _RACE_ID_QS_RE.search(a["href"])
+            if m:
+                race_id = m.group(1)
+                break
+        if race_id is None or race_id in out:
+            continue
+        if not include_nar and not _is_central_race(race_id):
+            continue
+        span = li.select_one(".RaceList_Itemtime")
+        tm = _POST_TIME_RE.search(span.get_text()) if span is not None else None
+        if tm is None:
+            continue
+        out[race_id] = f"{date}T{int(tm.group(1)):02d}:{tm.group(2)}:00+09:00"
+    return out

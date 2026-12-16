@@ -90,6 +90,46 @@ uv run python -m jobs.ingest_odds --oldest-first
 次回以降 7 種類を試し直しません。発走前のライブ行（`is_confirmed=0`）は
 完了扱いにせず、確定値で上書きします。
 
+### 発走前オッズの記録（開催日に自動）
+
+`race_odds` は確定値で上書きされるので、**買う時点のオッズは別ジョブで残す**。
+`jobs.capture_odds` が当日の全レースについて、発走 30 / 10 / 5 / 3 分前の単複と、
+5 分前の全券種を `odds.db` の `race_odds_snapshots` に追記する。なぜ要るかは
+[ai-model.md「OOS 実測」](ai-model.md#oos-実測)。
+
+```bash
+# 予定だけ見る（取得しない）
+KEIBA_TLS_RELAX_STRICT=1 uv run python -m jobs.capture_odds --dry-run
+# 今日の分を取る。最終レースの 3 分前まで常駐する
+KEIBA_TLS_RELAX_STRICT=1 uv run python -m jobs.capture_odds
+```
+
+開催の無い日はレース一覧を 1 回取って終わるので、タスク スケジューラで毎朝起動してよい。
+ログは `data/logs/capture-odds-YYYYMMDD.log`。`<repo>` はこのリポジトリの絶対パスに置き換える。
+
+```powershell
+# 登録（毎朝 9:00。PC が起きていてログオン中でないと取れない）
+schtasks /Create /TN keiba-capture-odds /SC DAILY /ST 09:00 /F /TR "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File <repo>\scripts\capture-odds.ps1"
+# 今日の分を止める（実行中のジョブを終了する）
+schtasks /End /TN keiba-capture-odds
+# 解除
+schtasks /Delete /TN keiba-capture-odds /F
+```
+
+**画面・API の停止スイッチはこのジョブに届かない**（停止フラグはプロセス内なので、別プロセスの
+uvicorn から立てても見えない）。止めるのは `schtasks /End` か、手で起動したなら Ctrl-C。
+
+| 項目 | 中身 |
+|---|---|
+| リクエスト数 | 1 レース 10 回（単複 4 回 + 5 分前に残り 6 券種）。1 日 36 レースで 360 回 |
+| 遅れて起動したとき | 予定を 60 秒以上過ぎた時点は取らない（別の時点の値になるため） |
+| 発走時刻の出どころ | 朝に 1 回読むレース一覧の時刻欄（失敗したら 5 分おきに 3 回まで）。出馬表の確定前は空なので、**前日以前に回しても取れない**。当日に発走時刻が変わっても追従しない |
+| keiba.db への影響 | 触らない |
+| odds.db への影響 | 開催日は一日中書く。**同じ日に WSL から `ingest_odds` を流さない**（/mnt/c 越しに 2 つの OS から同じ SQLite へ同時に書くことになる） |
+
+溜まった snapshot と確定値の差は `uv run python -m scripts.odds_timing_gap` で測る。
+**その日の結果を `ingest_range` で入れるまで、そのレースは集計に入らない。**
+
 ### 即時停止
 
 実行中のスクレイピングは UI、API、環境変数の 3 通りで停止できます。
@@ -237,7 +277,7 @@ SQLite ファイルを素の `cp` で複製する場合は、書き込みプロ�
 | 対象 | 推奨頻度 | 備考 |
 |---|---|---|
 | `data/keiba.db`（SQLite） | 取り込み完了直後 + 週次 | `keiba-backup` で `data/backups/keiba-*.db` に保存。スキーマは Alembic 管理 |
-| `data/odds.db`（確定オッズ） | 取り込み完了直後 | `keiba-backup` で `data/backups/odds-*.db` に保存。再スクレイプ可能なため優先度は中 |
+| `data/odds.db`（オッズ） | 取り込み完了直後 + 開催日の後 | `keiba-backup` で `data/backups/odds-*.db` に保存。確定オッズは再スクレイプできるが、**`race_odds_snapshots`（発走前の値）はレース後に取り直せない** |
 | `data/models/`（モデルファイル） | 月次再学習後 + 重要モデル随時 | active モデルは失うと再学習が必要 |
 | `data/raw/<yyyy>/<mm>/`（レース結果 HTML） | 任意 | 再フェッチ可能なため低優先。misc/ は ingest_range が自動削除するためバックアップ対象外 |
 
@@ -320,7 +360,7 @@ cd frontend
 pnpm install
 ```
 
-`uv sync` で SQLAlchemy / Alembic / pandas / numpy / scikit-learn / FastAPI / uvicorn / pydantic-settings を含む全依存関係がインストールされます（NN 学習・推論には `uv sync --extra nn` で torch / lightning を追加）。`alembic upgrade head` を実行すると `data/keiba.db` に全 10 テーブル（races / horses / jockeys / trainers / entries / payouts / scrape_log / model_runs / bet_records / simulation_runs）が作成されます。確定オッズ用の `data/odds.db`（race_odds テーブル）は Alembic 管理外で、`db/odds_db.py` が初回アクセス時に自動作成します。
+`uv sync` で SQLAlchemy / Alembic / pandas / numpy / scikit-learn / FastAPI / uvicorn / pydantic-settings を含む全依存関係がインストールされます（NN 学習・推論には `uv sync --extra nn` で torch / lightning を追加）。`alembic upgrade head` を実行すると `data/keiba.db` に全 10 テーブル（races / horses / jockeys / trainers / entries / payouts / scrape_log / model_runs / bet_records / simulation_runs）が作成されます。オッズ用の `data/odds.db`（race_odds / race_odds_snapshots）は Alembic 管理外で、`db/odds_db.py` が初回アクセス時に自動作成します。
 
 既存 DB を持つ場合（例: 途中のリビジョンまで適用済みの DB を使い続けている場合）も同じコマンドで差分のみ適用されます。
 

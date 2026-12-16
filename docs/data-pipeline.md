@@ -19,6 +19,8 @@
 確定オッズだけは `db.netkeiba.com` ではなく `race.netkeiba.com` の JSON API を叩く。**取り込みは別ジョブ**（`jobs/ingest_odds`）で、書き先も `keiba.db` ではなく `odds.db`。
 レート制御・robots・停止フラグは他と同じ `NetkeibaClient` を通る。回し方は [operations.md](operations.md) の「確定オッズの取り込み」。
 
+同じ API は発走前にも叩く（`status="middle"` のライブ値）。出馬表の取り込みが叩くほか、`jobs/capture_odds` が開催日に発走 30 / 10 / 5 / 3 分前を叩いて `race_odds_snapshots` に残す。発走時刻は `race.netkeiba.com/top/race_list_sub.html` の `span.RaceList_Itemtime`、出馬表なら `RaceData01` の「HH:MM発走」から取る。どちらも出馬表の確定前は空。
+
 騎手・調教師の詳細ページは現状未実装。名前は race_result HTML から取得し COALESCE upsert している。
 
 ### 取得対象範囲
@@ -59,7 +61,7 @@ netkeiba へのアクセスは以下のルールを厳守する。
 | 最小間隔 | 3 秒 |
 | ジッター範囲 | 3〜6 秒（一様乱数で加算） |
 | 夜間帯（22:00〜翌 5:00 JST）| 5 秒以上 |
-| 並列リクエスト数 | 1（直列のみ） |
+| 並列リクエスト数 | 1（直列のみ）。例外は開催日の `capture_odds`（下記） |
 
 ```python
 # レート制御の疑似コード（実装は scraper/rate_limiter.py）
@@ -72,6 +74,11 @@ async def rate_limited_get(url: str) -> str:
     await asyncio.sleep(wait)
     return await http_client.get(url)
 ```
+
+`capture_odds` は別プロセスで自分のレート制御を持つので、開催日に画面から出馬表を取ると
+netkeiba への流れが 2 本になる。許しているのは量が小さいから: 1 日 360 回（平均 1 分に 1 回未満）、
+一度に続けて叩くのは 5 分前の 7 回まで。**常駐する取得を増やすときは、この例外を広げずに
+プロセスをまたぐ制御を先に入れる。**
 
 ### リトライポリシー
 

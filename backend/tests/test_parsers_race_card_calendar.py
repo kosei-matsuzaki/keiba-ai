@@ -8,6 +8,7 @@ import pytest
 
 from scraper.parsers.race_card_calendar import (
     ParseError,
+    parse_post_times_from_card_calendar,
     parse_race_ids_from_card_calendar,
 )
 
@@ -114,3 +115,24 @@ def test_central_only_filter_inline() -> None:
     assert "202644010103" not in race_ids
 
 
+def test_post_times_from_race_day_list() -> None:
+    html = (FIXTURES / "race_card_calendar_20261213.html").read_text(encoding="utf-8")
+    times = parse_post_times_from_card_calendar(html, "2026-12-13")
+    assert len(times) == 36
+    assert times["202606050401"] == "2026-12-13T09:50:00+09:00"
+    assert set(times) == set(parse_race_ids_from_card_calendar(html))
+
+
+def test_post_times_skip_rows_without_time() -> None:
+    """出馬表確定前の一覧は時刻欄が空。その行は落とす。"""
+    html = """
+    <ul><li class="RaceList_DataItem">
+      <a href="../race/shutuba.html?race_id=202606050501&rf=race_list">
+        <span class="RaceList_Itemtime"> </span></a></li>
+    <li class="RaceList_DataItem">
+      <a href="../race/shutuba.html?race_id=202606050511&rf=race_list">
+        <span class="RaceList_Itemtime">15:25 </span></a></li></ul>
+    """
+    assert parse_post_times_from_card_calendar(html, "2026-12-19") == {
+        "202606050511": "2026-12-19T15:25:00+09:00"
+    }
