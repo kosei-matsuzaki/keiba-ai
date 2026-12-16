@@ -83,9 +83,8 @@ const mockPredictions: BulkPredictionsResponse = {
       top_horses: [
         { post_position: 6, horse_name: 'テスト馬A', win_prob: 0.4, odds_win: 3.5, win_ev: 1.4 },
       ],
-      buy_count: 2,
     },
-    '209906010102': { top_horses: [], buy_count: 0 },
+    '209906010102': { top_horses: [] },
   },
 };
 

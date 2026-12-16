@@ -158,8 +158,6 @@ export interface TopHorse {
 
 export interface RacePredictionSummary {
   top_horses: TopHorse[];
-  /** 単勝 EV > 1.1 の馬の頭数 (出走馬全体)。一覧で「買い候補あり」を示す。 */
-  buy_count: number;
 }
 
 export interface BulkPredictionsResponse {

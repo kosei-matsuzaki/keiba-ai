@@ -175,8 +175,7 @@ class TopHorse(BaseModel):
     post_position: int | None
     horse_name: str | None
     win_prob: float
-    # 一覧で「買い候補があるレース」を判別するために単勝オッズと EV も返す。
-    # これが無いとフロントは EV を計算できず、詳細を全部開くまで分からない。
+    # 表示用。EV は買う/買わないの判定には使わない (docs/ai-model.md「推奨ベットルール」)。
     odds_win: float | None = None
     win_ev: float | None = None
 
@@ -184,9 +183,6 @@ class TopHorse(BaseModel):
 class RacePredictionSummary(BaseModel):
     """1 レース分の top-N 馬情報。entries が無い or モデル無しは top_horses=[]。"""
     top_horses: list[TopHorse]
-    # 単勝 EV > 1.1 の馬の頭数 (top_n に関係なく出走馬全体で数える)。
-    # 一覧に「◎ 2」のように出して、開くべきレースを選べるようにする。
-    buy_count: int = 0
 
 
 class BulkPredictionsResponse(BaseModel):

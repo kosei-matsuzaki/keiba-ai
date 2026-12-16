@@ -44,9 +44,6 @@ router = APIRouter()
 
 _BULK_MAX_RACE_IDS = 100
 
-# 単勝 EV > この値の馬を「買い候補」とする。UI 側の BUY バッジと同じ基準。
-_BUY_EV_THRESHOLD = 1.1
-
 
 def _win_ev(odds_map: dict[str, float], horse_id: str, win_prob: float) -> float | None:
     """単勝 EV = 単勝確率 × 単勝オッズ。オッズ未確定なら None。"""
@@ -134,13 +131,6 @@ def get_bulk_predictions(
         # モデル側で標準化される可能性があるため、生値を使う）
         odds_map = _odds_win_map(session, race_id)
 
-        # buy_count は top_n ではなく出走馬全体で数える
-        buy_count = 0
-        for _, row in pred_df.iterrows():
-            ev = _win_ev(odds_map, str(row["horse_id"]), float(row["win_prob"]))
-            if ev is not None and ev > _BUY_EV_THRESHOLD:
-                buy_count += 1
-
         top_horses = []
         for _, row in top_rows.iterrows():
             hid = str(row["horse_id"])
@@ -153,9 +143,7 @@ def get_bulk_predictions(
                 win_ev=_win_ev(odds_map, hid, win_prob),
             ))
 
-        result[race_id] = RacePredictionSummary(
-            top_horses=top_horses, buy_count=buy_count
-        )
+        result[race_id] = RacePredictionSummary(top_horses=top_horses)
 
     return BulkPredictionsResponse(predictions=result)
 

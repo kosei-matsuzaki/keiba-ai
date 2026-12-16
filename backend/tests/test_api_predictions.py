@@ -257,14 +257,13 @@ def test_bulk_predictions_success(
         assert "post_position" in h
 
 
-def test_bulk_predictions_includes_ev_and_buy_count(
+def test_bulk_predictions_includes_odds_and_ev(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """一覧で「買い候補あり」を出すため、単勝オッズ・EV・買い候補数が返ること。
+    """単勝オッズと EV (表示用) が返り、EV で買い候補を数えないこと。
 
-    seed: odds_win = 5.0, 6.0, 7.0 / win_prob = 0.4, 0.3, 0.2
-      → EV = 2.0, 1.8, 1.4 (いずれも 1.1 超) なので buy_count = 3。
+    seed: odds_win = 5.0, 6.0, 7.0 / win_prob = 0.4, 0.3, 0.2 → EV = 2.0, 1.8, 1.4。
     """
     from core.paths import db_path
     from db.session import make_engine, session_scope
@@ -293,7 +292,7 @@ def test_bulk_predictions_includes_ev_and_buy_count(
 
     assert resp.status_code == 200
     summary = resp.json()["predictions"][RACE_ID]
-    assert summary["buy_count"] == 3
+    assert "buy_count" not in summary  # EV は買う/買わないの判定に使わない
 
     top = summary["top_horses"]
     assert top[0]["odds_win"] == pytest.approx(5.0)
@@ -305,7 +304,7 @@ def test_bulk_predictions_ev_is_null_without_odds(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """オッズ未確定なら EV は null、買い候補も 0 になること。"""
+    """オッズ未確定なら EV は null になること。"""
     from core.paths import db_path
     from db.models.entry import Entry as EntryModel
     from db.session import make_engine, session_scope
@@ -335,5 +334,4 @@ def test_bulk_predictions_ev_is_null_without_odds(
         resp = client.get(f"/api/predictions/bulk?race_ids={RACE_ID}&top_n=3")
 
     summary = resp.json()["predictions"][RACE_ID]
-    assert summary["buy_count"] == 0
     assert all(h["win_ev"] is None and h["odds_win"] is None for h in summary["top_horses"])
