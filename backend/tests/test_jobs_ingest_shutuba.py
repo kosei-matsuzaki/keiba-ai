@@ -719,3 +719,32 @@ async def test_idempotency_same_date_multiple_runs(
         assert e.finish_position is None, (
             f"冪等実行後に finish_position が NULL でなくなった: {e}"
         )
+
+
+@pytest.mark.asyncio
+async def test_live_odds_snapshot_carries_post_time(db_session, tmp_path, monkeypatch):
+    """出馬表から取った発走時刻が、ライブオッズの snapshot に付くこと。"""
+    import httpx
+
+    from db.odds_db import init_odds_db, load_odds_snapshots, make_odds_engine, odds_session_scope
+
+    monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
+    settings = Settings(rate_min_seconds=0.0, rate_max_seconds=0.0)
+    client = NetkeibaClient(
+        AsyncRateLimiter(settings), RobotsCache("TestAgent"), httpx.AsyncClient(), settings
+    )
+    real_shutuba = (FIXTURES / "shutuba_202606050401.html").read_text(encoding="utf-8")
+    odds_json = '{"status":"middle","data":{"odds":{"1":{"01":["5.5","","3"]}}}}'
+    client.fetch = _build_fake_fetch_with_live_odds(  # type: ignore[method-assign]
+        CARD_CALENDAR_HTML, real_shutuba, odds_json
+    )
+    odds_engine = make_odds_engine(tmp_path / "odds.db")
+    init_odds_db(odds_engine)
+
+    await run_ingest_shutuba(
+        None, client, db_session, race_ids=["202606050401"], odds_engine=odds_engine
+    )
+
+    with odds_session_scope(odds_engine) as s:
+        snaps = load_odds_snapshots(s, "202606050401", "単勝")
+    assert [post for _, post, _ in snaps] == ["2026-12-13T09:50:00+09:00"]

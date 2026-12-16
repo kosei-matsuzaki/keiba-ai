@@ -449,3 +449,17 @@ class TestSyntheticR1:
     def test_popularity_none_before_race(self, parsed_synthetic_r1):
         for e in parsed_synthetic_r1.entries:
             assert e.popularity is None
+
+
+def test_post_time_from_real_shutuba() -> None:
+    html = (FIXTURES / "shutuba_202606050401.html").read_text(encoding="utf-8")
+    parsed = parse_shutuba(html, "202606050401")
+    assert parsed.post_time == "2026-12-13T09:50:00+09:00"
+
+
+def test_post_time_follows_date_filled_in_later() -> None:
+    """ingest が --date で日付を補ったときも発走時刻が組み立つこと。"""
+    html = (FIXTURES / "shutuba_202606050401.html").read_text(encoding="utf-8")
+    parsed = parse_shutuba(html, "202606050401")
+    parsed.date = "2026-12-20"
+    assert parsed.post_time == "2026-12-20T09:50:00+09:00"

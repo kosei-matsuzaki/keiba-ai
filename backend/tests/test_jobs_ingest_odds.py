@@ -10,6 +10,7 @@ import pytest
 from db.odds_db import (
     fetched_bet_types,
     init_odds_db,
+    load_odds_snapshots,
     load_race_odds,
     make_odds_engine,
     odds_session_scope,
@@ -178,3 +179,24 @@ async def test_no_odds_writes_sentinel_and_skips_on_rerun(engine) -> None:
     client2 = FakeClient({t: empty for t in (1, 3, 4, 5, 6, 7, 8)})
     assert await _ingest_race(client2, engine, RID) == "resumed_skip"
     assert client2.calls == []
+
+
+async def test_live_ingest_keeps_snapshots_that_backfill_cannot_overwrite(engine) -> None:
+    """ライブ取得は snapshot を残し、確定バックフィルの後も判断時点の値が読めること。"""
+    post = "2026-12-19T10:00:00+09:00"
+    await ingest_live_odds_for_race(FakeClient(_live_feed()), engine, RID, post_time=post)
+    await _ingest_race(FakeClient(_full_feed()), engine, RID)
+
+    with odds_session_scope(engine) as s:
+        assert load_race_odds(s, RID)["単勝"]["1"] == [2.0, 0.0, 1]  # 確定値
+        snaps = load_odds_snapshots(s, RID, "単勝")
+    assert len(snaps) == 1
+    _, snap_post, combos = snaps[0]
+    assert snap_post == post
+    assert combos["1"] == [2.4, 0.0, 1]  # 発走前の値
+
+
+async def test_live_ingest_after_post_does_not_record_snapshot(engine) -> None:
+    await ingest_live_odds_for_race(FakeClient(_full_feed()), engine, RID)
+    with odds_session_scope(engine) as s:
+        assert load_odds_snapshots(s, RID, "単勝") == []

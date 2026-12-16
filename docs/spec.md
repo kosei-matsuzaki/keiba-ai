@@ -131,7 +131,7 @@
 ├── data/                      # ローカルデータ（.gitignore 対象）
 │   ├── raw/                   # HTML キャッシュ（<yyyy>/<mm>/<race_id>.html）
 │   ├── keiba.db               # SQLite DB 本体
-│   ├── odds.db                # 確定オッズ DB（race_odds テーブル、keiba.db と分離）
+│   ├── odds.db                # オッズ DB（race_odds / race_odds_snapshots、keiba.db と分離）
 │   └── models/                # 学習済みモデル（<YYYYMMDDTHHMMSS>-nn/{model.pt, meta.json, ...}）
 │
 └── scripts/                   # 運用スクリプト
@@ -195,7 +195,7 @@ SQLite を使用する。ORM は SQLAlchemy 2.x DeclarativeBase + naming_convent
 
 ### スキーマ定義
 
-keiba.db の 10 テーブル全て ORM 化されている（`races` / `horses` / `jockeys` / `trainers` / `entries` / `payouts` / `scrape_log` / `model_runs` / `bet_records` / `simulation_runs`）。このほか確定オッズは別ファイル `data/odds.db` の `race_odds` テーブル（`db/odds_db.py`。Alembic 管理外・`is_confirmed` 列でライブ snapshot と確定値を区別）に保持する。以下は主要テーブルのスキーマ抜粋。
+keiba.db の 10 テーブル全て ORM 化されている（`races` / `horses` / `jockeys` / `trainers` / `entries` / `payouts` / `scrape_log` / `model_runs` / `bet_records` / `simulation_runs`）。このほかオッズは別ファイル `data/odds.db`（`db/odds_db.py`。Alembic 管理外）に置く。`race_odds` は (race, 券種) ごとの最新値で、`is_confirmed` 列でライブと確定値を区別し、ライブは確定値で上書きされる。発走前の時系列は上書きされない `race_odds_snapshots`（主キー race, 券種, `fetched_at`、`post_time` 付き）に残す。以下は主要テーブルのスキーマ抜粋。
 
 ```sql
 -- レース基本情報

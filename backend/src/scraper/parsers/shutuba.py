@@ -87,6 +87,8 @@ from scraper.parsers.common import (
 
 logger = get_logger(__name__)
 
+_POST_TIME_RE = re.compile(r"(\d{1,2}):(\d{2})\s*発走")
+
 _DATE_RE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
 
 # race.netkeiba.com の出馬表ページの race_class/name 判定用。
@@ -149,7 +151,16 @@ class ParsedShutuba:
     track_condition: str | None = None  # 馬場状態。開催当日に公表（開催前は None）
     race_class: str | None = None
     name: str | None = None
+    # RaceData01 の "HH:MM発走"。日付は ingest が --date で後から補うことがあるので別に持つ。
+    post_clock: str | None = None
     entries: list[ShutubaEntry] = field(default_factory=list)
+
+    @property
+    def post_time(self) -> str | None:
+        """発走時刻 (JST ISO 8601)。日付と時刻の両方があるときだけ。"""
+        if self.date is None or self.post_clock is None:
+            return None
+        return f"{self.date}T{self.post_clock}:00+09:00"
 
 
 def _build_col_aliases(col: dict[str, int]) -> dict[str, int]:
@@ -223,6 +234,10 @@ def _parse_header(soup: BeautifulSoup, result: ParsedShutuba, race_id: str) -> N
     tc_m = TRACK_CONDITION_RE.search(search_area)
     if tc_m:
         result.track_condition = tc_m.group(1)
+
+    pt_m = _POST_TIME_RE.search(racedata01.get_text(" ", strip=True)) if racedata01 else None
+    if pt_m:
+        result.post_clock = f"{int(pt_m.group(1)):02d}:{pt_m.group(2)}"
 
     # --- レース名 ---
     for cls in ("RaceName", "RaceTitle", "race_name"):

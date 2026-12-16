@@ -5,8 +5,8 @@ a consistent, WAL-aware snapshot **while the DB is in use** — safe to run duri
 an active ingest. Plain ``cp`` of a live DB can capture a torn WAL state, so it
 is intentionally avoided.
 
-Targets keiba.db (irreplaceable race/entry data) and odds.db (re-scrapeable but
-large). Each DB keeps the newest ``--keep`` generations; older snapshots are
+Targets keiba.db (irreplaceable race/entry data) and odds.db (confirmed odds are
+re-scrapeable, but the pre-race snapshots in it are not). Each DB keeps the newest ``--keep`` generations; older snapshots are
 pruned. Backups land in ``data/backups/<name>-<YYYYMMDD-HHMMSS>.db``.
 
 Usage:

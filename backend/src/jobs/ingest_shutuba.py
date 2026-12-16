@@ -323,7 +323,9 @@ async def _ingest_race_ids(
             # odds_engine があれば全馬券の実オッズを odds.db に保存しつつ、type=1
             # 由来の単勝オッズ・人気を entries へ反映する（1 経路で両方取得）。
             if odds_engine is not None:
-                live_odds = await ingest_live_odds_for_race(client, odds_engine, race_id)
+                live_odds = await ingest_live_odds_for_race(
+                    client, odds_engine, race_id, post_time=parsed.post_time
+                )
             else:
                 live_odds = await _fetch_live_win_odds(client, race_id)
             _merge_live_odds(parsed, live_odds)

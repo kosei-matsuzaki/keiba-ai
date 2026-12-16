@@ -41,6 +41,7 @@ from core.logging import configure_logging, get_logger
 from core.paths import db_path
 from db.models.race import Race
 from db.odds_db import (
+    append_odds_snapshot,
     fetched_bet_types,
     init_odds_db,
     make_odds_engine,
@@ -161,6 +162,8 @@ async def ingest_live_odds_for_race(
     client: NetkeibaClient,
     odds_engine,
     race_id: str,
+    *,
+    post_time: str | None = None,
 ) -> dict[int, tuple[float | None, int | None]]:
     """Fetch **live** (発走前) odds for ALL bet types and store them in odds.db.
 
@@ -168,6 +171,8 @@ async def ingest_live_odds_for_race(
       - ``parse_odds_payload(accept_live=True)`` で status="middle" も受理する。
       - resume-skip しない（オッズは変動するので毎回上書きして最新化する）。
       - ``__none__`` sentinel は書かない（未公開のレースは後で再取得すれば埋まる）。
+      - 発走前の値は ``race_odds_snapshots`` にも追記する（``race_odds`` の行は確定
+        バックフィルで上書きされ、判断時点の値が残らないため）。
 
     出馬表 ingest から呼ぶことで、entries.odds_win/popularity（type=1 由来）と
     odds.db の全 combo 実オッズを 1 経路で取得する。ネットワーク/JSON 失敗は
@@ -208,6 +213,10 @@ async def ingest_live_odds_for_race(
                 upsert_race_odds(
                     s, race_id, bet_type, official_dt, combos, is_confirmed=is_confirmed
                 )
+                if not is_confirmed:
+                    append_odds_snapshot(
+                        s, race_id, bet_type, official_dt, combos, post_time=post_time
+                    )
 
     return win_map
 
