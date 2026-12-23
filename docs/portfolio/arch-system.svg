@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 694" width="360" height="694" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic',sans-serif">
+<title>KEIBA AI のシステム構成</title>
+<defs><marker id="keiba-ai-arch-system-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="d-head" d="M0,0.5 L7.5,4 L0,7.5 z" fill="#9aa2b0"/></marker></defs>
+<rect class="d-bg" width="360" height="694" fill="#0f1116"/>
+<rect class="d-frame" x="8" y="112" width="344" height="566" fill="#0a0b0e" stroke="#232733"/>
+<text class="d-frame-label" x="342" y="127" text-anchor="end" font-size="12" fill="#6b7382">自分の PC（外へは送らない）</text>
+<text class="d-tier" x="10" y="22" font-size="12" fill="#6b7382">取得元（外部）</text>
+<rect class="d-ext" x="10.0" y="30" width="166.0" height="46" fill="none" stroke="#363c4b" stroke-dasharray="4 3"/>
+<text class="d-name-ext" x="21.0" y="49" font-size="13" fill="#9aa2b0">db.netkeiba.com</text>
+<text class="d-sub" x="21.0" y="66" font-size="12" fill="#9aa2b0">結果・馬・血統</text>
+<rect class="d-ext" x="184.0" y="30" width="166.0" height="46" fill="none" stroke="#363c4b" stroke-dasharray="4 3"/>
+<text class="d-name-ext" x="195.0" y="49" font-size="13" fill="#9aa2b0">race.netkeiba.com</text>
+<text class="d-sub" x="195.0" y="66" font-size="12" fill="#9aa2b0">全券種のオッズ</text>
+<line class="d-line" x1="60" y1="81" x2="60" y2="107" stroke="#9aa2b0" stroke-width="1.25" marker-end="url(#keiba-ai-arch-system-ah)"/>
+<text class="d-flow" x="72" y="98.0" font-size="12" fill="#9aa2b0">HTML・オッズ JSON</text>
+<text class="d-tier" x="20" y="146" font-size="12" fill="#6b7382">取り込み（Python）</text>
+<rect class="d-box" x="20.0" y="154" width="156.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="31.0" y="173" font-size="13" fill="#e9ecf1">NetkeibaClient</text>
+<text class="d-sub" x="31.0" y="190" font-size="12" fill="#9aa2b0">直列・3 秒以上あける</text>
+<rect class="d-box" x="184.0" y="154" width="156.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="195.0" y="173" font-size="13" fill="#e9ecf1">取り込みジョブ</text>
+<text class="d-sub" x="195.0" y="190" font-size="12" fill="#9aa2b0">画面か CLI から起動</text>
+<rect class="d-box" x="20.0" y="208" width="320" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="31.0" y="227" font-size="13" fill="#e9ecf1">capture_odds</text>
+<text class="d-sub" x="31.0" y="244" font-size="12" fill="#9aa2b0">発走前のオッズを毎朝</text>
+<line class="d-line" x1="60" y1="259" x2="60" y2="285" stroke="#9aa2b0" stroke-width="1.25" marker-end="url(#keiba-ai-arch-system-ah)"/>
+<text class="d-flow" x="72" y="276.0" font-size="12" fill="#9aa2b0">保存・追記</text>
+<text class="d-tier" x="20" y="302" font-size="12" fill="#6b7382">保存（data/）</text>
+<rect class="d-box" x="20.0" y="310" width="156.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="31.0" y="329" font-size="13" fill="#e9ecf1">keiba.db</text>
+<text class="d-sub" x="31.0" y="346" font-size="12" fill="#9aa2b0">レース・払戻・買い目</text>
+<rect class="d-box" x="184.0" y="310" width="156.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="195.0" y="329" font-size="13" fill="#e9ecf1">odds.db</text>
+<text class="d-sub" x="195.0" y="346" font-size="12" fill="#9aa2b0">確定・発走前オッズ</text>
+<rect class="d-box" x="20.0" y="364" width="156.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="31.0" y="383" font-size="13" fill="#e9ecf1">HTML キャッシュ</text>
+<text class="d-sub" x="31.0" y="400" font-size="12" fill="#9aa2b0">取り直しを防ぐ</text>
+<rect class="d-box" x="184.0" y="364" width="156.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="195.0" y="383" font-size="13" fill="#e9ecf1">学習済みモデル</text>
+<text class="d-sub" x="195.0" y="400" font-size="12" fill="#9aa2b0">重み・前処理・温度</text>
+<line class="d-line" x1="60" y1="415" x2="60" y2="441" stroke="#9aa2b0" stroke-width="1.25" marker-start="url(#keiba-ai-arch-system-ah)" marker-end="url(#keiba-ai-arch-system-ah)"/>
+<text class="d-flow" x="72" y="432.0" font-size="12" fill="#9aa2b0">特徴量・重み・記録</text>
+<text class="d-tier" x="20" y="458" font-size="12" fill="#6b7382">API サーバ（127.0.0.1 のみ）</text>
+<rect class="d-box" x="20.0" y="466" width="156.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="31.0" y="485" font-size="13" fill="#e9ecf1">FastAPI</text>
+<text class="d-sub" x="31.0" y="502" font-size="12" fill="#9aa2b0">12 のルーター</text>
+<rect class="d-box" x="184.0" y="466" width="156.0" height="46" fill="#151820" stroke="#363c4b"/>
+<rect class="d-key" x="184.0" y="466" width="3" height="46" fill="#4abdcf"/>
+<text class="d-name" x="195.0" y="485" font-size="13" fill="#e9ecf1">AI 推論</text>
+<text class="d-sub" x="195.0" y="502" font-size="12" fill="#9aa2b0">確率と買い目</text>
+<rect class="d-box" x="20.0" y="520" width="320" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="31.0" y="539" font-size="13" fill="#e9ecf1">ジョブ管理</text>
+<text class="d-sub" x="31.0" y="556" font-size="12" fill="#9aa2b0">学習と取り込みを裏で</text>
+<line class="d-line" x1="60" y1="571" x2="60" y2="597" stroke="#9aa2b0" stroke-width="1.25" marker-start="url(#keiba-ai-arch-system-ah)" marker-end="url(#keiba-ai-arch-system-ah)"/>
+<text class="d-flow" x="72" y="588.0" font-size="12" fill="#9aa2b0">JSON</text>
+<text class="d-tier" x="20" y="614" font-size="12" fill="#6b7382">ブラウザ</text>
+<rect class="d-box" x="20.0" y="622" width="320" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="31.0" y="641" font-size="13" fill="#e9ecf1">React 管理画面</text>
+<text class="d-sub" x="31.0" y="658" font-size="12" fill="#9aa2b0">Vite・TanStack Query</text>
+</svg>

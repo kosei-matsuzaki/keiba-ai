@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 446" width="360" height="446" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic',sans-serif">
+<title>KEIBA AI のアプリケーション構成（バックエンド）</title>
+<defs><marker id="keiba-ai-arch-app-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="d-head" d="M0,0.5 L7.5,4 L0,7.5 z" fill="#9aa2b0"/></marker></defs>
+<rect class="d-bg" width="360" height="446" fill="#0f1116"/>
+<text class="d-tier" x="10" y="22" font-size="12" fill="#6b7382">入口</text>
+<rect class="d-box" x="10.0" y="30" width="166.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="21.0" y="49" font-size="13" fill="#e9ecf1">api</text>
+<text class="d-sub" x="21.0" y="66" font-size="12" fill="#9aa2b0">処理を持たない窓口</text>
+<rect class="d-box" x="184.0" y="30" width="166.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="195.0" y="49" font-size="13" fill="#e9ecf1">jobs</text>
+<text class="d-sub" x="195.0" y="66" font-size="12" fill="#9aa2b0">取り込み・運用の CLI</text>
+<line class="d-line" x1="60" y1="81" x2="60" y2="107" stroke="#9aa2b0" stroke-width="1.25" marker-end="url(#keiba-ai-arch-app-ah)"/>
+<text class="d-flow" x="72" y="98.0" font-size="12" fill="#9aa2b0">呼び出し</text>
+<text class="d-tier" x="10" y="124" font-size="12" fill="#6b7382">ドメインと取得</text>
+<rect class="d-box" x="10.0" y="132" width="166.0" height="46" fill="#151820" stroke="#363c4b"/>
+<rect class="d-key" x="10.0" y="132" width="3" height="46" fill="#4abdcf"/>
+<text class="d-name" x="21.0" y="151" font-size="13" fill="#e9ecf1">ai</text>
+<text class="d-sub" x="21.0" y="168" font-size="12" fill="#9aa2b0">学習・推論・買い目</text>
+<rect class="d-box" x="184.0" y="132" width="166.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="195.0" y="151" font-size="13" fill="#e9ecf1">features</text>
+<text class="d-sub" x="195.0" y="168" font-size="12" fill="#9aa2b0">当日より前だけを見る</text>
+<rect class="d-box" x="10.0" y="186" width="166.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="21.0" y="205" font-size="13" fill="#e9ecf1">services</text>
+<text class="d-sub" x="21.0" y="222" font-size="12" fill="#9aa2b0">精算・回収率の集計</text>
+<rect class="d-box" x="184.0" y="186" width="166.0" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="195.0" y="205" font-size="13" fill="#e9ecf1">scraper</text>
+<text class="d-sub" x="195.0" y="222" font-size="12" fill="#9aa2b0">AI のことを知らない</text>
+<line class="d-line" x1="60" y1="237" x2="60" y2="263" stroke="#9aa2b0" stroke-width="1.25" marker-end="url(#keiba-ai-arch-app-ah)"/>
+<text class="d-flow" x="72" y="254.0" font-size="12" fill="#9aa2b0">ORM で読み書き</text>
+<text class="d-tier" x="10" y="280" font-size="12" fill="#6b7382">db</text>
+<rect class="d-box" x="10.0" y="288" width="340" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="21.0" y="307" font-size="13" fill="#e9ecf1">SQLAlchemy</text>
+<text class="d-sub" x="21.0" y="324" font-size="12" fill="#9aa2b0">テーブル定義とセッション</text>
+<line class="d-line" x1="60" y1="339" x2="60" y2="365" stroke="#9aa2b0" stroke-width="1.25" marker-end="url(#keiba-ai-arch-app-ah)"/>
+<text class="d-flow" x="72" y="356.0" font-size="12" fill="#9aa2b0">設定・券種の定義</text>
+<text class="d-tier" x="10" y="382" font-size="12" fill="#6b7382">core（どの層からも使う）</text>
+<rect class="d-box" x="10.0" y="390" width="340" height="46" fill="#151820" stroke="#363c4b"/>
+<text class="d-name" x="21.0" y="409" font-size="13" fill="#e9ecf1">core</text>
+<text class="d-sub" x="21.0" y="426" font-size="12" fill="#9aa2b0">設定・パス・券種</text>
+</svg>
