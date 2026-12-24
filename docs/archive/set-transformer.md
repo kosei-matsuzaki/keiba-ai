@@ -1,11 +1,19 @@
-# KEIBA AI — Set Transformer（これまでのモデル）
+# 記録 — Set Transformer（Edge への移行前のモデル）
 
-関連ドキュメント: [ai-model.md](ai-model.md) / [spec.md](spec.md) / [design.md](design.md) / [operations.md](operations.md)
+2026-12 まで使用していたニューラルネットワークの仕様と学習方法である。2026-12-25 に [Edge](../ai-model.md) へ完全に移行し、
+画面と API からは除いた。学習済みモデル（`data/models/<日時>-nn/`）と、学習・評価の CLI（`ai/training`、`ai/evaluation`、`features/`）は残している。
+以下の本文は移行前の記述であり、画面、API、設定に関する説明は現在の実装には当てはまらない。
 
-買い候補を選ぶ割安度モデルとは独立した NN である。割安度モデルの説明と回収率の正本は [ai-model.md](ai-model.md) にある。
+## Edge との比較
 
-割安度モデルの導入前から運用している NN である。連系の買い目と、設定・収支・シミュレーションにはこのモデルを使用する。
-重みは 2026-06-13 の学習時のままである。
+同じ期間（2024-10-28〜2026-12-13）の回収率を比較した。Set Transformer の値は 2026-12-17 に再計測した。
+95% 区間は、Edge では開催日単位、Set Transformer ではレース単位のブートストラップで求めた。
+
+| モデル | 買い方 | 複勝 | 単勝 |
+|---|---|---|---|
+| **Edge** | 期待値が基準以上の馬 | **1.162** [1.047–1.271] | **1.270** [1.078–1.480] |
+| Set Transformer | 本命を毎レース購入 | 0.923 [0.897–0.949] | 0.904 [0.851–0.960] |
+| 参考: 1 番人気 | 毎レース購入 | 0.855 | 0.788 |
 
 ## 2 モデルの役割分担
 
@@ -39,7 +47,7 @@
 - **履歴の無いレース**: 初出走馬が 5 割以上のレースは除外せず、判断材料が少ないことを画面に表示する（`features/race_info.py`）。
   除外しても回収率は上がらない
 
-これらの方針を決めた検証は [archive/2026-betting-rules.md](archive/2026-betting-rules.md) を参照。
+これらの方針を決めた検証は [archive/2026-betting-rules.md](2026-betting-rules.md) を参照。
 
 ### EV を使用しない理由
 
@@ -87,7 +95,7 @@ flowchart TD
 
 ## 学習（既定は ROI 志向 = decision-focused）
 
-PyTorch Lightning の `Trainer` で学習する。既定の損失は **`multi`** で、単複の賭けリターン `log_growth` と連系校正 `combo_nll` の加重和により、全馬券を 1 モデルで扱う本番用の目的関数である。モデル選択（early-stopping）も検証 ROI（`valid_tansho_roi`）で行う。これは「ランキング精度を上げても +EV の馬券に直結しない」という隔たりを埋めるためである。回収率は 1 番人気を買う場合を上回るが、1.0 には届かない（→ [ai-model.md「OOS 実測」](ai-model.md#oos-実測)）。
+PyTorch Lightning の `Trainer` で学習する。既定の損失は **`multi`** で、単複の賭けリターン `log_growth` と連系校正 `combo_nll` の加重和により、全馬券を 1 モデルで扱う本番用の目的関数である。モデル選択（early-stopping）も検証 ROI（`valid_tansho_roi`）で行う。これは「ランキング精度を上げても +EV の馬券に直結しない」という隔たりを埋めるためである。回収率は 1 番人気を買う場合を上回るが、1.0 には届かない（→ [ai-model.md「OOS 実測」](../ai-model.md#oos-実測)）。
 
 `--loss` で切り替える。
 
@@ -99,14 +107,14 @@ PyTorch Lightning の `Trainer` で学習する。既定の損失は **`multi`**
 | `flat_ev` | ROI志向（単勝・**デプロイ整合**） | **当時の**賭け方（EV 閾値超えに 1 点定額）を微分可能にしたもの。**その賭け方は既に廃止済み**のため、この損失は現在のデプロイとは整合しない。`gate_i = sigmoid((p_i·o_i − τ)/T)` を「買う/買わない」の連続化とみなし、1 レースの損益 `gate_winner·o_winner − Σ gate_i` の期待値を最大化する。定額配分には複利が無いため、**log-growth ではなく期待損益**を目的関数とする。`--flat-ev-threshold`（既定 1.1）/ `--flat-ev-temp`（既定 0.05）/ `--flat-ev-max-bets`（0=無制限）で調整する。**何も買わなければ損失は 0** となるため、単体では順位の学習が成り立たない。`plackett_luce` 事前学習からの fine-tune を前提とする |
 | `plackett_luce` | 順位（事前学習用） | 着順の起こりやすさを直接モデル化する PL 尤度損失。**二段階学習の事前学習**に使用する（下記） |
 
-実験用に `kelly_deploy`（デプロイ整合 Kelly）もあるが、A/B で本番 tansho ROI が log_growth を下回る（−0.06）と判明しているため、本番では採用していない（着順精度は高い。[archive/2026-betting-rules.md](archive/2026-betting-rules.md)「実験ノブ」）。
+実験用に `kelly_deploy`（デプロイ整合 Kelly）もあるが、A/B で本番 tansho ROI が log_growth を下回る（−0.06）と判明しているため、本番では採用していない（着順精度は高い。[archive/2026-betting-rules.md](2026-betting-rules.md)「実験ノブ」）。
 
 > **Kelly は賭け金の決定からも評価からも廃止した**（2026-08-23。`backtest.py` は 1 点定額のみで、
 > `kelly_bet_size` / `--bet-sizing` / `--bankroll` は存在しない）。ただし **`log_growth` の内部定数
 > `cash_fraction`（旧 `kelly_fraction`）は Kelly ではない**。`W = 1 + c·(p·o − 1)` の `c` にあたり、
 > `c=1` にすると勾配が勝ち馬クロスエントロピーと一致し、ROI 志向でなくなる。本来の意味での Kelly 係数は
 > `kelly_deploy` の `kelly_fraction` のみである（実験用・本番非採用）。廃止の経緯と回帰テスト名は
-> [archive/2026.md](archive/2026.md) を参照。
+> [archive/2026.md](2026.md) を参照。
 
 **`--monitor`（モデル選択指標、すべて最大化）**
 
@@ -127,14 +135,14 @@ PyTorch Lightning の `Trainer` で学習する。既定の損失は **`multi`**
 > **学習時とバックテストで定義の異なる指標がある。** 複勝的中率は、0.503（予想 1 位が 3 着以内）と
 > 0.885（上位 3 頭のうち 1 頭以上）で別の指標である。数値を示すときは必ず出所を書く。世代ごとの実測値と、
 > 9 モデルの test 窓がそれぞれ異なり横並びで比較できない件は
-> [archive/2026.md](archive/2026.md) を参照。
+> [archive/2026.md](2026.md) を参照。
 
 > **推論時は `predict_race(..., session=...)` を必ず渡す。** `session=None` では履歴 GRU の
 > 入力系列が zero になり、着順精度はほぼ変わらないのに単勝回収率が 0.912 → 0.823 に低下する
-> （順位ではなく確率の校正が損なわれる）。経緯は [archive/2026.md](archive/2026.md) を参照。
+> （順位ではなく確率の校正が損なわれる）。経緯は [archive/2026.md](2026.md) を参照。
 
 > **ability-overlay に edge は無い**（最良 0.880 < 本番 0.912、CI [0.58, 1.20]）。odds を除くと
-> スコアがほぼ平坦になり、見かけ上の EV を大量に生むのみだった。実測値は [archive/2026.md](archive/2026.md) を参照。
+> スコアがほぼ平坦になり、見かけ上の EV を大量に生むのみだった。実測値は [archive/2026.md](2026.md) を参照。
 
 ## 単勝確率・複勝確率・連系確率の算出方法
 
@@ -142,12 +150,12 @@ PyTorch Lightning の `Trainer` で学習する。既定の損失は **`multi`**
 - **複勝確率**: スコアの Plackett-Luce モンテカルロで求める（同じ `T` を使用する）
 - **連系確率**: スコアの Plackett-Luce（解析 / モンテカルロ）で求める。`multi`/`combo_nll` で校正済みのため、外部 isotonic は不要
 
-> **PL を使用せず組合せ単位で直接学習すると、当たり組合せの NLL は改善する**（馬連 −0.10 / 馬単 −0.11 / ワイド −0.06 / 三連複 −0.03、拡大窓の交差適合・6,000 レース）。ただし、**市場に劣る点は変わらず**、NN を再学習するたびに交差適合も再実行する運用が必要なため、採用していない。実験は `backend/scripts/combo_direct_vs_pl_production.py`、数値は [archive/2026.md](archive/2026.md) を参照。
+> **PL を使用せず組合せ単位で直接学習すると、当たり組合せの NLL は改善する**（馬連 −0.10 / 馬単 −0.11 / ワイド −0.06 / 三連複 −0.03、拡大窓の交差適合・6,000 レース）。ただし、**市場に劣る点は変わらず**、NN を再学習するたびに交差適合も再実行する運用が必要なため、採用していない。実験は `backend/scripts/combo_direct_vs_pl_production.py`、数値は [archive/2026.md](2026.md) を参照。
 
 `T` は **勝ち馬の NLL 最小化**で決める（`TemperatureScaler.fit_calibration`）。単勝の softmax と
 複勝の PL に**同じ T** を使用するため、「単勝は 100% なのに複勝はほぼ一様」という矛盾が
 構造的に起きない。旧実装は payback のグリッド探索で T を選んでいたため、`T_win=0.133` とグリッドの端の値が選ばれ、
-本命の確率が 0.999999 になっていた（経緯は [archive/2026.md](archive/2026.md)）。
+本命の確率が 0.999999 になっていた（経緯は [archive/2026.md](2026.md)）。
 
 ## 特徴量カタログ
 
@@ -354,10 +362,59 @@ backtest は回収率と併せて、**`log_loss` / `market_log_loss`**（本命�
 
 学習完了後、モデルは `data/models/<YYYYMMDDTHHMMSS>-nn/` に自動保存され、`model_runs` テーブルに `is_active=0` で登録される（アクティブ化は `registry.set_active_by_id` / 管理画面）。
 
+## 再学習の手順
+
+連系の買い目、収支、シミュレーションに使用するモデルを、月に 1 回を目安に再学習する。1〜2 年分以上のデータが必要である。
+
+1. 最新の結果を取り込む
+2. 二段階で学習する（順位の事前学習 → 回収率を重視した追加の学習）
+3. `--persist` を付けて評価する
+4. 使用中のモデルより改善していれば、active に切り替える
+5. netkeiba の利用規約と `robots.txt` を確認する
+
+```bash
+# 2. 学習
+uv run python -m ai.training.train_nn --loss plackett_luce --monitor valid_ndcg3 \
+    --train-end 2025-12-31 --valid-months 12 --test-months 6
+uv run python -m ai.training.train_nn --loss multi --monitor valid_tansho_roi \
+    --init-from ../data/models/<事前学習の日時>-nn \
+    --train-end 2025-12-31 --valid-months 12 --test-months 6
+
+# 3. 評価（--baseline favorite を付けると、1 番人気を買い続けた場合との差も表示する）
+uv run python -m ai.evaluation.backtest --model ../data/models/<日時>-nn --persist
+
+# 4. 切り替え（id は GET /api/models で確認する）
+curl -X POST http://127.0.0.1:8765/api/models/{id}/activate
+```
+
+- **`--train-end` は学習の終了日ではなく、期間を分割する基準日である。** 引数、損失、監視指標の正本は
+  [学習 CLI](#学習-cli) とする
+- **学習の直後に、必ず `--persist` を付けて評価する。** 学習時に保存される指標は、対象のレースも定義もアプリの画面と異なる。
+  `--persist` は、アプリと同じ買い方で計測した値に置き換える
+- 評価の期間は、省略するとモデルが学習に使用していない期間になる。学習期間と重なる期間を指定した場合、`--persist` は保存しない
+- 評価と切り替えは、Model 画面のモデル一覧の「⋯」メニューからも実行できる。5,000 レースの評価に 10 分前後かかる
+- 回収率は再計測するたびに変わる。現在の値は [ai-model.md「OOS 実測」](../ai-model.md#oos-実測)を参照する
+
+### モデルの保存先
+
+`data/models/<UTC の日時>-nn/` に保存する。`<日時>` は `20260501T120000` の形式である。
+
+| ファイル | 内容 |
+|---|---|
+| `model.pt` | 学習済みの重み |
+| `meta.json` | 引数、学習と検証の期間、指標、特徴量の列、損失 |
+| `preprocessor.pkl` | 標準化とカテゴリの符号化 |
+| `temperature_scaler.pkl` | 勝率の温度スケーリング |
+| `history_norm.pkl` | 過去走の正規化に使用する統計 |
+| `speed_figure.pkl` | タイム指数の基準値（`KEIBA_SPEED_FIGURE` を有効にした場合のみ） |
+
+使用中のモデルは、フォルダ名ではなく `model_runs` テーブルの `is_active` で管理する。古いモデルは自動では削除されない。
+active のモデルと、確率モデルに割り当てたモデルは削除できない。
+
 ## 今後の課題
 
 **再学習。** 学習は 2024-04-28 までで、以降の約 7,400 レースが未使用である。CPU 環境では全期間の 1 エポックに約 14 分かかる。
 
 試して採用しなかった改善（特徴量、損失、オッズの入力方法、レース選別、券種ごとの専用目的）は
-[archive/2026.md](archive/2026.md) と [archive/2026-betting-rules.md](archive/2026-betting-rules.md) に記録している。
+[archive/2026.md](2026.md) と [archive/2026-betting-rules.md](2026-betting-rules.md) に記録している。
 **同じ仮説を検証する前に確認する。**

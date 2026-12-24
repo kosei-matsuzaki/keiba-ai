@@ -1,8 +1,8 @@
 # 記録 — Set Transformer の買い方を決めた検証（2026-08〜09）
 
 `docs/ai-model.md` から 2026-12-25 に移した検証の経緯。**現在の仕様ではない。**
-対象はいずれも Set Transformer の 2 モデルで、割安度モデル（`ai/edge`）は含まない。
-結論は `docs/set-transformer.md` に残してある。文中の「OOS 実測」は `docs/ai-model.md` の節を指す。
+対象はいずれも Set Transformer の 2 モデルで、Edge（`ai/edge`）は含まない。
+結論は `docs/archive/set-transformer.md` に残してある。文中の「OOS 実測」は `docs/ai-model.md` の節を指す。
 
 ## EV を廃止した理由
 

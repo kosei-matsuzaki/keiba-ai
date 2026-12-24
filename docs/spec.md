@@ -1,6 +1,6 @@
 # KEIBA AI — 技術仕様書
 
-関連ドキュメント: [design.md](design.md) / [data-pipeline.md](data-pipeline.md) / [ai-model.md](ai-model.md) / [set-transformer.md](set-transformer.md) / [operations.md](operations.md)
+関連ドキュメント: [design.md](design.md) / [data-pipeline.md](data-pipeline.md) / [ai-model.md](ai-model.md) / [operations.md](operations.md)
 
 データベース、API、設定、環境変数などの正確な一覧である。全体の構成と、そうなっている理由は [design.md](design.md) にある。
 
@@ -24,8 +24,8 @@
 | Web | FastAPI 0.111 以上、Uvicorn |
 | データベース | SQLite 3、SQLAlchemy 2.x（同期エンジン）、Alembic |
 | データ処理 | pandas 2.x、numpy 1.26 以上、scikit-learn 1.4 以上 |
-| 割安度モデル（extra `edge`） | LightGBM 4.3 以上、SciPy 1.12 以上 |
-| Set Transformer（extra `nn`） | PyTorch 2.x、Lightning 2.x |
+| Edge（extra `edge`） | LightGBM 4.3 以上、SciPy 1.12 以上 |
+| 以前のモデル（extra `nn`） | PyTorch 2.x、Lightning 2.x |
 | スクレイピング | httpx（非同期）、BeautifulSoup4、lxml |
 | テスト / リンター | pytest、Ruff |
 
@@ -57,21 +57,15 @@
 │   │   ├── db/                  # models/（keiba.db）、odds_db.py（odds.db）、session.py
 │   │   ├── scraper/             # 取得、間隔の制御、robots.txt、キャッシュ、停止フラグ
 │   │   │   └── parsers/         # レース結果、出馬表、払戻、オッズ、開催日、馬詳細、血統
-│   │   ├── features/            # Set Transformer の特徴量
+│   │   ├── features/            # 以前のモデルの特徴量
 │   │   │   ├── builder.py       # FEATURE_COLUMNS（46 列）と、学習・推論用の表の生成
 │   │   │   ├── history_sequence.py  # 過去走の並び
 │   │   │   ├── speed_figure.py  # 走破時計の補正（実験用）
 │   │   │   ├── race_info.py     # 過去走の少ないレースの判定
 │   │   │   └── extractors/      # コース、馬、騎手、調教師、血統、オッズ、レース内の比較
 │   │   ├── ai/
-│   │   │   ├── core/            # 型、ラベル、期間の分割、確率の計算
-│   │   │   ├── model/           # NN の実装、損失、前処理、保存と読み込み
-│   │   │   ├── training/        # 学習（train_nn）
-│   │   │   ├── inference/       # 推論（predict）、確信度（confidence）
-│   │   │   ├── betting/         # オッズの取得、買い目と賭け金
-│   │   │   ├── simulation/      # シミュレーションと結果の保存
-│   │   │   ├── evaluation/      # backtest
-│   │   │   └── edge/            # 割安度モデル
+│   │   │   ├── edge/            # 予想モデル Edge（特徴量、学習、検証、予測）
+│   │   │   └── core/ model/ training/ inference/ betting/ evaluation/   # 以前のモデル。CLI からのみ使用する
 │   │   ├── services/            # 購入記録の決済（bet_settlement）、集計（bet_analytics）、同期（cloud_sync）
 │   │   └── jobs/                # 取り込み、オッズの記録、開催日の自動更新（raceday）、公開用への送信（publish）、バックアップの CLI
 │   ├── tests/
@@ -81,7 +75,7 @@
 │       ├── router.tsx           # 画面の URL と、旧 URL の転送
 │       ├── globals.css          # デザイントークン
 │       ├── routes/              # 1 画面 1 ファイル
-│       │                        #   Buy / Races / RaceDetail / Ledger / Models / ModelDetail / Settings / StyleGuide
+│       │                        #   Buy / Races / RaceDetail / Ledger / Models / Settings / StyleGuide
 │       ├── components/          # 部品。ui/ は基本部品
 │       ├── hooks/               # API の取得と更新
 │       ├── lib/                 # API クライアント、表示の整形、買い目の組み立て
@@ -94,7 +88,7 @@
 │   ├── settings.json
 │   ├── raw/                     # HTML キャッシュ（data-pipeline.md「HTML キャッシュ戦略」）
 │   ├── cache/                   # 特徴量などの計算結果
-│   └── models/                  # Set Transformer は <日時>-nn/、割安度モデルは edge/<日時>/ と edge/current.txt
+│   └── models/                  # Edge は edge/<日時>/ と edge/current.txt。以前のモデルは <日時>-nn/
 ├── docs/
 └── scripts/                     # dev.sh（起動）、raceday.ps1（開催日の自動更新）、capture-odds.ps1（発走前オッズの記録）
 ```
@@ -199,11 +193,11 @@ CREATE TABLE bet_records (
     payout            INTEGER,          -- 払戻 (円)。外れは 0
     profit            INTEGER,          -- payout - stake
     notes             TEXT,
-    conditions_json   TEXT,             -- 登録時のモデルと買い方。記録がない行は NULL
+    conditions_json   TEXT,             -- 登録時に運用していた Edge のフォルダ名。記録がない行は NULL
     client_uid        TEXT              -- 公開用の画面と照合する番号。最初に同期するまでは NULL
 );
 
--- Set Transformer の学習履歴
+-- 以前のモデルの学習履歴
 CREATE TABLE model_runs (
     id           INTEGER PRIMARY KEY,
     created_at   TEXT NOT NULL,
@@ -217,7 +211,7 @@ CREATE TABLE model_runs (
     model_type   TEXT NOT NULL DEFAULT 'nn'  -- 常に 'nn'
 );
 
--- シミュレーションの結果。50 件を超えると古い順に削除する
+-- 以前のモデルのシミュレーション結果。現在は書き込まない
 CREATE TABLE simulation_runs (
     id                     INTEGER PRIMARY KEY,
     created_at             TEXT NOT NULL,
@@ -326,12 +320,12 @@ CREATE TABLE race_odds_snapshots (
 
 一覧と集計は中央のレースのみを対象とする。レースの `post_time` は、出馬表を取り込んだレースに限り値がある。
 
-### 割安度
+### 予測
 
 | メソッド | パス | ステータス | 概要 |
 |---|---|---|---|
-| GET | `/api/edge/days/{date}` | 200 | その日の全レースの割安度。オッズが揃っていないレースは含まない |
-| GET | `/api/edge/races/{race_id}` | 200 / 404 | 1 レースの割安度。オッズが揃っていない場合は 404 |
+| GET | `/api/edge/days/{date}` | 200 | その日の全レースの予測。オッズが揃っていないレースは含まない |
+| GET | `/api/edge/races/{race_id}` | 200 / 404 | 1 レースの予測。オッズが揃っていない場合は 404 |
 | GET | `/api/edge/report` | 200 / 404 | 前進検証の結果。未学習の場合は 404 |
 
 レースごとに次の値を返す。
@@ -342,89 +336,8 @@ CREATE TABLE race_odds_snapshots (
 | `variant` | `full`: 全券種のオッズを使用 / `win_place`: 単勝と複勝のみを使用 |
 | `odds` | `confirmed`: 確定オッズ / `live`: 発走前のオッズ |
 | `odds_at` | 発走前のオッズの時点（日本時間）。確定オッズの場合は `null` |
-| `runners[]` | 馬番、馬名、着順、払戻（`return_*`）、オッズ、市場の見立て（`market_*`）、AI の見立て（`p_*`）、払戻の見込み、期待値（`ev_*`）、買い候補か（`pick_*`）、理由（`reasons`、最大 4 件） |
+| `runners[]` | 馬番、馬名、着順、払戻（`return_*`）、オッズ、市場の予測（`market_*`）、AI の予測（`p_*`）、払戻の見込み、期待値（`ev_*`）、買い候補か（`pick_*`）、理由（`reasons`、最大 4 件） |
 | `trio[]` | 三連複の買い候補（試験中）。馬番の組（`numbers`）、オッズ、的中確率（`p`）、期待値（`ev`）、払戻（`paid`）。全券種のオッズが揃っていないレースでは空 |
-
-### 予想
-
-Set Transformer の確率を返す。
-
-| メソッド | パス | ステータス | 概要 |
-|---|---|---|---|
-| GET | `/api/predictions/{race_id}?include_combinations=true&top_k=` | 200 / 404 / 503 | 全馬の確率と、券種ごとの組み合わせの確率。active モデルがない場合は 503 |
-| GET | `/api/predictions/bulk?race_ids=&top_n=3` | 200 | 複数レースの上位馬（最大 100 レース）。active モデルがない場合は、空の結果を返す |
-
-- `predictions[]` は `horse_id`、`score`、`win_prob`、`place_prob`、`top_features` を持つ。`top_features` は常に空である（互換のために残している）
-- `info_coverage` は、過去走がある馬の多さを表す。過去走のない馬が 5 割以上の場合は `is_low_information` が `true` になり、画面に注意書きを表示する
-
-### 推奨買目
-
-| メソッド | パス | ステータス | 概要 |
-|---|---|---|---|
-| GET | `/api/recommendations/{race_id}?race_budget=&bet_types=&top_k=50` | 200 / 404 / 503 | Set Transformer の買い目と賭け金 |
-
-`race_budget` を省略すると設定値を、`bet_types`（カンマ区切り）を省略すると全券種を使用する。
-`top_k` は券種ごとに残す組み合わせの数で、シミュレーションと同じ定数 `DEFAULT_TOP_K_COMBINATIONS` を既定値とする。値が異なると、同じ買い方を再現できないためである。
-
-| `candidates[]` の項目 | 内容 |
-|---|---|
-| `bet_type`、`combo`、`pattern`、`post_positions` | 券種と買い目 |
-| `confidence` | 画面の「確信度」。買い目が的中する確率で、買う順を決める。単複は active、連系は確率モデルの値である |
-| `probability_model_confidence` | 画面の「確率モデル」。同じ確率を確率モデルで計算した値。未設定の場合、単複は null |
-| `est_odds`、`est_odds_source` | 推定オッズと出所（`confirmed` / `scraped` / `implied` / `unknown`） |
-| `ev` | 参考の期待値。買う判定には使用しない |
-| `stake` | 賭け金（円）。`stake_unit`（100 円）の倍数 |
-
-レスポンス直下の `place_probability_model_confidence`（本命の 3 着内率）と `place_confidence_threshold`（複勝を買う下限）は、現在の画面には表示していない。
-
-買う条件、点数、賭け金の順は [set-transformer.md](set-transformer.md#推奨ベットルール) を正本とする。連系を組む頭数は 3 頭で固定している（`TOP_N_HORSES`）。
-
-### モデル管理
-
-| メソッド | パス | ステータス | 概要 |
-|---|---|---|---|
-| GET | `/api/models` | 200 | 一覧 |
-| GET | `/api/models/{model_id}` | 200 / 404 | 詳細 |
-| POST | `/api/models/train` | 200 | 学習ジョブを開始する。`train_end`、`valid_months`、`test_months` を指定できる |
-| POST | `/api/models/{model_id}/evaluate?start=&end=` | 200 / 404 | 実際の買い方で評価し、`metrics_json` に保存するジョブを開始する。期間を省略すると、学習に使用していない期間を対象とする |
-| POST | `/api/models/{model_id}/activate` | 200 / 404 | active に切り替える |
-| PATCH | `/api/models/{model_id}` | 200 / 404 | 表示名を変更する |
-| DELETE | `/api/models/{model_id}` | 204 / 404 / 409 | ファイルごと削除する。active と、確率モデルとして使用中のモデルは 409 |
-| POST | `/api/models/compact` | 204 | ID の欠番を詰め、作成順に 1 から振り直す。モデルのファイルは削除しない |
-
-### メトリクス
-
-| メソッド | パス | ステータス | 概要 |
-|---|---|---|---|
-| GET | `/api/metrics/summary` | 200 | active モデルの評価指標（active がない場合は最新のモデル） |
-| GET | `/api/metrics/timeseries?metric=ndcg3` | 200 | モデルごとの指標を作成順に返す。画面では使用していない |
-
-`range` も受け付けるが、結果には影響しない。
-
-**同じ名前の指標でも、出所によって意味が異なる。** `backtest --persist` または画面の「計測」を実行済みの場合は、すべて同じ評価から取得する。
-未実行の場合は学習時の指標を返す。どちらかは `source`（`backtest` / `training`）で、評価した期間は `eval_start` と `eval_end` で判別する。
-
-| 項目 | `backtest` | `training` | 同じ意味か |
-|---|---|---|---|
-| `top1_hit` | 予想 1 位が 1 着 | `test_tansho_hit` | ほぼ同じ |
-| `place_hit` | 上位 3 頭のうち 1 頭以上が 3 着以内 | `test_fukusho_hit`（予想 1 位が 3 着以内） | **異なる**（実測で 0.885 と 0.503） |
-| `payback_win` | 予想 1 位に 1 点ずつ賭ける | `test_tansho_roi` | ほぼ同じ（オッズの下限と対象レースが異なる） |
-| `log_loss`、`market_log_loss` | 本命の log-loss | null | 学習時には計算しない |
-
-### シミュレーション
-
-| メソッド | パス | ステータス | 概要 |
-|---|---|---|---|
-| POST | `/api/simulation/start?start=&end=&race_budget=5000&model_id=&bet_types=` | 200 / 400 / 404 / 503 | ジョブとして実行する（最長 366 日）。完了後、`result.run_id` に結果の ID が入る |
-| GET | `/api/simulation/active_model?start=&end=&race_budget=5000&model_id=` | 200 / 400 / 404 / 503 | 応答を待って実行する（最長 186 日） |
-| GET | `/api/simulation/runs?limit=50&model_id=` | 200 | 保存済みの結果の一覧 |
-| GET | `/api/simulation/runs/{run_id}` | 200 / 404 | 結果の詳細 |
-| DELETE | `/api/simulation/runs/{run_id}` | 200 / 404 | 結果の削除 |
-
-- `model_id` を省略すると active モデルを使用する。`race_budget` は 1 レースの上限で、使い切る目標ではない
-- 期間の指定が誤っている場合は 400 を返す
-- 買い目と賭け金は、推奨買目と同じ処理で決める。実行条件は `conditions` に保存する
-- `trough_profit` と `required_capital` は保存されないため、`/runs/{run_id}` では常に 0 になる
 
 ### 購入記録
 
@@ -446,13 +359,13 @@ Set Transformer の確率を返す。
 - 登録時に払戻と照合し、結果が確定していればその場で決済する
 - 集計と CSV は、`from`、`to`、`bet_type`、`source` で絞り込める
 - **`from` と `to` は確定日（`settled_at`）で絞り込む。** 未確定の買い目は、一覧では記録日で絞り込み、集計では期間を指定すると除外する。`to` の日は含む
-- 登録時のモデル、買う下限、予算は、サーバが `conditions` に記録する。取得に失敗した場合も、購入記録は保存する
+- 登録時に運用しているモデルは、サーバが `conditions` に記録する。取得に失敗した場合も、購入記録は保存する
 
 ### スクレイパー管理
 
 | メソッド | パス | ステータス | 概要 |
 |---|---|---|---|
-| GET | `/api/scraper/status?range=30` | 200 | 停止中か、最後に取得した日時、未取得の日数、実行中のジョブ |
+| GET | `/api/scraper/status?range=30` | 200 | 停止中か、最後に取得した日時、実行中のジョブ |
 | GET | `/api/scraper/recent_activity?minutes=10` | 200 | 直近 N 分の取得件数。CLI で実行した分も含む |
 | POST | `/api/scraper/run` | 200 | 指定日の結果を取り込むジョブを開始する（`date`、`limit`） |
 | POST | `/api/scraper/run_shutuba` | 202 | 出馬表と発走前のオッズを取り込むジョブを開始する（`date` または `race_ids`、`limit`） |
@@ -460,9 +373,9 @@ Set Transformer の確率を返す。
 | GET | `/api/scraper/discover_today_race_ids?date=` | 200 / 502 | 指定日（省略時は当日）の `race_id` を netkeiba から取得する |
 | GET | `/api/scraper/discover_this_weekend_race_ids?refresh=false` | 200 / 502 | 今週末の `race_id` を netkeiba から取得する |
 | POST | `/api/scraper/stop` | 200 | 停止フラグを有効にする |
+| POST | `/api/scraper/resume` | 200 | 停止フラグを解除する |
 
-- **停止フラグは API のプロセス内に保持し、解除する API はない。** 取り込みを再開するには、API を再起動する
-- `missing_dates_count` は `race_id` の先頭 8 桁を日付とみなして数えるため、実際の未取得日数とは一致しない。画面では使用していない
+停止フラグは API のプロセス内に保持する。環境変数 `KEIBA_SCRAPER_STOP=1` による停止は `resume` では解除できず、応答の `ok` は `false` になる。
 
 ### ジョブ管理
 
@@ -479,8 +392,8 @@ Set Transformer の確率を返す。
 
 | メソッド | パス | ステータス | 概要 |
 |---|---|---|---|
-| GET | `/api/settings` | 200 | すべての設定値 |
-| PUT | `/api/settings` | 200 | 送信した項目のみを更新する。null を送ると値を消去できる |
+| GET | `/api/settings` | 200 | 取得間隔の設定値 |
+| PUT | `/api/settings` | 200 / 422 | 送信した項目のみを更新する。3 秒未満の値と、下限を下回る上限は 422 |
 
 ## 設定
 
@@ -488,22 +401,14 @@ Set Transformer の確率を返す。
 
 | キー | 内容 | 既定値 |
 |---|---|---|
-| `race_budget` | 1 レースに使う上限（円、100 以上） | 5000 |
-| `win_min_odds` | 単勝を買うオッズの下限 | 1.1 |
-| `place_min_hit_prob` | 複勝を買う 3 着内率の下限（0〜1） | 0.60 |
-| `combo_min_hit_prob` | 連系を買う的中確率の下限（券種ごと、0〜1）。連系の点数はこの値のみで決まる | 馬連 0.075 / ワイド 0.26 / 馬単 0.025 / 三連複 0.024 / 三連単 0.019 |
-| `probability_model_path` | 確率モデルの場所（`data/` からの相対パスも可）。モデル画面で割り当てる | null（使用しない） |
-| `user_agent` | スクレイパーの User-Agent | 研究用の文字列 |
 | `rate_min_seconds` / `rate_max_seconds` | リクエスト間隔の下限と上限（秒） | 3.0 / 6.0 |
 | `night_min_seconds` | 22 時〜翌 5 時の間隔の下限（秒） | 5.0 |
-| `scraper_stopped` | 停止の設定 | `false` |
 
-- **`user_agent`、間隔の 3 項目、`scraper_stopped` は、保存しても実際の取得には反映されない。** スクレイパーは環境変数とその既定値のみを参照し、
-  停止の判定には API のプロセス内のフラグを使用するためである
-- 買い方の設定は `resolve_betting_settings` を通して取得する。推奨買目、シミュレーション、モデルの評価、backtest CLI の条件をそろえるためである
-- 割安度モデルが買う基準は設定に含まれず、`ai/edge/train.py` の `RULES` と、`ai/edge/trio.py` の `RULE`・`MAX_ODDS` で決まる
+- 値は、環境変数、`data/settings.json`、既定値の順に優先して使用する。変更は次の取り込みから反映される
 - 廃止したキーがファイルに残っていても、読み込み時に無視する
-- 項目を追加する場合は、`api/schemas.py` と `api/routers/settings.py` の `_dict_to_response` にも追加する。追加しないと、画面には保存した値が反映されない
+- 以前のモデルの CLI が使用する買い方の設定も同じファイルから読み込むが、画面と API では扱わない
+- Edge の購入条件は設定に含まれず、`ai/edge/train.py` の `RULES` と、`ai/edge/trio.py` の `RULE`・`MAX_ODDS` で決まる
+- 項目を追加する場合は、`api/schemas.py` と `api/routers/settings.py` にも追加する
 
 ## 環境変数
 
@@ -521,16 +426,15 @@ Set Transformer の確率を返す。
 | `KEIBA_TLS_RELAX_STRICT` | 無効 | 取得 | `1` で証明書の追加検査を緩和し、OS の証明書を使用する。証明書チェーン、ホスト名、有効期限の検証は維持する |
 | `KEIBA_INCLUDE_NAR` | `0` | 取り込み | `1` で地方の全レースも対象にする。既定は中央と地方の交流重賞 |
 | `KEIBA_KEEP_MISC_CACHE` | `0` | 取り込み | `1` で `data/raw/misc/` を削除せずに残す |
-| `KEIBA_PLACE_PROB_METHOD` | `plackett_luce` | 推論 | 複勝確率の計算方法。`heuristic` も指定できる |
-| `KEIBA_DISABLE_FRAME_CACHE` | `0` | 特徴量 | `1` で特徴量のキャッシュを使用しない |
-| `KEIBA_DEBUG_SIM_MISSES` | `0` | シミュレーション | `1` で外れた買い目の内訳をログに出力する |
-| `KEIBA_EXCLUDE_ODDS_FEATURES` | 無効 | 学習・推論 | `1` でオッズ系の特徴量を除外する |
-| `KEIBA_MISSING_INDICATORS` / `KEIBA_LOG_FEATURES` / `KEIBA_SPEED_FIGURE` / `KEIBA_PACE_FEATURES` / `KEIBA_RELATIVE_FORM` | 無効 | 学習・推論 | 実験用の特徴量。回収率が改善しなかったため使用していない（[記録](archive/2026-betting-rules.md#実験ノブ)） |
-| `KEIBA_LOG_FEATURE_COLS` | 組み込みの列 | 学習 | `KEIBA_LOG_FEATURES` の対象とする列（カンマ区切り） |
+| `KEIBA_PLACE_PROB_METHOD` | `plackett_luce` | 以前のモデル | 複勝確率の計算方法。`heuristic` も指定できる |
+| `KEIBA_DISABLE_FRAME_CACHE` | `0` | 以前のモデル | `1` で特徴量のキャッシュを使用しない |
+| `KEIBA_EXCLUDE_ODDS_FEATURES` | 無効 | 以前のモデル | `1` でオッズ系の特徴量を除外する |
+| `KEIBA_MISSING_INDICATORS` / `KEIBA_LOG_FEATURES` / `KEIBA_SPEED_FIGURE` / `KEIBA_PACE_FEATURES` / `KEIBA_RELATIVE_FORM` | 無効 | 以前のモデル | 実験用の特徴量。回収率が改善しなかったため使用していない（[記録](archive/2026-betting-rules.md#実験ノブ)） |
+| `KEIBA_LOG_FEATURE_COLS` | 組み込みの列 | 以前のモデル | `KEIBA_LOG_FEATURES` の対象とする列（カンマ区切り） |
 | `VITE_KEIBA_API_BASE_URL` | `http://127.0.0.1:8765` | 画面 | API のベース URL |
 | `VITE_KEIBA_REMOTE` | なし | 画面 | `1` で公開用の画面としてビルドする。`pnpm build:cloud` が指定する |
 
-**特徴量を変える変数は、学習と推論でそろえ、`KEIBA_DISABLE_FRAME_CACHE=1` も指定する。** 指定しないと、以前の特徴量のまま学習が正常に終了する場合がある。
+**以前のモデルの特徴量を変える変数は、学習と推論でそろえ、`KEIBA_DISABLE_FRAME_CACHE=1` も指定する。** 指定しないと、以前の特徴量のまま学習が正常に終了する場合がある。
 
 ## フロントエンドのデータ取得
 
@@ -545,24 +449,17 @@ Set Transformer の確率を返す。
 | `['races', raceId]` | `useRaceDetail` | `/api/races/{race_id}` | 画面を開いたとき |
 | `['horse-history', horseId, before, limit]` | `HorsePastRuns` | `/api/horses/{horse_id}/history` | 行を開いたとき。5 分間キャッシュ |
 | `['edge', 'day', date]` / `['edge', 'race', raceId]` | `useEdgeDay` / `useEdgeRace` | `/api/edge/days/{date}` / `/api/edge/races/{race_id}` | 画面を開いたとき |
-| `['races', 'upcoming']` | `Buy` | `/api/races/upcoming` | 画面を開いたとき。「買う」画面では、その日のレースと割安度も 1 分ごとに読み直す |
+| `['races', 'upcoming']` | `Buy` | `/api/races/upcoming` | 画面を開いたとき。「買う」画面では、その日のレースと予測も 1 分ごとに再取得する |
 | `['health']` | `useHealth` | `/api/health` | 公開用のみ。1 分ごと |
 | `['edge', 'report']` | `useEdgeReport` | `/api/edge/report` | 1 時間キャッシュ |
-| `['predictions', raceId]` | `usePredictions` | `/api/predictions/{race_id}` | ボタンを押したとき |
-| `['recommendations', raceId, params]` | `useRecommendations` | `/api/recommendations/{race_id}` | ボタンを押したとき、条件を変えたとき |
 | `['bets', ...]` | `useBetList` / `useBetSummary` / `useBetBreakdown` / `useBetTimeseries` | `/api/bets*` | 1 分間キャッシュ。登録と削除で更新 |
-| `['metrics', 'summary', range]` | `useMetricsSummary` | `/api/metrics/summary` | 10 分間キャッシュ |
-| `['models']` / `['models', modelId]` | `useModels` / `ModelDetail` | `/api/models` / `/api/models/{model_id}` | 画面を開いたとき、モデルの操作後 |
-| `['simulation-runs', modelId]` | `ModelSimulationPanel` | `/api/simulation/runs` | 実行後と削除後 |
 | `['settings']` | `useSettings` | `/api/settings` | 画面を開いたとき、保存後 |
 | `['scraper', 'status']` | `useScraperStatus` | `/api/scraper/status` | 30 秒ごと。取り込み中は 5 秒ごと |
-| `['job', jobId]` / `['simulation-job', jobId]` | `useJobStatus` / `ModelSimulationPanel` | `/api/jobs/{job_id}` | 終了するまで 2 秒ごと |
+| `['job', jobId]` | `useJobStatus` | `/api/jobs/{job_id}` | 終了するまで 2 秒ごと |
 
 | Zustand のストア | 保持する値 |
 |---|---|
 | `useScraperStore` | `isRunning`（確認の間隔の切り替え）、`trackedJobId`（進捗を表示する取り込みジョブ） |
-| `useTrainingStore` | `trackedJobId`（進捗を表示する学習・計測ジョブ） |
-| `useAppStore` | `sidebarOpen`。現在は使用していない |
 
 ## セキュリティ
 
@@ -581,8 +478,7 @@ Set Transformer の確率を返す。
 
 - 開発サーバは `bash scripts/dev.sh` で起動する。初回の準備、個別の起動、テストは [operations.md](operations.md) を正本とする
 - 画面のビルドは `cd frontend && pnpm build` で行い、`frontend/dist/` に出力する
-- `lightgbm` と `torch` は任意の依存関係で、それぞれ extra の `edge` と `nn` に含まれる。両方を使用する場合は `uv sync --extra edge --extra nn` で導入する
-- 学習と評価のコマンドは、Set Transformer が [set-transformer.md](set-transformer.md#学習-cli)、割安度モデルが
-  [operations.md](operations.md#割安度モデルの学習) にある
+- `lightgbm` は extra の `edge`、`torch` は `nn` に含まれる。Edge には `edge`、以前のモデルとテストには `nn` が必要である
+- Edge の学習は [operations.md](operations.md#edge-の学習)、以前のモデルの学習と評価は [archive/set-transformer.md](archive/set-transformer.md#学習-cli) にある
 
 廃止した API や設定の経緯、マイグレーションの一覧は [archive/2026-design-notes.md](archive/2026-design-notes.md) に記録している。

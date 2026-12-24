@@ -152,7 +152,7 @@ log-loss には自然な上下限がない。軸を途中で切ると、差を�
 
 **節は、予算 / 券種ごとのしきい値 / 取り込み方 の 3 つである**。見出しの強さはいずれも同じにする。
 券種は `単勝 → 複勝 → 連系` の順に並べる。これは、**推奨が予算を使用する順序と同じ**である
-（`docs/set-transformer.md`「推奨ベットルール」）。以前は 複勝 → 単勝 → 予算 → 連系 と並んでおり、
+（`docs/archive/set-transformer.md`「推奨ベットルール」）。以前は 複勝 → 単勝 → 予算 → 連系 と並んでおり、
 順序に基準がなかった。
 
 **予算は券種の表に含めず、面にも載せない**。予算は券種ではないため、同じ列には並べられない。一方で
@@ -176,7 +176,7 @@ log-loss には自然な上下限がない。軸を途中で切ると、差を�
 
 Settings に **EV 閾値は設けない**。設定の対象である Set Transformer では、期待値を買う/買わないの判定に使用せず、
 「的中確率の高い順に予算まで」買う。EV 条件を加えると回収率が下がることを、実測で確認しているためである
-（`docs/set-transformer.md`）。券種ごとの 1 点あたり金額（旧 `stake_units`）とふだん買う券種
+（`docs/archive/set-transformer.md`）。券種ごとの 1 点あたり金額（旧 `stake_units`）とふだん買う券種
 （旧 `enabled_bet_types`）は、2026-09-01 に設定から廃止した。枠連は `core/bet_types.py` の
 `supported_bet_types()` が除外するため、画面の選択肢には表示されない。
 
@@ -269,13 +269,13 @@ backtest が未実行の場合に限り、学習時の指標に fallback する�
 主なクエリ: `top_k`（券種ごとの候補上限）/ `race_budget` / `bet_types`（カンマ区切り）。未指定の場合に Settings の値を使用するのは `race_budget` のみで、`bet_types` は全券種、`top_k` は定数 `DEFAULT_TOP_K_COMBINATIONS`（50）になる。この定数は**シミュレーションと共有する**。値が異なると連系の候補が変わり、同じ買い方を再現できないためである。
 連系の買い目を組む上位頭数は固定（`TOP_N_HORSES` = 3）とし、選択肢にしていない。頭数を増やしても、的中確率の下限に届かない候補が増えるのみで、買い目は変わらないためである。
 
-買い方は券種ごとに異なる（実装は `ai/betting/strategy.py`、根拠は `docs/set-transformer.md`）:
+買い方は券種ごとに異なる（実装は `ai/betting/strategy.py`、根拠は `docs/archive/set-transformer.md`）:
 
 - **単勝**: モデル 1 位の 1 頭のみ。買うかどうかはオッズ下限 `win_min_odds` のみで決まる
 - **複勝**: モデル 1 位の 1 頭のみ。確率モデルがあれば、3 着内率が `place_min_hit_prob` 未満の場合は見送る
 - **単複の点数**: 確信度から決まる（1〜15 点）。式と基準は
-  [set-transformer.md](../set-transformer.md)「推奨ベットルール」を正本とする（ここにも記載すると、片方の更新が漏れるため）
-- **連系**（馬連 / ワイド / 馬単 / 三連複 / 三連単）: 上位 3 頭から組み、的中確率が `combo_min_hit_prob`（券種ごと）以上の買い目のみを確率の高い順に買う。券種ごとの点数上限は設けない（2026-09-01 に廃止）。点数はレースごとに変わる。根拠は [set-transformer.md](../set-transformer.md) に記載している
+  [set-transformer.md](set-transformer.md)「推奨ベットルール」を正本とする（ここにも記載すると、片方の更新が漏れるため）
+- **連系**（馬連 / ワイド / 馬単 / 三連複 / 三連単）: 上位 3 頭から組み、的中確率が `combo_min_hit_prob`（券種ごと）以上の買い目のみを確率の高い順に買う。券種ごとの点数上限は設けない（2026-09-01 に廃止）。点数はレースごとに変わる。根拠は [set-transformer.md](set-transformer.md) に記載している
 
 買い方の設定（確率モデル・`place_min_hit_prob`・`combo_min_hit_prob`・`win_min_odds`）の取得には、`core/settings_store.py` の `resolve_betting_settings` のみを使用する。推奨買目・シミュレーション・モデル評価・backtest CLI が同じ買い方を再現するためである。新しい処理を追加する場合も、settings を直接読まずにこの関数を使用する。
 
@@ -318,7 +318,7 @@ backtest が未実行の場合に限り、学習時の指標に fallback する�
 - 枠連は AI が買い目を生成しないため、選択肢に表示しない（`core/bet_types.py` の
   `supported_bet_types()` が保存済みの設定からも除外する）
 - **EV 閾値は全券種で廃止**（`place_ev_threshold` 2026-08-24 / `win_ev_threshold` 2026-08-28 に削除）。
-  買い目の選び方と廃止の理由は [set-transformer.md](../set-transformer.md) に記載している
+  買い目の選び方と廃止の理由は [set-transformer.md](set-transformer.md) に記載している
 - `probability_model_path` の割り当ては **モデル画面 (`/models`) の一覧**から行う（Settings にはない）。
   設定すると、複勝の確信度フィルタと連系の確率に、そのモデルの値を使用する
 - 保存済みの JSON に廃止済みのキーが残っていても、読み込み時に除外する（`SettingsStore.load`）
