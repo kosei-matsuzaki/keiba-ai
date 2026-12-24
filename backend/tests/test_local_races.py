@@ -155,3 +155,11 @@ def test_api_lists_hide_local(api_client):
     ).json()["races"]
     assert [r["race_id"] for r in recent] == ["202607010111"]
     assert api_client.get("/api/races/coverage").json()["race_count"] == 1
+
+
+def test_ingest_odds_skips_races_without_confirmed_odds(seeded, monkeypatch):
+    """当日以降のレースを「オッズなし」と記録すると、確定後も取得されなくなる。"""
+    newest = max(seeded.get(Race, r).date for r in (CENTRAL_OLD, CENTRAL_NEW))
+    monkeypatch.setattr("jobs.ingest_odds.today_jst", lambda: date.fromisoformat(newest))
+    assert CENTRAL_NEW not in _select_race_ids(seeded, None, None, True, None)
+    assert CENTRAL_NEW not in _select_race_ids(seeded, None, "2999-12-31", True, None)

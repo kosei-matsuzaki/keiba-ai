@@ -37,6 +37,7 @@ import httpx
 from sqlalchemy import select
 
 from core.config import load_settings
+from core.dates import today_jst
 from core.logging import configure_logging, get_logger
 from core.paths import db_path
 from db.models.race import Race, is_central_race
@@ -106,6 +107,9 @@ def _select_race_ids(
         stmt = stmt.where(Race.date >= start)
     if end is not None:
         stmt = stmt.where(Race.date <= end)
+    # 当日以降は対象にしない。確定オッズがまだ無く、「オッズなし」(_SENTINEL) と記録すると
+    # 確定した後も取得されなくなる。
+    stmt = stmt.where(Race.date < today_jst().isoformat())
     stmt = stmt.order_by(Race.date.asc() if oldest_first else Race.date.desc())
     if limit is not None:
         stmt = stmt.limit(limit)
