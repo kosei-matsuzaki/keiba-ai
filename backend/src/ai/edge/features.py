@@ -11,18 +11,20 @@
 from __future__ import annotations
 
 import hashlib
+import time
 
 import numpy as np
 import pandas as pd
 from sqlalchemy import Engine, text
 
-from ai.edge.market import cache_dir
+from ai.edge.market import cache_dir, market_table
 from core.logging import get_logger
 from core.tracks import CENTRAL_COURSES
 
 log = get_logger(__name__)
 
 FEATURE_VERSION = 1  # 特徴量の定義を変えたら +1 する (キャッシュを作り直すため)
+REUSE_HOURS = 12  # 予測するとき、確定オッズが増えても作り直さずに使う時間
 KEYS = ["race_id", "no"]
 
 _CLASS_RANK = {
@@ -192,22 +194,58 @@ def compute_features(entries: pd.DataFrame, market: pd.DataFrame) -> pd.DataFram
     return out
 
 
-def feature_table(engine: Engine, market: pd.DataFrame) -> pd.DataFrame:
-    """全レースの特徴量。元のデータが変わっていなければキャッシュを返す (計算は 1〜2 分)。"""
+def with_race_day_values(engine: Engine, features: pd.DataFrame, race_ids: list[str]) -> pd.DataFrame:
+    """``race_ids`` の行だけを取り出し、当日に発表される馬体重と馬場状態を今の値にする。
+
+    発表のたびに全レースを計算し直さずに済むよう、キャッシュのキーには含めていない。
+    """
+    rows = features[features["race_id"].isin(race_ids)].copy()
+    marks = ",".join(f":r{i}" for i in range(len(race_ids)))
+    with engine.connect() as con:
+        now = pd.read_sql_query(
+            text(
+                "SELECT e.race_id, e.post_position AS no, e.horse_weight AS body,"
+                " e.horse_weight_diff AS body_diff, r.track_condition AS going"
+                f" FROM entries e JOIN races r USING (race_id) WHERE e.race_id IN ({marks})"
+            ),
+            con,
+            params={f"r{i}": r for i, r in enumerate(race_ids)},
+        )
+    now["going"] = now["going"].map(_GOING)
+    now = rows[KEYS].merge(now.drop_duplicates(KEYS), on=KEYS, how="left")
+    for c in ("body", "body_diff", "going"):
+        rows[c] = pd.to_numeric(now[c], errors="coerce").to_numpy("float32")
+    return rows
+
+
+def feature_table(engine: Engine, market: pd.DataFrame | None = None) -> pd.DataFrame:
+    """全レースの特徴量。元のデータが変わっていなければキャッシュを返す (計算は 1〜2 分)。
+
+    ``market`` を省くと、出馬表と着順が同じなら ``REUSE_HOURS`` 時間以内の表をそのまま返す。
+    確定オッズは 1 レースずつ何時間もかけて入るので、増えるたびに作り直すと画面が毎回待たされる。
+    学習では必ず ``market`` を渡し、オッズまで揃った表を使う。
+    """
     with engine.connect() as con:
         sig = con.execute(
             text(
-                "SELECT count(*), count(finish_position), total(horse_weight), total(post_position),"
+                "SELECT count(*), count(finish_position), total(horse_weight * (finish_position IS NOT NULL)),"
+                " total(post_position), total(CAST(jockey_id AS INTEGER)),"
                 " count(jockey_id), (SELECT count(*) FROM races), (SELECT total(distance) FROM races),"
                 " (SELECT max(date) FROM races), (SELECT count(sire) FROM horses) FROM entries"
             )
         ).one()
-        key = hashlib.sha256(f"{FEATURE_VERSION}|{tuple(sig)}|{len(market)}".encode()).hexdigest()[:20]
+        entries_key = hashlib.sha256(f"{FEATURE_VERSION}|{tuple(sig)}".encode()).hexdigest()[:20]
         path = cache_dir() / "features.pkl"
-        if path.exists():
-            cached_key, table = pd.read_pickle(path)
-            if cached_key == key:
+        cached_key, table = pd.read_pickle(path) if path.exists() else (None, None)
+        if market is None:
+            fresh = cached_key is not None and time.time() - path.stat().st_mtime < REUSE_HOURS * 3600
+            if fresh and cached_key[0] == entries_key:
                 return table
+            market = market_table()
+        key = (entries_key, len(market))
+        if cached_key == key:
+            return table
+        del table  # 作り直す間、古い表と新しい表の両方をメモリに置かない
         log.info("Building edge features")
         entries = pd.read_sql_query(text(_ENTRY_SQL), con)
     table = compute_features(entries, market)

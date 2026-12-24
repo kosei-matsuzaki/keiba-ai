@@ -73,6 +73,10 @@ class Capture:
     type_codes: tuple[int, ...]
 
 
+class DailyLimitReached(Exception):
+    """最新オッズの 1 日の取得回数を使い切った。その日はもう取得しない。"""
+
+
 def build_schedule(
     post_times: dict[str, str],
     offsets: tuple[int, ...],
@@ -120,6 +124,8 @@ async def capture_one(client, odds_engine, cap: Capture) -> int:
         except json.JSONDecodeError:
             logger.warning("Non-JSON odds for %s type=%d", cap.race_id, type_code)
             continue
+        if isinstance(payload, dict) and payload.get("status") == "limit":
+            raise DailyLimitReached
         if not isinstance(payload, dict) or payload.get("status") != "middle":
             logger.info(
                 "Skip %s type=%d: status=%s",
@@ -168,6 +174,9 @@ async def run_capture(
             n = await capture_one(client, odds_engine, cap)
         except ScraperStopped:
             raise
+        except DailyLimitReached:
+            logger.info("Daily odds limit reached at %s; no more captures today", cap.race_id)
+            break
         except Exception as exc:  # noqa: BLE001 — 1 レースの失敗で 1 日を捨てない
             counters["errors"] += 1
             logger.error("Odds capture failed for %s (-%dm): %s", cap.race_id, cap.offset_min, exc)

@@ -20,14 +20,16 @@ trap 'kill 0' EXIT
 # ため通る。素の環境でも OS ストアを使うだけなので影響はない。
 export UV_NATIVE_TLS="${UV_NATIVE_TLS:-1}"
 
-echo "[dev] Syncing backend dependencies (uv sync --extra nn)..."
+echo "[dev] Syncing backend dependencies (uv sync --extra nn --extra edge)..."
 # --extra nn: NN モデル (PyTorch) を active にしている場合に registry.py の
 # _load_nn_bundle が torch を必要とするため。active が GBDT のみでも
 # import 経路の取り違えで不便なため、開発環境では常に同期しておく。
 #
+# --extra edge: 割安度モデル (ai/edge) の LightGBM。付けないと、入れてあっても消される。
+#
 # ネットワーク不通で sync に失敗しても、既存の .venv で dev サーバは動かせる。
 # ここで set -e により全体が止まると「起動すらできない」になるので警告に留める。
-if ! ( cd "$REPO_ROOT/backend" && uv sync --extra nn ); then
+if ! ( cd "$REPO_ROOT/backend" && uv sync --extra nn --extra edge ); then
     echo "[dev] WARNING: uv sync に失敗しました。既存の .venv のまま続行します。"
 fi
 

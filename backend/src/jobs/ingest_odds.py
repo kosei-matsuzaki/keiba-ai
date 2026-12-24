@@ -81,10 +81,15 @@ _SENTINEL = "__none__"
 _PROGRESS_EVERY = 50
 
 
-def _odds_url(race_id: str, type_code: int) -> str:
+def _odds_url(race_id: str, type_code: int, action: str = "update") -> str:
+    """``action``: "update" は画面の「更新」ボタンと同じ最新値、"init" はページを開いたときの値。
+
+    発走前の "update" は、無料の範囲では 1 日 5 回までで、超えると status="limit" が返る。
+    "init" は約 1 時間ごとに変わる値で、回数の制限は無い。発走後はどちらも確定値を返す。
+    """
     return (
         f"{_ODDS_API}?pid=api_get_jra_odds&race_id={race_id}"
-        f"&type={type_code}&action=update"
+        f"&type={type_code}&action={action}"
     )
 
 
@@ -186,7 +191,7 @@ async def ingest_live_odds_for_race(
     for type_code, _bet_types in _FETCH_UNITS:
         try:
             raw = await client.fetch(
-                _odds_url(race_id, type_code), use_cache=False, write_to_cache=False
+                _odds_url(race_id, type_code, "init"), use_cache=False, write_to_cache=False
             )
         except ScraperStopped:
             raise

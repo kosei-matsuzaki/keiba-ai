@@ -15,6 +15,14 @@ backend/build/
 # ── Frontend ──────────────────────────────────────────────────────────────────
 frontend/node_modules/
 frontend/dist/
+frontend/dist-cloud/
+
+# ── Cloudflare (公開用の画面) ─────────────────────────────────────────────────
+cloud/node_modules/
+cloud/.wrangler/
+cloud/.dev.vars
+data/publish.json
+data/publish-state.json
 
 # ── Data (netkeiba ingestion / DB / models / logs) ────────────────────────────
 data/raw/

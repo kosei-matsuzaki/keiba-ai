@@ -44,7 +44,11 @@ class BetRecord(Base):
     # そのため登録時点の設定を保存する (migration 0014)。0014 より前の行は NULL。
     conditions_json: Mapped[str | None] = mapped_column(String)
 
+    # 公開用の画面 (cloud/) と購入記録を同期するときの識別子。id は両側で別々に振られるため使えない。
+    client_uid: Mapped[str | None] = mapped_column(String)
+
     __table_args__ = (
+        Index("ix_bet_records_client_uid", "client_uid", unique=True),
         Index("ix_bet_records_race_id", "race_id"),
         Index("ix_bet_records_created_at", "created_at"),
         Index("ix_bet_records_settled_at", "settled_at"),

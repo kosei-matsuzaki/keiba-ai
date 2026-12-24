@@ -329,6 +329,17 @@ class TestListBets:
         assert data["total"] == 1
         assert data["items"][0]["race_id"] == "202406010101"
 
+    def test_filter_by_race_ids(self, app_with_temp_db: FastAPI) -> None:
+        engine = _get_engine_and_session(app_with_temp_db)
+        with Session(engine) as session:
+            for race_id in ("202406010101", "202406010102", "202406010103"):
+                _insert_race(session, race_id)
+                _insert_settled_bet(session, race_id)
+        with TestClient(app_with_temp_db) as client:
+            resp = client.get("/api/bets?race_ids=202406010101,202406010103")
+        assert resp.status_code == 200
+        assert {b["race_id"] for b in resp.json()["items"]} == {"202406010101", "202406010103"}
+
     def test_filter_settled_true(self, app_with_temp_db: FastAPI) -> None:
         engine = _get_engine_and_session(app_with_temp_db)
         from db.session import session_scope

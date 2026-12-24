@@ -45,6 +45,7 @@ class RaceSummary(BaseModel):
     race_class: str | None
     n_runners: int | None
     name: str | None = None
+    post_time: str | None = None
 
 
 class PayoutEntry(BaseModel):

@@ -25,6 +25,8 @@ class Race(Base):
     payout_win: Mapped[int | None] = mapped_column(Integer)
     payout_place: Mapped[str | None] = mapped_column(String)  # JSON string
     name: Mapped[str | None] = mapped_column(String, nullable=True)
+    # 発走時刻 (ISO 8601、+09:00)。出馬表から取るので、結果だけを取り込んだ過去のレースは NULL。
+    post_time: Mapped[str | None] = mapped_column(String)
 
 
 def is_central_race() -> ColumnElement[bool]:

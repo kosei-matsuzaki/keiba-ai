@@ -23,9 +23,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ai.edge import trio
 from ai.edge.data import training_table
 from ai.edge.market import cache_dir
 from ai.edge.model import VARIANTS, EdgeModel
+from ai.edge.stats import interval
 from core.logging import configure_logging, get_logger
 from core.paths import data_dir, db_path
 from db.session import make_engine
@@ -90,16 +92,6 @@ def _fold(args: tuple[str, int, str]) -> pd.DataFrame:
         pred["drift"], pred["variant"] = sigma, variant
         parts.append(pred)
     return pd.concat(parts, ignore_index=True)
-
-
-def interval(df: pd.DataFrame, pay: str, n: int = 2000) -> list[float] | None:
-    """回収率の 95% 区間。同じ日のレースは独立ではないので、開催日ごとに取り直す。"""
-    if df.empty:
-        return None
-    daily = df.groupby("date")[pay].agg(["sum", "count"]).to_numpy()
-    idx = np.random.default_rng(0).integers(0, len(daily), (n, len(daily)))
-    s = daily[idx].sum(axis=1)
-    return [round(float(v), 4) for v in np.percentile(s[:, 0] / s[:, 1], [2.5, 97.5])]
 
 
 def _summary(df: pd.DataFrame, bet: str, level: float) -> dict:
@@ -222,8 +214,9 @@ def main() -> int:
     if args.skip_validation:
         if current is None:
             parser.error("--skip-validation には、前回の検証結果が必要です")
-        for name in ("report.json", "walkforward.pkl"):
-            shutil.copy2(current / name, out / name)
+        for name in ("report.json", "walkforward.pkl", trio.FILE):
+            if (current / name).exists():
+                shutil.copy2(current / name, out / name)
     else:
         del df  # 検証の間は子プロセスだけが表を持つ
         wf = validate(table, years, out, args.workers)
@@ -235,6 +228,7 @@ def main() -> int:
         del wf
         for part in out.glob("fold_*.pkl"):
             part.unlink()
+        trio.build(out)
         df = pd.read_pickle(table)
     for variant in VARIANTS:
         EdgeModel.fit(df, variant).save(out / f"{variant}.pkl")

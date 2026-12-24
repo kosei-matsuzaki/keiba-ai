@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from ai.edge import features
 from ai.edge.features import compute_features
 from ai.edge.market import FULL_COLUMNS, horse_signals
 from ai.edge.model import EdgeModel, softmax_by, usable_variant
@@ -85,6 +86,32 @@ def test_upcoming_race_without_results_gets_features():
     assert row["starts"] == 5
     assert row["days_since"] == 5
     assert row["jockey_n"] == 5
+
+def test_prediction_reuses_features_while_odds_are_being_added(monkeypatch, tmp_path):
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as con:
+        con.execute(text("CREATE TABLE entries (finish_position, horse_weight, post_position, jockey_id)"))
+        con.execute(text("CREATE TABLE races (race_id, distance, date)"))
+        con.execute(text("CREATE TABLE horses (sire)"))
+    odds = pd.DataFrame({"race_id": ["a"]})
+    built = []
+    monkeypatch.setattr(features, "cache_dir", lambda: tmp_path)
+    monkeypatch.setattr(features, "market_table", lambda: odds)
+    monkeypatch.setattr(features, "_ENTRY_SQL", "SELECT * FROM entries")
+    monkeypatch.setattr(features, "compute_features", lambda e, m: built.append(len(m)) or pd.DataFrame({"n": [len(m)]}))
+
+    features.feature_table(engine)
+    odds = pd.DataFrame({"race_id": ["a", "b"]})
+    features.feature_table(engine)
+    assert built == [1]  # 予測では、オッズが増えただけなら作り直さない
+    features.feature_table(engine, odds)
+    assert built == [1, 2]  # 学習では作り直す
+    with engine.begin() as con:
+        con.execute(text("INSERT INTO entries VALUES (NULL, NULL, 1, '1')"))
+    features.feature_table(engine)
+    assert built == [1, 2, 2]  # 出馬表が増えたら予測でも作り直す
 
 
 def test_local_race_counts_only_as_horse_history():

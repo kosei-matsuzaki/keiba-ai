@@ -363,6 +363,7 @@ def bulk_delete_bets(
 def list_bets(
     session: Annotated[Session, Depends(get_session)],
     race_id: str | None = Query(default=None),
+    race_ids: str | None = Query(default=None, description="カンマ区切りの race_id"),
     from_: str | None = Query(default=None, alias="from"),
     to: str | None = Query(default=None),
     source: str | None = Query(default=None),
@@ -373,6 +374,8 @@ def list_bets(
 
     if race_id is not None:
         stmt = stmt.where(BetRecord.race_id == race_id)
+    if race_ids is not None:
+        stmt = stmt.where(BetRecord.race_id.in_(race_ids.split(",")))
     # **期間は確定日で絞り込む。**集計 (summary / breakdown / timeseries) が
     # settled_at で絞り込むため、一覧だけ created_at を使うと、同じ画面の同じ
     # 日付フィルタで件数が食い違う (サマリ 118 件・明細 0 件になっていた)。

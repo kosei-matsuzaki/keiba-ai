@@ -42,6 +42,7 @@ def _race_summary(race: Race) -> RaceSummary:
         race_class=race.race_class,
         n_runners=race.n_runners,
         name=race.name,
+        post_time=race.post_time,
     )
 
 
@@ -112,7 +113,7 @@ def get_upcoming_races(
     stmt = (
         select(Race)
         .where(is_central_race(), Race.date >= today, Race.date <= until)
-        .order_by(Race.date)
+        .order_by(Race.date, Race.race_id)
     )
     races = session.scalars(stmt).all()
     return UpcomingRacesResponse(races=[_race_summary(r) for r in races])

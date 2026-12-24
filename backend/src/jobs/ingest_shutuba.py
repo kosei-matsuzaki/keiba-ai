@@ -69,11 +69,11 @@ logger = get_logger(__name__)
 _CARD_CALENDAR_URL = "https://race.netkeiba.com/top/race_list_sub.html?kaisai_date={date}"
 _SHUTUBA_URL = "https://race.netkeiba.com/race/shutuba.html?race_id={race_id}"
 # 単勝オッズと人気のライブ JSON。出馬表 HTML のオッズは JS で後から挿入されるため、
-# 静的取得では placeholder しか得られない。type=1 は単勝/複勝で、action=update を
-# 指定すると発走前のライブ値も取得できる。
+# 静的取得では placeholder しか得られない。type=1 は単勝/複勝で、action=init は
+# 発走前でも約 1 時間ごとの値を返す (jobs/ingest_odds.py の _odds_url)。
 _ODDS_API_URL = (
     "https://race.netkeiba.com/api/api_get_jra_odds.html"
-    "?pid=api_get_jra_odds&race_id={race_id}&type=1&action=update"
+    "?pid=api_get_jra_odds&race_id={race_id}&type=1&action=init"
 )
 
 
@@ -147,6 +147,7 @@ def _upsert_race_from_shutuba(session: Session, result: ParsedShutuba) -> None:
         race_class=result.race_class,
         name=result.name,
         n_runners=result.n_runners,
+        post_time=result.post_time,
         payout_win=None,
         payout_place=None,
     )
@@ -164,6 +165,7 @@ def _upsert_race_from_shutuba(session: Session, result: ParsedShutuba) -> None:
         set_={
             # shutuba で確定できるフィールドのみ更新する
             "n_runners": stmt.excluded.n_runners,
+            "post_time": sa.func.coalesce(stmt.excluded.post_time, Race.post_time),
             # name / race_class は COALESCE で既存値を保護する
             "name": sa.func.coalesce(stmt.excluded.name, Race.name),
             "race_class": sa.func.coalesce(stmt.excluded.race_class, Race.race_class),

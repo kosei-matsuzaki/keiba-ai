@@ -45,13 +45,27 @@ class EdgeRunner(BaseModel):
     reasons: list[EdgeReason]
 
 
+class EdgeTrio(BaseModel):
+    """三連複の買い候補 (試験中)。"""
+
+    numbers: list[int]
+    odds: float
+    p: float
+    ev: float
+    # 100 円あたりの払戻。外れは 0、結果が未確定なら None
+    paid: int | None
+
+
 class EdgeRace(BaseModel):
     race_id: str
     # walkforward: そのレースより前の年だけで学習した予測 / model: 運用モデルの予測
     source: Literal["walkforward", "model"]
     variant: Literal["full", "win_place"]
     odds: Literal["confirmed", "live"]
+    # 発走前のオッズの時点 ("2026-12-26 09:30:00")。確定オッズなら None
+    odds_at: str | None = None
     runners: list[EdgeRunner]
+    trio: list[EdgeTrio] = []
 
 
 class EdgeDay(BaseModel):
