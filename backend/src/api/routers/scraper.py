@@ -38,7 +38,7 @@ from scraper.netkeiba import NetkeibaClient
 from scraper.rate_limiter import AsyncRateLimiter
 from scraper.robots import RobotsCache
 
-# netkeiba の race_id は JST 基準で YYYYMMDD を含むので JST 起算の date を使う
+# netkeiba の race_id は JST 基準で YYYYMMDD を含むため、JST の日付を使用する
 _JST = ZoneInfo("Asia/Tokyo")
 
 router = APIRouter()
@@ -118,11 +118,11 @@ def recent_activity(
     """
     cutoff = (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat()
 
-    # Phase 2 ingest が走っている時は scrape_log が高頻度 INSERT され、
-    # 直近 10 分で数千〜万行に達することがある。UI 側は集計とごく最新の
-    # latest_race_id しか参照しないので、新しい順に上限件数だけ取る。
-    # 数値は控えめに 2000 行 (= ~5 秒/件 で 10000 秒分 = 約 2.7 時間相当の
-    # ピーク fetch 数) で、通常運用では cutoff より十分多い枠。
+    # Phase 2 ingest の実行中は scrape_log への INSERT が高頻度で発生し、
+    # 直近 10 分で数千〜万行に達することがある。UI が参照するのは集計と最新の
+    # latest_race_id のみのため、新しい順に上限件数まで取得する。
+    # 上限は控えめに 2000 行とする。~5 秒/件 で 10000 秒分 (約 2.7 時間相当の
+    # ピーク fetch 数) に当たり、通常運用では cutoff 以降の行を十分に収められる。
     rows = session.execute(
         select(ScrapeLog.url, ScrapeLog.status, ScrapeLog.fetched_at)
         .where(ScrapeLog.fetched_at >= cutoff)
@@ -190,12 +190,13 @@ async def run_results_scraper(
     session: Annotated[Session, Depends(get_session)],  # noqa: ARG001
     registry: Annotated[JobRegistry, Depends(get_job_registry)],
 ) -> JobAccepted:
-    """確定したレースの結果＋確定オッズを期間指定で未取得分だけ取り込む。
+    """確定したレースの結果と確定オッズを、指定期間の未取得分のみ取り込む。
 
-    from/to 指定でその範囲、未指定なら直近 days 日（昨日まで）。取込済みはスキップ、
-    今日は未確定のため自動除外。202 を即返し、実処理はバックグラウンドジョブで動く。
+    from と to の両方を指定した場合はその範囲、それ以外は直近 days 日（昨日まで）を
+    対象とする。取り込み済みのレースはスキップし、今日は未確定のため自動的に除外する。
+    202 を即座に返し、実処理はバックグラウンドジョブで実行する。
     """
-    # 期間を解決（today は JST）。今日除外・span 上限は run_ingest_recent_results が再クランプ。
+    # 期間を決定する（today は JST）。今日の除外と span 上限は run_ingest_recent_results でも適用する。
     base_day = datetime.now(_JST).date()
     if body.from_ and body.to:
         start, end = body.from_, body.to
@@ -234,17 +235,17 @@ async def run_shutuba_scraper(
 ) -> JobAccepted:
     """Fetch and ingest shutuba (出馬表) pages for the given date or specific race IDs.
 
-    - race_ids 指定時: calendar fetch を skip し指定レースのみ ingest。
-    - date のみ指定時: calendar から race_id 一覧を取得して ingest（既存挙動）。
-    - 両方指定時: race_ids 優先（CLI 仕様と一致）。
+    - race_ids を指定した場合: calendar fetch を省略し、指定したレースのみ ingest する。
+    - date のみを指定した場合: calendar から race_id 一覧を取得して ingest する（既存の動作）。
+    - 両方を指定した場合: race_ids を優先する（CLI の仕様と一致）。
 
     Returns 202 Accepted immediately; the actual scraping runs as a background job.
     """
-    # race_ids 優先。
-    # race_ids 指定時は date を None のまま渡す — HTML から日付を抽出させる。
-    # date が明示指定された場合のみ date_str に渡す（calendar fetch / CLI 互換）。
+    # race_ids を優先する。
+    # race_ids のみの指定では date を None のまま渡し、HTML から日付を抽出させる。
+    # date が明示的に指定された場合のみ date_str に渡す（calendar fetch / CLI との互換のため）。
     race_ids = body.race_ids or None
-    date_str: str | None = body.date  # None は許容される（HTML date を優先させるため）
+    date_str: str | None = body.date  # None も許容する（HTML の日付を優先させるため）
     limit = body.limit
 
     async def _coro() -> None:
@@ -252,7 +253,7 @@ async def run_shutuba_scraper(
         rate_limiter = AsyncRateLimiter(settings)
         robots_cache = RobotsCache(settings.user_agent)
         engine = make_engine(db_path())
-        # ライブの全馬券実オッズを odds.db に保存する（推奨買目で実オッズを使う）。
+        # ライブの全券種の実オッズを odds.db に保存する（推奨買い目で実オッズを使用するため）。
         odds_engine = make_odds_engine()
         init_odds_db(odds_engine)
 
@@ -280,11 +281,11 @@ async def discover_today_race_ids(
         pattern=r"^(\d{4}-\d{2}-\d{2})?$",
     ),
 ) -> DiscoverTodayRaceIdsResponse:
-    """当日（または指定日）の開催 race_id 一覧を netkeiba から自動発見する。
+    """当日（または指定日）の開催 race_id 一覧を netkeiba から自動取得する。
 
-    - date 省略時は JST 当日を使用。
-    - 該当日の開催なし → race_ids=[] を返す（404 ではない）。
-    - netkeiba 側の通信エラーや想定外レスポンスは 502 で返す。
+    - date 省略時は JST 当日を使用する。
+    - 該当日に開催が無い場合は race_ids=[] を返す（404 ではない）。
+    - netkeiba との通信エラーや想定外のレスポンスの場合は 502 を返す。
     """
     # YYYY-MM-DD → YYYYMMDD (date 省略時は JST 当日)
     kaisai_date = date.replace("-", "") if date else datetime.now(_JST).strftime("%Y%m%d")
@@ -310,10 +311,11 @@ async def discover_this_weekend_race_ids(
         description="True の場合は in-process キャッシュを無視して再取得する。",
     ),
 ) -> DiscoverThisWeekendRaceIdsResponse:
-    """今週末 (土・日) の JRA 開催 race_id 一覧を netkeiba から自動発見する。
+    """今週末 (土・日) の JRA 開催 race_id 一覧を netkeiba から自動取得する。
 
-    発見ロジック本体は scraper.discovery.discover_this_weekend_race_ids に委譲。
-    開催なし → race_ids=[]（404 ではない）、netkeiba 通信・パース失敗 → 502。
+    取得処理の本体は scraper.discovery.discover_this_weekend_race_ids に委譲する。
+    開催が無い場合は race_ids=[]（404 ではない）、netkeiba との通信やパースに
+    失敗した場合は 502 を返す。
     """
     try:
         result = await discovery.discover_this_weekend_race_ids(refresh=refresh)

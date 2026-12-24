@@ -1,9 +1,9 @@
 """レースごとの「賭ける前に分かる情報」と「実際のリターン」を 1 行ずつ書き出す。
 
-戦略 (どのレースを買うか / いくら賭けるか) を考えるための素材。モデルは固定で、
-推論を 1 回だけ回して CSV に落とし、以降の分析は CSV 上で何度でもやり直す。
+戦略 (どのレースを買うか / いくら賭けるか) を検討するためのデータ。モデルは固定し、
+推論は 1 回のみ実行して CSV に保存する。以降の分析は CSV を使用して繰り返し行う。
 
-出力 1 行 = 1 レース。列は 3 群:
+出力 1 行 = 1 レース。列は次の 3 群に分かれる:
 
   * 賭ける前に観測できる signal (クラス・頭数・オッズ・モデルの確信度・市場との一致)
   * 実際の結果 (本命の着順・単勝/複勝リターン)
@@ -40,7 +40,7 @@ def _first(frame: pd.DataFrame, col: str):
 
 
 def _place_return(payout_map: dict[int, float], finish) -> float | None:
-    """複勝の払戻倍率。3 着以内でなければ 0.0、払戻が取れなければ None。"""
+    """複勝の払戻倍率。3 着以内でなければ 0.0、払戻を取得できなければ None。"""
     if not payout_map or finish is None or pd.isna(finish):
         return None
     fin = int(finish)
@@ -72,7 +72,7 @@ def _row_for_race(rf: pd.DataFrame, preds: pd.DataFrame) -> dict | None:
     entropy = float(-(probs * np.log(np.clip(probs, 1e-12, None))).sum()) if probs.size else float("nan")
     scores = preds["score"].to_numpy(dtype=float)
 
-    # 市場: 1 番人気の馬 (popularity==1)。同着人気があれば最小オッズを採る。
+    # 市場: 1 番人気の馬 (popularity==1)。同順位の人気があれば最小オッズの馬とする。
     fav = rf.sort_values("odds_win").iloc[0] if "odds_win" in rf.columns else None
     cov = race_info_coverage(rf)
 
@@ -83,16 +83,16 @@ def _row_for_race(rf: pd.DataFrame, preds: pd.DataFrame) -> dict | None:
         except (TypeError, ValueError):
             return None
 
-    # ── 市場との突き合わせ ──
-    # モデルと市場が「どこで・どれだけ食い違っているか」を測る列。EV (p̂×odds) は
-    # 単調ですらなかったので、突き合わせ方を 1 本に決め打ちせず素材として複数残す。
+    # ── 市場との比較 ──
+    # モデルと市場が「どこで・どれだけ食い違っているか」を表す列。EV (p̂×odds) は
+    # 高いほど回収率が上がる関係ですらなかったため、比較方法を一つに限定せず複数の列を残す。
     market = rf[["horse_id", "odds_win"]].dropna().copy()
     market["implied"] = 1.0 / market["odds_win"]
     overround = float(market["implied"].sum()) if not market.empty else float("nan")
     log_odds_std = float(np.log(market["odds_win"]).std()) if len(market) > 1 else float("nan")
     n_short = int((market["odds_win"] < 5.0).sum())
 
-    # 市場の 1 番人気を、モデルが何位に置いているか (乖離の向きと大きさ)
+    # 市場の 1 番人気に対するモデルの順位 (乖離の向きと大きさ)
     fav_model_rank = None
     fav_model_prob = None
     if fav is not None:
@@ -102,7 +102,7 @@ def _row_for_race(rf: pd.DataFrame, preds: pd.DataFrame) -> dict | None:
             fav_model_rank = pos
             fav_model_prob = _f(preds.iloc[pos].get("win_prob"))
 
-    # モデルの 2・3 番手のオッズ (本命だけでなく上位の並び方を見る)
+    # モデルの 2・3 番手のオッズ (本命だけでなく上位の並びも確認するため)
     def _odds_of(rank: int) -> float | None:
         if len(preds) <= rank:
             return None
@@ -127,7 +127,7 @@ def _row_for_race(rf: pd.DataFrame, preds: pd.DataFrame) -> dict | None:
         "top1_win_prob": _f(top.get("win_prob")),
         "top1_place_prob": _f(top.get("place_prob")),
         "top1_ev": (_f(top.get("win_prob")) or 0.0) * (_f(odds) or 0.0),
-        # モデルの確信度: 1 位と 2 位の開き
+        # モデルの確信度: 1 位と 2 位の差
         "prob_margin": _f(probs[0] - probs[1]) if probs.size > 1 else None,
         "score_margin": _f(scores[0] - scores[1]) if scores.size > 1 else None,
         "win_prob_entropy": _f(entropy),
@@ -138,7 +138,7 @@ def _row_for_race(rf: pd.DataFrame, preds: pd.DataFrame) -> dict | None:
         "mean_starts": cov.mean_starts,
         # ── 市場との乖離 ──
         "implied_top1": implied_top1,
-        # モデル確率 ÷ 市場実装確率。1 より大きいほどモデルが市場より強気
+        # モデル確率 ÷ 市場の暗黙確率 (1/オッズ)。1 より大きいほどモデルが市場より強気
         "prob_vs_market": (
             (_f(top.get("win_prob")) or 0.0) / implied_top1 if implied_top1 else None
         ),
@@ -156,7 +156,7 @@ def _row_for_race(rf: pd.DataFrame, preds: pd.DataFrame) -> dict | None:
         "top1_finish": _f(fin),
         "win_return": float(odds) if float(fin) == 1.0 else 0.0,
         "place_return": _place_return(payout_map, fin),
-        # ── ベースライン (1 番人気ベタ買い) ──
+        # ── ベースライン (1 番人気を毎回買う) ──
         "fav_win_return": (
             float(fav.get("odds_win")) if fav is not None and _f(fav.get("finish_position")) == 1.0 else 0.0
         ) if fav is not None else None,

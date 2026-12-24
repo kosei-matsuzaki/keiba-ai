@@ -3,13 +3,13 @@ import { cn } from '@/lib/cn';
 /**
  * ブランドマーク (馬蹄)。Topbar のロゴ。
  *
- * `<img src="/logo.svg" />` ではなく inline SVG にしてあるのは、色を `currentColor` に
- * 預けてテーマ (dark / light) に追従させるため。`<img>` 経由だと CSS 変数も
- * currentColor も解決されず、HSL 直書きで固定するしかない。
+ * `<img src="/logo.svg" />` ではなく inline SVG にしているのは、色を `currentColor` で
+ * 指定してテーマ (dark / light) に追従させるため。`<img>` 経由では CSS 変数も
+ * currentColor も解決されず、HSL の直書きで固定するしかない。
  *
  * viewBox は 32x32 のタイル版 (`public/favicon.svg`) から馬蹄だけを正方形に切り出した
- * もので、パスの座標は favicon と同一。地 (タイル) は持たない — ヘッダに app タイルを
- * 置かないのは globals.css の「箱をやめて罫線で区切る」に従うため。
+ * もので、パスの座標は favicon と同一。背景のタイルは含めない。ヘッダに app タイルを
+ * 表示しないのは、globals.css の「箱をやめて罫線で区切る」に従うため。
  */
 export function BrandMark({ className }: { className?: string }) {
   return (

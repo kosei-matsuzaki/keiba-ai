@@ -43,8 +43,8 @@ def test_put_settings_scraper_stopped(api_client: TestClient) -> None:
 def test_combo_min_hit_prob_defaults_are_returned(api_client: TestClient) -> None:
     """連系の点数は固定値ではなく **的中確率の下限** で決まる。
 
-    券種で的中確率の桁が違う (ワイドの本命は 20% 前後、三連単は 1.6% 前後) ので、
-    1 つの数字では表せず券種ごとの dict になっている。
+    券種によって的中確率の桁が異なる (ワイドの本命は 20% 前後、三連単は 1.6% 前後) ため、
+    一つの数字では表せず、券種ごとの dict としている。
     """
     data = api_client.get("/api/settings").json()
     floors = data["combo_min_hit_prob"]
@@ -69,9 +69,9 @@ def test_put_combo_min_hit_prob_rejects_out_of_range(api_client: TestClient) -> 
 def test_settings_round_trip(api_client: TestClient) -> None:
     """保存した値がそのまま返る。
 
-    以前 `_dict_to_response` が旧キー名 (`place_min_confidence=`) を渡していて、
-    pydantic が未知の引数を黙って捨て、**保存しても応答は既定値**という壊れ方を
-    していた。画面上は「保存したのに戻る」ように見える。
+    以前は `_dict_to_response` が旧キー名 (`place_min_confidence=`) を渡しており、
+    pydantic が未知の引数をエラーにせず無視するため、**保存しても応答が既定値になる**
+    不具合があった。画面上は、保存した値が元に戻ったように見える。
     """
     resp = api_client.put(
         "/api/settings",

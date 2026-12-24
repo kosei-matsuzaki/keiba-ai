@@ -122,7 +122,7 @@ def test_jockey_cache_parity_unknown(engine_with_history):
 def test_jockey_cache_window_boundary(engine_with_history):
     """30-day recent window cutoff inclusion / exclusion is identical."""
     base = date(2024, 6, 15)
-    # before_date が past の方にズレてるシナリオも試す
+    # before_date が過去にずれている場合も確認する
     for delta in [0, -5, 5, 100]:
         target = base + timedelta(days=delta)
         with Session(engine_with_history) as session:

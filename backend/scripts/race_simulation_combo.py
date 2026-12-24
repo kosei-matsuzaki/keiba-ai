@@ -1,26 +1,26 @@
-"""着順を直接学習せず、速度を予測して抽選で着順を作る。PL の代わりになるか。
+"""着順を直接学習せず、予測した速度からの抽選で生成する。PL の代わりになるかを検証する。
 
-`gbdt_exotic_check.py` で、勝率は市場と互角なのに PL で作った連系は負けることが
-分かった。しかも**着順を 1 つ増やすたびに悪化する**（馬連 +0.023 → 馬単 +0.034 →
-三連複 +0.103 → 三連単 +0.129）。PL の「2 着は勝ち馬を除いた再レース」という
-独立性の仮定が、実際の着順の依存構造と合っていない。
+`gbdt_exotic_check.py` で、勝率は市場と互角なのに PL で求めた連系の確率は市場に
+劣ることが分かった。しかも**着順を 1 つ増やすたびに悪化する**
+（馬連 +0.023 → 馬単 +0.034 → 三連複 +0.103 → 三連単 +0.129）。PL の「2 着は
+勝ち馬を除いた再レース」という独立性の仮定が、実際の着順の依存構造と合っていない。
 
-ここでは別の作り方を試す:
+ここでは別の生成方法を試す:
 
     各馬の速度 μ_i と、そのばらつき σ_i を予測する
-    → v_i ~ N(μ_i, σ_i) を引いて速い順に並べる = 1 回のレース
-    → 何度も引いて、組合せごとの的中確率を数える
+    → v_i ~ N(μ_i, σ_i) を抽選し、速い順に並べる = 1 回のレース
+    → 抽選を繰り返し、組合せごとの的中頻度から的中確率を求める
 
-PL (Luce 型) と違い、これは Thurstone 型。**下位着順の依存構造が別物**になる。
+PL (Luce 型) と違い、これは Thurstone 型。**下位着順の依存構造が異なる**。
 「1 着馬を除いた残りで再レース」ではなく、全馬の速度が同時に決まる。
 
-σ を馬ごとに predict するのが肝。安定して走る馬と、走ってみないと分からない馬を
-同じばらつきで扱うと、PL とあまり変わらない形に戻ってしまう。
+重要なのは σ を馬ごとに予測すること。安定して走る馬と、結果を予測しにくい馬を
+同じ σ で扱うと、PL とほとんど変わらない分布になる。
 
 目的変数は **レース内の速度偏差** (distance/finish_time − そのレースの平均)。
-馬場・ペース・距離といったレース全体の水準は予測できないし、着順には効かない。
+馬場・ペース・距離によるレース全体の水準は予測できず、着順にも影響しない。
 
-σ の学習には valid の残差を使う (train の残差は過学習して小さく出るため)。
+σ の学習には valid の残差を使用する (train の残差は過学習で小さくなるため)。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.race_simulation_combo
@@ -47,10 +47,10 @@ log = get_logger(__name__)
 _EPS = 1e-12
 _N_SIM = 20_000
 #: Gumbel(0,1) の標準偏差 = π/√6。**Thurstone 型に Gumbel ノイズを入れると PL と
-#: 数学的に一致する**ので、同じ μ に同じ広がりの Gaussian を入れれば「違うのは
-#: 分布の形だけ」になり、着順の依存構造の効果だけを取り出せる。
+#: 数学的に一致する**ため、同じ μ に同じ広がりの Gaussian を入れれば、違いは
+#: 分布の形のみになり、着順の依存構造の効果を分離できる。
 _GUMBEL_SD = math.pi / math.sqrt(6.0)
-# 券種 -> (使う頭数, 順序を見るか)
+# 券種 -> (対象の頭数, 着順を区別するか)
 _BET_TYPES = {"馬連": (2, False), "馬単": (2, True), "三連複": (3, False), "三連単": (3, True)}
 
 
@@ -63,10 +63,10 @@ def _prepare(frame: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
 
 
 def _attach_finish_time(frame: pd.DataFrame) -> pd.DataFrame:
-    """今走の finish_time を DB から引いて足す。
+    """今走の finish_time をデータベースから取得して追加する。
 
-    build_training_frame は**今走のタイムを持たない** (予測に使えない量なので当然)。
-    ここでは目的変数として要るので、entries から (race_id, horse_id) で引き直す。
+    build_training_frame は**今走のタイムを含まない** (予測時には得られない値のため)。
+    ここでは目的変数として必要なため、entries から (race_id, horse_id) で取得する。
     """
     con = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True)
     rows = con.execute(
@@ -83,7 +83,7 @@ def _attach_finish_time(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _speed_residual(frame: pd.DataFrame) -> pd.Series:
-    """レース内の速度偏差 (m/s)。レース全体の水準は着順に効かないので抜く。"""
+    """レース内の速度偏差 (m/s)。レース全体の水準は着順に影響しないため除く。"""
     speed = frame["distance"] / frame["finish_time"].replace(0, np.nan)
     return speed - speed.groupby(frame["race_id"]).transform("mean")
 
@@ -108,11 +108,11 @@ def _simulate(mu: np.ndarray, sigma: np.ndarray, rng: np.random.Generator) -> np
     """[n_sim, n] の着順 (0 = 1 着)。速い順に並べる。"""
     draws = rng.normal(mu, sigma, size=(_N_SIM, len(mu)))
     order = np.argsort(-draws, axis=1)          # 速い順の馬 index
-    return order[:, :3]                          # 上位 3 頭だけあれば足りる
+    return order[:, :3]                          # 上位 3 頭のみ使用する
 
 
 def _combo_probs_from_sim(top3: np.ndarray, post: np.ndarray) -> dict[str, dict[str, float]]:
-    """抽選結果から券種ごとの {combo: 確率}。"""
+    """抽選結果から券種ごとの {combo: 確率} を求める。"""
     out: dict[str, dict[str, float]] = {b: {} for b in _BET_TYPES}
     n_sim = len(top3)
     a, b, c = top3[:, 0], top3[:, 1], top3[:, 2]
@@ -136,7 +136,7 @@ def _combo_probs_from_sim(top3: np.ndarray, post: np.ndarray) -> dict[str, dict[
 
 
 def _top1_prob(probs: dict[str, dict[str, float]], horse: int) -> float:
-    """抽選結果から 1 着確率を復元する。馬単の「その馬 → 誰か」を合計すればよい。"""
+    """抽選結果から 1 着確率を復元する。馬単の「その馬 → 他の馬」の確率を合計する。"""
     return sum(p for c, p in probs["馬単"].items() if c.split("→")[0] == str(horse))
 
 
@@ -207,7 +207,7 @@ def main() -> int:
     # μ: 速度偏差
     mu_model = _fit(_prepare(train, cols), train["y_speed"],
                     _prepare(valid, cols), valid["y_speed"])
-    # σ: |残差|。**valid の残差で学習する** (train の残差は過学習して小さく出る)
+    # σ: |残差|。**valid の残差で学習する** (train の残差は過学習で小さくなる)
     v_resid = np.abs(valid["y_speed"].to_numpy()
                      - mu_model.predict(_prepare(valid, cols),
                                         num_iteration=mu_model.best_iteration))
@@ -217,7 +217,7 @@ def main() -> int:
     log.info("μ=%d 本 / σ=%d 本 (残差の平均 %.4f m/s)",
              mu_model.best_iteration, sigma_model.best_iteration, float(v_resid.mean()))
 
-    # 勝率 (PL 比較用)。同じ特徴量・同じ族で揃える。
+    # 勝率 (PL との比較用)。特徴量とモデルの種類は上と同じにそろえる。
     import lightgbm as lgb
     win_model = lgb.train(
         {
@@ -261,7 +261,7 @@ def main() -> int:
         w = t_win_raw[idx]
         p_win = w / w.sum()
         win = {int(post[i]): float(p_win[i]) for i in range(len(idx))}
-        # 依存構造だけを切り出す: PL と同じ μ・同じ広がりで、分布の形だけ Gaussian に
+        # 依存構造の効果を分離する: μ と広がりは PL と同じで、分布の形のみ Gaussian にする
         gsim = _combo_probs_from_sim(
             _simulate(np.log(np.clip(p_win, _EPS, None)),
                       np.full(len(idx), _GUMBEL_SD), rng),
@@ -269,7 +269,7 @@ def main() -> int:
         )
         odds = book.get(race_id, {})
 
-        # 単勝も出しておく。ここがずれていたら「依存構造の比較」になっていない
+        # 1 着の NLL も求める。ここに差があると「依存構造の比較」が成立しない
         winner = order[0]
         win_nll["速度sim"].append(-math.log(max(_top1_prob(sim, winner), 1e-7)))
         win_nll["勝率sim(Gauss)"].append(-math.log(max(_top1_prob(gsim, winner), 1e-7)))
@@ -289,7 +289,7 @@ def main() -> int:
                 nll[(bt, "市場")].append(-math.log(max((1.0 / m[key]) / total, _EPS)))
 
     n_ok = len(nll[("馬連", "PL")])
-    print(f"\n1 着の NLL（同じ μ を使えているかの確認）— {n_ok:,} レース\n")
+    print(f"\n1 着の NLL（同じ μ を使用できているかの確認）— {n_ok:,} レース\n")
     for src, vals in win_nll.items():
         print(f"  {src:16s} {float(np.mean(vals)):.4f}")
 
@@ -301,9 +301,9 @@ def main() -> int:
         print(f"{bt:8s} {v['速度sim']:>9.4f} {v['勝率sim(Gauss)']:>9.4f} {v['PL']:>9.4f} "
               f"{v['市場']:>9.4f} {v['勝率sim(Gauss)'] - v['PL']:>+13.4f}")
     print(
-        "\n**勝率sim と PL は μ も広がりも同じで、違うのはノイズの分布の形だけ。**"
-        "\nGumbel なら PL と数学的に一致するので、この列の差が「着順の依存構造」の効果。"
-        "\n速度sim は μ の出どころも違う (速度回帰) ので、両方の効果が混ざっている。"
+        "\n**勝率sim と PL は μ も広がりも同じで、違うのはノイズの分布の形のみ。**"
+        "\nGumbel なら PL と数学的に一致するため、「勝率sim − PL」の列が「着順の依存構造」の効果を表す。"
+        "\n速度sim は μ の求め方も異なる (速度回帰) ため、両方の効果が混在している。"
     )
     return 0
 

@@ -2,13 +2,13 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <!-- Chrome は favicon を URL 単位でかなり長く握り続けるため、意匠を変えたら
-         ?v= を上げて差し替えを強制する (ファイル名は変えない)。 -->
+    <!-- Chrome は favicon を URL 単位で長期間キャッシュするため、デザインを変えたら
+         ?v= を上げて再取得させる (ファイル名は変えない)。 -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- Web fonts: Inter (欧文 sans), Noto Sans JP (和文 sans), JetBrains Mono (mono)。
-         display=swap で fallback first paint。ウェイトは 400/500/700 の 3 段のみ
-         (Inter 600 と Noto Sans JP 600 は見た目の太さが揃わないので混ぜない)。 -->
+         display=swap により、最初は fallback フォントで描画する。ウェイトは 400/500/700 の
+         3 段階のみ (Inter 600 と Noto Sans JP 600 は見た目の太さが揃わないため使用しない)。 -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

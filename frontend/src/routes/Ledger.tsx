@@ -44,16 +44,16 @@ import type { BetBreakdownRow, BetRecordOut } from '@/types/api';
 // ── Period presets ────────────────────────────────────────────────────────────
 
 /**
- * 期間は「全期間」と「カスタム」だけ。
+ * 期間の選択肢は「全期間」と「カスタム」のみ。
  *
- * **日数の窓を置かない。**JRA は土日開催なので 7 日 = 1〜3 開催日にしかならず、
- * 画面の主役である回収率がそこでは読めない。実測 (2025-09〜2026-02・7,006 点) で
- * 直近 7 日は 1.073、全期間は 0.835 — **短い窓だけが「黒字」に見える**。
- * 0.05 の差を言うのに複勝で 1.6 年ぶんが要る量なので、日数の窓は嘘をつく側にしか
- * 働かない (`docs/ai-model.md`「OOS 実測」)。
+ * **日数の窓は設けない。**JRA は土日開催のため、7 日では 1〜3 開催日にしかならず、
+ * この画面で最も重要な回収率を判断できない。実測 (2025-09〜2026-02・7,006 点) では
+ * 直近 7 日が 1.073、全期間が 0.835 で、**短い窓だけが「黒字」に見える**。
+ * 回収率は 0.05 の差を言うのに複勝で 1.6 年分のデータが必要な指標なので、
+ * 日数の窓は誤解を招くだけになる (`docs/ai-model.md`「OOS 実測」)。
  *
- * 先週末だけ見たいときはカスタムで日付を入れる。**そこでも率は率なので、
- * 読むのは純利益・投資・払戻のほう。**
+ * 先週末だけを見たいときはカスタムで日付を指定する。**その場合も回収率は判断に使えないため、
+ * 純利益・投資・払戻を見る。**
  */
 type PeriodPreset = 'all' | 'custom';
 
@@ -70,8 +70,8 @@ function getDateRange(preset: PeriodPreset, customFrom: string, customTo: string
 type BreakdownGroup = 'bet_type' | 'race_class' | 'month';
 
 /**
- * 内訳の切り口。**`source` は置かない** — 上の「全件 / AI推奨 / 手動」フィルタが
- * 同じ軸で、2 か所から同じことを操作できると、どちらが効いているのか読めなくなる。
+ * 内訳の切り口。**`source` は含めない。** 上の「全件 / AI推奨 / 手動」フィルタと
+ * 同じ軸であり、2 か所から操作できると、どちらが適用されているのか分からなくなる。
  */
 const BREAKDOWN_TABS: { value: BreakdownGroup; label: string }[] = [
   { value: 'bet_type', label: '馬券種別' },
@@ -110,7 +110,7 @@ function BreakdownTable({ rows }: { rows: BetBreakdownRow[] }) {
     return sortAsc ? <ChevronUp className="inline h-3 w-3" /> : <ChevronDown className="inline h-3 w-3" />;
   }
 
-  // 数値列は右揃え。オッズ・金額・率が縦に揃うことで読み比べやすくなる。
+  // 数値列は右揃え。金額や率の桁が縦に揃い、比較しやすくなる。
   const th = (col: SortKey, label: string, align: 'left' | 'right' = 'right') => (
     <TableHead
       className={`cursor-pointer select-none ${align === 'right' ? 'text-right' : ''}`}
@@ -124,7 +124,7 @@ function BreakdownTable({ rows }: { rows: BetBreakdownRow[] }) {
     return (
       <EmptyState
         message="まだ確定した購入がありません"
-        description="購入を記録して結果が確定すると、券種ごとの回収率がここに出ます。"
+        description="購入を記録して結果が確定すると、券種ごとの回収率がここに表示されます。"
       />
     );
   }
@@ -167,7 +167,7 @@ function BreakdownTable({ rows }: { rows: BetBreakdownRow[] }) {
 
 const PAGE_SIZE = 20;
 
-/** 1 つの買い方（同一バッチ）= 一括登録時に共有する created_at でまとめた点群。 */
+/** 1 つの買い方（同一バッチ）。一括登録時に共有する created_at でまとめた買い目の集まり。 */
 interface BetGroup {
   key: string;
   ids: number[];
@@ -186,9 +186,9 @@ interface BetGroup {
 }
 
 /**
- * bet_records を買い方単位でまとめる。一括登録した点はバッチで同一の created_at を
+ * bet_records を買い方単位でまとめる。一括登録した点はバッチ内で同一の created_at を
  * 共有するため、(created_at, race_id, bet_type, source, notes) をキーにグループ化する。
- * 単発登録はそれぞれ別グループ（1 点）になる。API 返却は created_at 降順なので順序維持。
+ * 単発登録はそれぞれ別グループ（1 点）になる。API は created_at の降順で返すため、その順序を保つ。
  */
 function groupBets(items: BetRecordOut[]): BetGroup[] {
   const map = new Map<string, BetGroup>();
@@ -246,7 +246,7 @@ function ProfitCell({ group }: { group: BetGroup }) {
 }
 
 /**
- * 購入記録の内訳表。行を開くと同じ買い方の点をまとめて見せる。
+ * 購入記録の内訳表。行を開くと、同じ買い方に含まれる点をまとめて表示する。
  */
 function DetailTable({ params }: { params: BetFilterParams }) {
   const [page, setPage] = useState(0);
@@ -321,8 +321,8 @@ function DetailTable({ params }: { params: BetFilterParams }) {
                         className="inline-flex items-center gap-1 hover:text-foreground"
                         onClick={() => toggleExpand(g.key)}
                       >
-                        {/* 段を上げない。表は 12px で、ここだけ 14px にすると
-                            点数の列だけ文字が大きく見える。開けることは
+                        {/* 文字サイズは上げない。表は 12px で、ここだけ 14px にすると
+                            点数の列だけ文字が大きく見える。開閉できることは
                             シェブロンが示すので、大きさで目立たせる必要はない。 */}
                         <span className="font-medium">{g.count}点</span>
                         {isOpen ? (
@@ -431,9 +431,9 @@ function DetailTable({ params }: { params: BetFilterParams }) {
 // ── Cumulative profit chart ───────────────────────────────────────────────────
 
 /**
- * 累計損益推移。**描くのは共通の `ProfitChart`** なので、シミュレーションの結果と
- * 同じ見た目・同じ規則になる (買っていない日を落とす / 符号で色が変わる /
- * 0 の基準線を必ず含む)。ここは API の形を合わせるだけ。
+ * 累計損益推移。**描画は共通の `ProfitChart` が行う**ため、シミュレーションの結果と
+ * 同じ見た目・同じ規則になる (購入のない日を除外する / 符号で色が変わる /
+ * 0 の基準線を必ず含む)。ここでは API の応答を ProfitChart の形式に変換するのみ。
  */
 function LedgerProfitChart({
   params,
@@ -454,7 +454,7 @@ function LedgerProfitChart({
   }));
 
   return (
-    <ProfitChart points={points} emptyMessage="購入を記録すると、ここに累計損益が出ます" />
+    <ProfitChart points={points} emptyMessage="購入を記録すると、ここに累計損益が表示されます" />
   );
 }
 
@@ -501,7 +501,7 @@ export function Ledger() {
         <AddBetDialog />
       </PageHeader>
 
-      {/* Period & source filters + CSV (一行で揃える) */}
+      {/* Period & source filters + CSV (1 行に並べる) */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex gap-1">
           {(
@@ -566,9 +566,9 @@ export function Ledger() {
       ) : summaryQuery.isError ? (
         <EmptyState message="サマリ取得に失敗しました" />
       ) : (
-        /* 収支は 5 つを並べる。**1 つを答えに選べない**からで、投資と払戻は対、
-           回収率と的中率も対で読む (的中率だけ高くても配当が小さければ負ける)。
-           シミュレーションの結果・モデル詳細と同じ並び・同じ言い回しにしてある。 */
+        /* 収支の指標は 5 つ並べる。**1 つだけでは判断できない**ためで、投資と払戻、
+           回収率と的中率はそれぞれ対で読む (的中率だけ高くても配当が小さければ負ける)。
+           並びと言い回しは、シミュレーションの結果・モデル詳細とそろえている。 */
         <div className={"grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5"}>
           <MetricCard
             label="累計投資"
@@ -597,7 +597,7 @@ export function Ledger() {
             label="的中率"
             value={formatPercent(summaryQuery.data.hit_rate)}
             note="確定済みのうち"
-            hint="払戻が出た買い目の割合。的中率が高いほど儲かるとは限らない — 人気馬を選べば当たるが配当が小さい。"
+            hint="払戻が出た買い目の割合。的中率が高いほど儲かるとは限らない。人気馬を選べば当たるが配当が小さい。"
           />
         </div>
       )}
@@ -625,8 +625,8 @@ export function Ledger() {
         </CardContent>
       </Card>
 
-      {/* 内訳。**切り口をタブで切り替える** — 同じ形の表を 4 つ積むと縦に伸びる
-          だけで見比べられない (シミュレーションの結果と同じ作り)。 */}
+      {/* 内訳。**切り口をタブで切り替える。** 同じ形の表を 4 つ縦に並べても、画面が
+          長くなるだけで比較できない (シミュレーションの結果と同じ構成)。 */}
       <Card className="border-t border-border pt-6">
         <CardHeader className="pb-2">
           <SectionHeading>内訳</SectionHeading>
@@ -648,7 +648,7 @@ export function Ledger() {
               ) : breakdownQuery.data.rows.length === 0 ? (
                 <EmptyState
                   message="まだ確定した購入がありません"
-                  description="購入を記録して結果が確定すると、切り口ごとの回収率がここに出ます。"
+                  description="購入を記録して結果が確定すると、切り口ごとの回収率がここに表示されます。"
                 />
               ) : (
                 <BreakdownTable rows={breakdownQuery.data.rows} />

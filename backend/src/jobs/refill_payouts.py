@@ -3,7 +3,7 @@
 既存の data/raw/<yyyy>/<mm>/<race_id>.html キャッシュを走査して
 parse_payouts() を再実行し、payouts テーブルを更新する。
 
-レースキャッシュが存在しても races テーブルに対応行が無い場合は FK 制約違反に
+レースのキャッシュが存在しても、races テーブルに対応する行が無い場合は FK 制約違反に
 なるためスキップする。
 
 Usage:
@@ -50,7 +50,7 @@ def run_refill(
 
     counters = {
         "processed": 0,
-        # races 行が無いレースは FK 制約に触るので、走らせる前に落としてある。
+        # races に行が無いレースは FK 制約違反になるため、処理の前に除外している。
         "skipped_no_race": skipped_no_race,
         "skipped_no_payouts": 0,
         "errors": 0,
@@ -66,7 +66,7 @@ def run_refill(
                 counters["skipped_no_payouts"] += 1
                 continue
 
-            # DELETE → INSERT で冪等更新
+            # DELETE → INSERT で冪等に更新する
             session.execute(
                 Payout.__table__.delete().where(Payout.race_id == race_id)
             )

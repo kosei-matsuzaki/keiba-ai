@@ -1,9 +1,9 @@
-"""merge_combination_sources — 単複は買うモデル、連系は確率モデル。
+"""merge_combination_sources — 単複は買うモデル、連系は確率モデルの候補を使用する。
 
 `_combinations_from_base` は渡された base_df から連系だけでなく単勝・複勝の候補も
-作る。連系確率を確率モデルから出すつもりで base_df を丸ごと差し替えると、
-`recommend_for_race` が選ぶ本命まで確率モデルのものに変わり、**黙って回収率の
-低い側へ切り替わる** (確率モデルの本命は単勝 0.824 / active 0.933)。
+生成する。連系確率を確率モデルから算出する目的で base_df 全体を差し替えると、
+`recommend_for_race` が選ぶ本命まで確率モデルのものに変わり、**気づかないうちに
+回収率の低い選択へ切り替わる** (確率モデルの本命は単勝 0.824 / active 0.933)。
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ class TestMergeCombinationSources:
         assert merged["三連単"] == _c("prob")
 
     def test_missing_win_place_in_the_bet_model_is_tolerated(self):
-        """買うモデル側に単複が無ければ確率モデル側を残す (落とさない)。"""
+        """買うモデルに単複の候補が無ければ、確率モデルの候補を残す (除外しない)。"""
         merged = merge_combination_sources({"馬連": _c("active")}, {"単勝": _c("prob")})
         assert merged["単勝"] == _c("prob")
 

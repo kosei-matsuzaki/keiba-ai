@@ -22,10 +22,10 @@ def configure_logging(level: int = logging.INFO, *, log_name: str | None = None)
     directory instead of relying on manual shell redirection. ``name`` defaults
     to the invoked script's basename (e.g. ``ingest_odds``).
     """
-    # Windows コンソールはデフォルト cp932 (Shift_JIS 系) で stdout を扱うため
-    # em-dash (U+2014) 等の非 ASCII でログ書き込みが UnicodeEncodeError になる。
-    # py3.7+ の TextIOWrapper.reconfigure で utf-8 + replace に切り替える。
-    # stdout が非 TextIOWrapper の場合（リダイレクト等）は静かにスキップ。
+    # Windows コンソールは既定で stdout を cp932 (Shift_JIS 系) として扱うため、
+    # em-dash (U+2014) 等の非 ASCII 文字を含むログの書き込みで UnicodeEncodeError が
+    # 発生する。py3.7+ の TextIOWrapper.reconfigure で utf-8 + replace に切り替える。
+    # stdout が TextIOWrapper でない場合（リダイレクト等）は、エラーにせずスキップする。
     if hasattr(sys.stdout, "reconfigure"):
         with contextlib.suppress(AttributeError, OSError, ValueError):
             sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -46,7 +46,7 @@ def configure_logging(level: int = logging.INFO, *, log_name: str | None = None)
         target = d / f"{name}-{ts}.log"
         root = logging.getLogger()
         root.setLevel(level)
-        # 同一プロセスで二重 configure されても同じファイルへ重複追加しない。
+        # 同一プロセスで複数回呼ばれても、同じファイルへのハンドラを重複して追加しない。
         already = any(
             isinstance(h, logging.FileHandler)
             and getattr(h, "baseFilename", None) == str(target.resolve())

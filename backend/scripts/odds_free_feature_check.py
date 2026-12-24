@@ -1,21 +1,21 @@
-"""odds を見ない特徴量を足すと、odds なし GBDT と市場の差が縮むかを測る。
+"""odds に依存しない特徴量を追加すると、odds なし GBDT と市場の差が縮まるかを検証する。
 
-回収率では判定しない。単勝で 0.05 の差を読むには 5.6 年要るので、2 年の test では
-「効いた」も「効かない」も言えない。代わりに odds を見ない GBDT の field NLL が
-市場にどれだけ近づくかを見る。これは 6,000 レースで区間が ±0.015 程度に収まる。
+回収率では判定しない。単勝で 0.05 の差を検出するには 5.6 年分のデータが必要で、2 年の
+test では効果の有無を判断できない。代わりに、odds を使用しない GBDT の field NLL が
+市場にどれだけ近づくかを評価する。こちらは 6,000 レースで区間が ±0.015 程度に収まる。
 
-足す候補 (2026-12-17。Qiita umaro_ai/items/d1e0b61f90098ee7fbcb が使っていて、
+追加する候補 (2026-12-17。Qiita umaro_ai/items/d1e0b61f90098ee7fbcb が使用していて、
 builder.py に無いもの):
 
-  jockey_horse  同じ騎手がこの馬に乗った過去の回数・その騎乗での 3 着内率・
+  jockey_horse  同じ騎手がこの馬に騎乗した過去の回数・その騎乗での 3 着内率・
                 前走から乗り替わったか
   transport     厩舎の所属 (美浦/栗東) と開催場が東西で違うか・北海道開催か
   pci           過去 3 走の PCI (前半の 3F 換算ペース / 上がり 3F) と、
                 そのレース内での相対値 (差し・追込で大きく、逃げ・先行で小さい)
 
-すべて race_date より厳密に過去の走だけから作る。例外は厩舎の所属で、DB に列が
-無いので**全期間**の出走場から推定している (東京+中山 と 京都+阪神 のどちらが多いか)。
-所属は年単位で変わらない属性なので、未来の走を数えても情報は漏れないとみなした。
+すべて race_date より厳密に過去の走のみから算出する。例外は厩舎の所属で、DB に列が
+無いため、**全期間**の出走場から推定している (東京+中山 と 京都+阪神 のどちらが多いか)。
+所属は年単位で変わらない属性のため、未来の走を集計に含めてもリークにはならないとみなした。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.odds_free_feature_check \\
@@ -46,7 +46,7 @@ log = get_logger(__name__)
 
 _EAST = {"03", "04", "05", "06"}       # 福島 新潟 東京 中山
 _WEST = {"07", "08", "09", "10"}       # 中京 京都 阪神 小倉
-_HOKKAIDO = {"01", "02"}               # 札幌 函館 (東西とも滞在するので別扱い)
+_HOKKAIDO = {"01", "02"}               # 札幌 函館 (東西とも滞在するため別に扱う)
 _EAST_MAIN = {"05", "06"}
 _WEST_MAIN = {"08", "09"}
 
@@ -81,7 +81,7 @@ def _trainer_region(h: pd.DataFrame) -> pd.Series:
 
 
 def _add_features(h: pd.DataFrame) -> pd.DataFrame:
-    """各行 (= 1 出走) について、その走より前の情報だけで作った特徴量を足す。"""
+    """各行 (= 1 出走) に、その走より前の情報のみから算出した特徴量を追加する。"""
     by_horse = h.groupby("horse_id", sort=False)
 
     prev_jockey = by_horse["jockey_id"].shift(1)
@@ -146,7 +146,7 @@ def main() -> int:
     ap.add_argument("--train-end", default="2024-04-30")
     ap.add_argument("--valid-end", default="2024-10-31")
     ap.add_argument("--frame-start", default="2015-01-01")
-    ap.add_argument("--frame-pickle", help="build_training_frame の結果 (cache の .pkl) を直接読む")
+    ap.add_argument("--frame-pickle", help="build_training_frame の結果 (cache の .pkl) を直接読み込む")
     ap.add_argument("--rounds", type=int, default=2000)
     ap.add_argument("--bootstrap-iters", type=int, default=2000)
     args = ap.parse_args()
@@ -196,7 +196,7 @@ def main() -> int:
             delta = "—"
             ci = ""
         else:
-            # per_race はどちらも「そのモデル - 市場」。差を取ると市場が消えてモデル同士の差になる
+            # per_race はどちらも「モデル - 市場」。差を取ると市場の項が相殺され、モデル間の差になる
             m, lo, hi = _paired_ci(r["per_race"], rb["per_race"], args.bootstrap_iters)
             delta = f"{m:+.4f}"
             ci = f"[{lo:+.4f}, {hi:+.4f}]"

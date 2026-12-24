@@ -4,10 +4,11 @@ Revision ID: 0010
 Revises: 0009
 Create Date: 2026-05-29
 
-live_odds サブシステムを全廃する。締切前オッズ1点+結果の現データではモデルは
-オッズの複製にとどまり、closing-line(オッズの動き)も live_odds の上書き保持設計
-では時系列を貯められず原理的に追えなかったため、サブシステムごと撤去する。
-テーブルは未使用(0 行)でデータ損失はない。
+live_odds サブシステムを全廃する。締切前オッズ 1 点と結果のみの現在のデータでは、
+モデルはオッズの複製にとどまる。また、live_odds は上書き保持の設計で時系列を
+蓄積できず、closing-line(オッズの動き)も原理的に追跡できなかった。
+以上の理由から、サブシステムごと撤去する。
+テーブルは未使用(0 行)のため、データ損失はない。
 """
 
 from __future__ import annotations
@@ -24,9 +25,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # SQLite では DROP TABLE がテーブルに紐づく全インデックスを自動削除する。
+    # SQLite では DROP TABLE がテーブルに紐づくすべてのインデックスを自動削除する。
     # UNIQUE 制約が独立インデックス (create_index) ではなくテーブル制約
-    # (create_all 由来の sqlite_autoindex_*) として作られた DB でも通るよう、
+    # (create_all 由来の sqlite_autoindex_*) として作成された DB でもエラーにならないよう、
     # 個別の drop_index は行わずテーブル削除のみとする。
     op.drop_table("live_odds")
 

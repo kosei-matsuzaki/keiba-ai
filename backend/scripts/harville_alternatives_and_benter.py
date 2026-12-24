@@ -1,30 +1,30 @@
-"""勝率 → 着順確率の変換を Harville 以外に替えると良くなるか / Benter 型の合成は市場に勝つか。
+"""勝率 → 着順確率の変換を Harville 以外にすると改善するか / Benter 型の合成は市場を上回るか。
 
-2 つの問いを確率 (NLL) だけで測る。回収率は B の参考値としてのみ出す。
+2 つの問いを確率 (NLL) のみで評価する。回収率は B の参考値としてのみ出力する。
 
-**A. 変換。** 連系で市場に負ける損は勝率ではなく PL (= Harville) 変換にある
+**A. 変換。** 連系の確率の精度が市場に劣る原因は、勝率ではなく PL (= Harville) 変換にある
 (gbdt_exotic_check: 馬連 +0.023 → 三連単 +0.129)。Harville は「2 着は勝ち馬を除いた
-再レース」と仮定し、人気薄の 2・3 着確率を過大に見る。そこで同じ勝率から:
+再レース」と仮定し、人気薄の 2・3 着確率を過大評価する。そこで同じ勝率から:
 
   harville  現行。PL 解析
   discount  Lo–Bacon-Shone の割引 Harville。2 着は p^λ2、3 着は p^λ3 に比例。
             λ は valid の条件付き尤度で選ぶ
-  henery    走破時間 = 正規 (位置だけ馬ごと)。勝率が一致するよう位置を解き、
-            2・3 着はその同じ分布から積分で出す (モンテカルロではなく格子上の数値積分)
-  stern     走破時間 = ガンマ (形 r、尺度だけ馬ごと)。r=1 が Harville、r→∞ で Henery 寄り。
-            r は valid で選ぶ
+  henery    走破時間 = 正規分布 (位置のみ馬ごと)。勝率が一致するよう位置を求め、
+            2・3 着も同じ分布から積分で求める (モンテカルロではなく格子上の数値積分)
+  stern     走破時間 = ガンマ分布 (形状 r、尺度のみ馬ごと)。r=1 が Harville、r→∞ で
+            Henery に近づく。r は valid で選ぶ
 
-を作り、3 着内率 (馬ごとの二値 log-loss) と当たり組合せの NLL を比べる。入力の勝率は
-GBDT (odds あり) と市場 (1/オッズ を正規化) の 2 本。連系は市場の連系オッズそのもの
-(odds.db) も並べ、「変換を替えると市場との差をどれだけ埋めるか」を見る。
+を算出し、3 着内率 (馬ごとの二値 log-loss) と的中組合せの NLL を比較する。入力の勝率は
+GBDT (odds あり) と市場 (1/オッズ を正規化) の 2 種類。連系は市場の連系オッズ自体
+(odds.db) とも比較し、変換の変更で市場との差がどれだけ縮まるかを評価する。
 
-archive の「Harville 補正の冪 λ=0.85 で +0.012」とは別物。あれは EV で複勝を買う
-ときの推定複勝オッズに冪をかけ、**回収率**で測ったもの。ここは確率の質そのもの。
+archive の「Harville 補正の冪 λ=0.85 で +0.012」とは別の検証。archive の値は、EV で複勝を
+買うときの推定複勝オッズに冪を適用し、**回収率**で評価したもの。ここでは確率の精度を評価する。
 
-**B. Benter の合成。** p ∝ exp(α·log p_fund + β·log q_market)。p_fund は odds を見ない
-GBDT、q は市場。α, β は valid の per-race softmax NLL で当て、test で市場単体と比べる。
-GBDT (odds あり) は「odds を特徴量で混ぜた」柔軟な合成なので、それとも並べる。
-回収率は**確定オッズ**で判断した値 (判断時点のオッズは持っていない) なので参考扱い。
+**B. Benter の合成。** p ∝ exp(α·log p_fund + β·log q_market)。p_fund は odds を使用しない
+GBDT、q は市場。α, β は valid のレースごとの softmax NLL で推定し、test で市場単体と比較する。
+GBDT (odds あり) は odds を特徴量として取り込んだ柔軟な合成とみなせるため、これとも比較する。
+回収率は**確定オッズ**で判断した値 (判断時点のオッズは保存していない) のため、参考値とする。
 
 Usage:
     uv run --offline python -m scripts.harville_alternatives_and_benter
@@ -56,15 +56,15 @@ _LGB_PARAMS = {
     "num_leaves": 63, "min_data_in_leaf": 200, "feature_fraction": 0.8,
     "bagging_fraction": 0.8, "bagging_freq": 1, "verbosity": -1, "seed": 42,
 }
-# 券種 -> (何頭, 順序を見るか)。ワイドは当たりが 3 組あるので別扱い
+# 券種 -> (頭数, 順序を区別するか)。ワイドは的中が 3 組あるため別に扱う
 _COMBOS = {"馬連": (2, False), "馬単": (2, True), "三連複": (3, False), "三連単": (3, True)}
 _ODDS_TYPES = (*_COMBOS, "ワイド")
 
 
-# ── 三連単テンソル P[i,j,k] = i→j→k の確率。他の量はすべてここから導く ──────────
+# ── 三連単テンソル P[i,j,k] = i→j→k の確率。他の量はすべてここから算出する ────────
 
 def _tensor_discount(p: np.ndarray, l2: float, l3: float) -> np.ndarray:
-    """割引 Harville。l2 = l3 = 1 で Harville (PL) そのもの。"""
+    """割引 Harville。l2 = l3 = 1 で Harville (PL) と一致する。"""
     n = len(p)
     a2, a3 = p**l2, p**l3
     s2, s3 = a2.sum(), a3.sum()
@@ -107,7 +107,7 @@ class _LocationFamily:
 
 
 def _fit_locations(p: np.ndarray, fam: _LocationFamily) -> tuple[np.ndarray, np.ndarray]:
-    """勝率が p に一致する位置 m を解き、(m, 格子 t) を返す。"""
+    """勝率が p に一致する位置 m を求め、(m, 格子 t) を返す。"""
     lo, hi = fam.span()
     m = -np.log(p)
     m = m - m.mean()
@@ -162,7 +162,7 @@ def _tensor(p: np.ndarray, method: str, params: dict) -> np.ndarray:
     raise ValueError(method)
 
 
-# ── テンソルから各量 ──────────────────────────────────────────────────────────
+# ── テンソルから各量を算出 ────────────────────────────────────────────────────
 
 def _top3_marginal(t: np.ndarray) -> np.ndarray:
     return t.sum((1, 2)) + t.sum((0, 2)) + t.sum((0, 1))
@@ -202,7 +202,7 @@ def _predict(booster, frame, cols) -> np.ndarray:
 
 
 def _races(frame: pd.DataFrame, cols: dict[str, np.ndarray]) -> list[dict]:
-    """着順 1,2,3 がきれいに揃ったレースだけ。馬番順ではなく frame 内の順で持つ。"""
+    """1〜3 着が 1 頭ずつ揃ったレースのみを返す。馬は馬番順ではなく frame 内の順で並べる。"""
     out = []
     fin = frame["finish_position"].to_numpy()
     post = frame["post_position"].to_numpy()
@@ -218,10 +218,10 @@ def _races(frame: pd.DataFrame, cols: dict[str, np.ndarray]) -> list[dict]:
     return out
 
 
-# ── A: パラメタを valid で当てる ──────────────────────────────────────────────
+# ── A: パラメータを valid で推定 ──────────────────────────────────────────────
 
 def _fit_discount(races: list[dict], src: str) -> tuple[float, float]:
-    """2 着 | 1 着、3 着 | 1,2 着 の条件付き尤度を λ2, λ3 別々に最大化する。"""
+    """2 着 | 1 着、3 着 | 1,2 着 の条件付き尤度を、λ2 と λ3 で個別に最大化する。"""
     grid = np.round(np.arange(0.40, 1.21, 0.02), 2)
 
     def nll(lam: float, pos: int) -> float:
@@ -268,7 +268,7 @@ def _evaluate_conversion(races, books, src, method, params) -> dict[str, list[fl
 
 
 def _market_direct(races, books) -> dict[str, list[float]]:
-    """市場の連系オッズそのもの。ワイドは 1/オッズ を合計 3 に正規化 (当たりが 3 組)。"""
+    """市場の連系オッズから直接求めた NLL。ワイドは 1/オッズ を合計 3 に正規化 (的中が 3 組)。"""
     res: dict[str, list[float]] = {k: [] for k in ("ワイド", *_COMBOS)}
     for r in races:
         book = books[r["race_id"]]
@@ -295,7 +295,7 @@ def _boot_ci(diff: np.ndarray, iters: int, rng) -> tuple[float, float]:
 # ── B: Benter ─────────────────────────────────────────────────────────────────
 
 def _race_arrays(frame: pd.DataFrame):
-    """per-race softmax を reduceat で回すため、レース順に並んだ境界を返す。"""
+    """レースごとの softmax を reduceat で計算するため、各レースの開始位置を返す。"""
     rid = frame["race_id"].to_numpy()
     starts = np.flatnonzero(np.r_[True, rid[1:] != rid[:-1]])
     return starts
@@ -330,7 +330,7 @@ def _benter(test, p_fund_va, q_va, won_va, starts_va, p_fund_te, p_odds_te, iter
 
     sizes = np.diff(np.r_[starts, len(test)])
     race_of = np.repeat(np.arange(len(starts)), sizes)
-    ok = np.bincount(race_of, weights=won.astype(float)) == 1  # 同着・欠損を外す
+    ok = np.bincount(race_of, weights=won.astype(float)) == 1  # 同着・欠損を除外する
     keep = ok[race_of]
 
     def per_race_nll(p):
@@ -373,7 +373,7 @@ def _benter(test, p_fund_va, q_va, won_va, starts_va, p_fund_te, p_odds_te, iter
 
     top_c = df.groupby("race")["p"].transform("max") == df["p"]
     top_m = df.groupby("race")["q"].transform("max") == df["q"]
-    print("\n単勝回収率 (参考。**確定オッズで判断した値**。判断時点のオッズは持っていない)")
+    print("\n単勝回収率 (参考。**確定オッズで判断した値**。判断時点のオッズは保存していない)")
     for label, sel in (
         ("合成の 1 位", top_c.to_numpy()),
         ("合成で p×オッズ > 1", (df["p"] * df["odds"] > 1).to_numpy()),
@@ -392,7 +392,7 @@ def main() -> int:
     ap.add_argument("--valid-end", default="2024-10-31")
     ap.add_argument("--frame-start", default="2015-01-01")
     ap.add_argument("--rounds", type=int, default=2000)
-    ap.add_argument("--fit-races", type=int, default=800, help="λ / r を当てる valid のレース数")
+    ap.add_argument("--fit-races", type=int, default=800, help="λ / r の推定に使用する valid のレース数")
     ap.add_argument("--bootstrap-iters", type=int, default=2000)
     ap.add_argument("--skip-a", action="store_true")
     ap.add_argument("--skip-b", action="store_true")
@@ -455,7 +455,7 @@ def main() -> int:
     races_te = [r for r in races_te if complete(r)]
     fit_set = races_va[: args.fit_races]
     print(f"\n── A. 変換  test {len(races_te):,} レース (全 5 券種の実オッズが揃うもの)  "
-          f"/ パラメタは valid {len(fit_set)} レースで推定")
+          f"/ パラメータは valid {len(fit_set)} レースで推定")
 
     market_direct = _market_direct(races_te, books)
     for src in ("gbdt", "market"):
@@ -482,14 +482,14 @@ def main() -> int:
         print("harville と市場の連系との差 (正 = 市場が上):  " + " / ".join(
             f"{k} {np.mean(base[k]) - np.mean(market_direct[k]):+.4f}" for k in keys[1:]))
     print(
-        "\ntop3 = 馬ごとの 3 着内二値 log-loss。連系 = 当たり組合せの -log p。"
-        "\nワイド = 当たり 3 組の -log P(2 頭とも 3 着内) の平均 (分布ではないので市場は 1/オッズ を合計 3 に正規化)。"
+        "\ntop3 = 馬ごとの 3 着内二値 log-loss。連系 = 的中組合せの -log p。"
+        "\nワイド = 的中 3 組の -log P(2 頭とも 3 着内) の平均 (確率分布ではないため、市場は 1/オッズ を合計 3 に正規化)。"
     )
     return 0
 
 
 def _load_wide(race_ids: list[str]) -> dict[str, dict[str, float]]:
-    """ワイドだけ別に読む (_load_odds は 4 券種に絞っている)。"""
+    """ワイドのみ別に読み込む (_load_odds の対象は 4 券種に限定しているため)。"""
     import gzip
     import json
     import sqlite3
@@ -505,7 +505,7 @@ def _load_wide(race_ids: list[str]) -> dict[str, dict[str, float]]:
             f"SELECT race_id, data FROM race_odds WHERE bet_type='ワイド' AND race_id IN ({q})", chunk
         ):
             d = json.loads(gzip.decompress(blob))
-            # ワイドは [下限, 上限] の幅で出る。幾何平均を 1 点の値とする
+            # ワイドのオッズは [下限, 上限] の幅を持つため、幾何平均を代表値とする
             out[race_id] = {
                 k: math.sqrt(float(v[0]) * float(v[1])) if float(v[1]) > 0 else float(v[0])
                 for k, v in d.items() if v and float(v[0]) > 0

@@ -25,7 +25,7 @@ import {
 import { formatOdds, formatPercent, formatRatio, formatScore } from '@/lib/formatters';
 import type { EntrySummary, HorsePrediction } from '@/types/api';
 
-/** 単勝のオッズ下限 (Settings の win_min_odds)。取得前・欠損時だけ既定値。 */
+/** 単勝のオッズ下限 (Settings の win_min_odds)。取得前・欠損時のみ既定値を使用する。 */
 const DEFAULT_WIN_MIN_ODDS = 1.1;
 
 function useWinMinOdds(): number {
@@ -73,10 +73,10 @@ function SortableHeader({ label, sortKey, sort, onSort, className, title }: Sort
 
 const EV_FORMULA = 'EV = 単勝確率 × 単勝オッズ（1.0 = 収支トントン）';
 
-/** 参考 EV 列のツールチップ。**買う判断には使っていない**ことだけ伝える。 */
+/** 参考 EV 列のツールチップ。**買う判断には使用していない**ことのみを伝える。 */
 function buyTooltip(minOdds: number): string {
   return (
-    `${EV_FORMULA}。参考値で、買う判断には使っていません` +
+    `${EV_FORMULA}。参考値で、買う判断には使用していません` +
     `（単勝は「モデル1位の馬・オッズ ${minOdds} 超」で買います）。`
   );
 }
@@ -84,22 +84,22 @@ function buyTooltip(minOdds: number): string {
 interface EntryPredictionTableProps {
   entries: EntrySummary[];
   predictions: HorsePrediction[] | null;
-  /** このレースの開催日。過去走はこれより**厳密に前**だけを出す。 */
+  /** このレースの開催日。過去走はこの日より**厳密に前**のもののみ表示する。 */
   raceDate: string;
 }
 
 /**
- * AI 予想グループの列に敷く淡い面。「どこからが AI の出力か」を色ではなく
- * 面で示す (色は 1 語 1 義に保ちたいので、グループの識別に色相を消費しない)。
+ * AI 予想グループの列に付ける淡い背景。「どこからが AI の出力か」を色相ではなく
+ * 面で示す (一つの色には一つの意味だけを持たせるため、グループの識別に色相は使用しない)。
  */
 const AI_SURFACE = 'bg-primary/[0.035]';
 
-/** 未確定・未算出セル。「—」は作りかけに見えるので控えめな中黒にする。 */
+/** 未確定・未算出セル。「—」は未完成に見えるため、控えめな中黒にする。 */
 function Pending() {
   return <span className="text-subtle-foreground/50">·</span>;
 }
 
-/** 確率セル。**数値だけ**を出す (背後のバーは見比べの役に立たず、目が散る)。 */
+/** 確率セル。**数値のみ**を表示する (背後のバーは比較の役に立たず、視線が分散する)。 */
 function ProbCell({ value }: { value: number | null | undefined }) {
   if (value == null || !Number.isFinite(value)) return <Pending />;
   return <span>{formatPercent(value)}</span>;
@@ -112,12 +112,12 @@ function ProbCell({ value }: { value: number | null | undefined }) {
  *   馬番 | 馬名 ‖ 1着確率 3着内率 スコア 参考EV ‖ オッズ 人気 騎手 年齢/性別 (着順) 馬体重
  *              └──── AI の根拠 (淡い primary 面) ────┘  └──── 実績 (無彩色) ────┘
  *
- * 買う馬は「推奨」カードに出す。表の行に BUY バッジを付けていたが、**買うのは
- * 常にモデル 1 位の 1 頭**で、バッジは 1 行にしか付かない。列を 1 つ使って
- * 「1 位かどうか」を二重に示していただけなので外した。
+ * 買う馬は「推奨」カードに表示する。以前は表の行に BUY バッジを付けていたが、**買うのは
+ * 常にモデル 1 位の 1 頭**で、バッジは 1 行にしか付かない。列を一つ使って
+ * 「1 位かどうか」を二重に示していただけなので削除した。
  *
- * 着順はレース後にしか確定しないので、結果が入るまで列ごと出さない
- * (「—」で埋まった列があると作りかけに見えるため)。
+ * 着順はレース後にしか確定しないため、結果が登録されるまで列ごと表示しない
+ * (「—」で埋まった列があると未完成に見えるため)。
  *
  * Default sort: score desc when predictions are available, post_position asc otherwise.
  * Clicking a sortable column header toggles sort direction.
@@ -128,7 +128,7 @@ export function EntryPredictionTable({
   predictions,
   raceDate,
 }: EntryPredictionTableProps) {
-  // 開いている馬。**複数開ける** — 何頭かの前走を見比べるのが実際の使い方なので。
+  // 開いている馬。**複数を同時に開ける。** 実際には何頭かの前走を見比べて使用するため。
   const [openHorses, setOpenHorses] = useState<Set<string>>(new Set());
 
   function toggleHorse(horseId: string) {
@@ -169,7 +169,7 @@ export function EntryPredictionTable({
   const sortedRows = useMemo(() => sortRows(rows, sort), [rows, sort]);
   const minOdds = useWinMinOdds();
   const buyTip = buyTooltip(minOdds);
-  // レース後 (= 着順が 1 頭でも確定している) かどうか。未確定なら着順列は出さない。
+  // レース後 (= 着順が 1 頭でも確定している) かどうか。未確定なら着順列は表示しない。
   const hasResults = useMemo(
     () => entries.some((e) => e.finish_position != null),
     [entries],
@@ -217,21 +217,21 @@ export function EntryPredictionTable({
             label="1着確率"
             sortKey="win_prob"
             className={`text-right ${AI_SURFACE}`}
-            title="この馬が1着になる確率。推奨買目の「単勝の確信度」と同じ数字"
+            title="この馬が1着になる確率。推奨買目の「単勝の確信度」と同じ値"
             {...headerProps}
           />
           <SortableHeader
             label="3着内率"
             sortKey="place_prob"
             className={`text-right ${AI_SURFACE}`}
-            title="この馬が3着以内に入る確率。推奨買目の「複勝の確信度」と同じ数字"
+            title="この馬が3着以内に入る確率。推奨買目の「複勝の確信度」と同じ値"
             {...headerProps}
           />
           <SortableHeader
             label="スコア"
             sortKey="score"
             className={`text-right ${AI_SURFACE}`}
-            title="モデルの生の出力。確率に変換する前の順位づけの元"
+            title="確率に変換する前のモデルの出力。順位づけに使用する値"
             {...headerProps}
           />
           <SortableHeader
@@ -257,13 +257,13 @@ export function EntryPredictionTable({
           return [
             <TableRow
               key={entry.horse_id}
-              // bg-background は sticky セルの bg-inherit の土台 (hover もここで切替わる)
+              // bg-background は sticky セルの bg-inherit の土台 (hover の色もここで切り替わる)
               className="cursor-pointer bg-background hover:bg-card-elevated"
               onClick={() => toggleHorse(entry.horse_id)}
               title="クリックでこの馬の過去走を開く"
             >
               {/* ── 識別 ── */}
-              {/* 横スクロールしても «どの馬か» を見失わないよう馬番・馬名を固定 */}
+              {/* 横スクロールしてもどの馬の行か分かるよう、馬番・馬名を固定する */}
               <TableCell className="sticky left-0 z-10 bg-inherit text-center">
                 <Umaban n={entry.post_position} runners={runners} />
               </TableCell>
@@ -282,7 +282,7 @@ export function EntryPredictionTable({
                   )}
                 </span>
               </TableCell>
-              {/* ── AI の根拠 ── 買う順序を決めているのは確率。EV は参考値なので最後 */}
+              {/* ── AI の根拠 ── 買う順序は確率で決まる。EV は参考値なので最後に並べる */}
               <TableCell className={`cell-num ${AI_SURFACE}`}>
                 <ProbCell value={pred?.win_prob} />
               </TableCell>
@@ -306,8 +306,8 @@ export function EntryPredictionTable({
               </TableCell>
               {hasResults && (
                 <TableCell className="text-center">
-                  {/* 着順は「外から取ってきた事実」なので色を付けない。
-                      掲示板 (3着以内) だけ面と太さで区別する。 */}
+                  {/* 着順は外部から取得した事実なので色を付けない。
+                      掲示板 (3着以内) のみ面と太さで区別する。 */}
                   {entry.finish_position != null ? (
                     entry.finish_position <= 3 ? (
                       <Badge variant="outline" className="text-foreground">
@@ -337,7 +337,7 @@ export function EntryPredictionTable({
                 )}
               </TableCell>
             </TableRow>,
-            // 開いた行の下に、このレース日より前の走りを出す
+            // 開いた行の下に、このレース日より前の過去走を表示する
             ...(open
               ? [
                   <TableRow key={`${entry.horse_id}-past`} className="bg-card-elevated/40">

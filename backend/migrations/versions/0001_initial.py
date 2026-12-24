@@ -8,9 +8,9 @@ Tables created (in dependency order):
   races, horses, jockeys, trainers, entries, payouts, scrape_log, model_runs
 
 FK CASCADE policy:
-  - entries.race_id → races: CASCADE (レース削除時に出走記録も連動削除)
-  - entries.horse_id → horses: RESTRICT (馬の履歴を保持; entries を先に消す必要あり)
-  - entries.jockey_id → jockeys: SET NULL (騎手引退でもエントリは残す)
+  - entries.race_id → races: CASCADE (レース削除時に出走記録も連動して削除)
+  - entries.horse_id → horses: RESTRICT (馬の履歴を保持するため、先に entries の削除が必要)
+  - entries.jockey_id → jockeys: SET NULL (騎手が引退してもエントリは残す)
   - entries.trainer_id → trainers: SET NULL (調教師も同様)
   - payouts.race_id → races: CASCADE (レースに付随)
 """

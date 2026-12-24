@@ -1,9 +1,9 @@
-"""レース内相対の走破指標。
+"""レース内の相対値で表す走破指標。
 
-既存の recent_avg_agari_3f / recent_avg_finish_time_norm は**生の秒数**で、
-「その日の時計水準」が値に混ざる。重馬場の 34.0 と良馬場の 34.0 が同じ値になり、
-条件の違うレースをまたいで比較できない。同じレースを走った馬どうしは条件を
-共有するので、レース内平均からの差を取ると水準が落ちる。
+既存の recent_avg_agari_3f / recent_avg_finish_time_norm は**生の秒数**のため、
+「その日の時計水準」の影響が値に含まれる。重馬場の 34.0 と良馬場の 34.0 が同じ値に
+なり、条件の異なるレース間で比較できない。同じレースを走った馬は条件を共有するため、
+レース内平均からの差を取ると、時計水準の影響を除去できる。
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ def two_races():
 
 class TestRelativeForm:
     def test_raw_agari_cannot_tell_the_two_races_apart(self, two_races):
-        """生の上がりは 2 走とも 34.0 で、区別できない（これが動機）。"""
+        """生の上がりは 2 走とも 34.0 で、区別できない（相対値を導入した理由）。"""
         with Session(two_races) as s:
             cache = build_horse_history_cache(s)
             feats = compute_horse_history_from_cache(
@@ -67,7 +67,7 @@ class TestRelativeForm:
         assert feats["recent_avg_agari_3f"] == pytest.approx(34.0)
 
     def test_relative_agari_separates_them(self, two_races):
-        """相対にすると +1.0 と −1.0 になり、平均 0.0 に戻る。"""
+        """相対値にすると +1.0 と −1.0 になり、平均は 0.0 になる。"""
         with Session(two_races) as s:
             cache = build_horse_history_cache(s)
             feats = compute_horse_history_from_cache(
@@ -86,8 +86,8 @@ class TestRelativeForm:
         assert feats["recent_avg_agari_rank_pct"] == pytest.approx(2 / 3, abs=1e-6)
 
     def test_sql_and_cache_paths_agree(self, two_races):
-        """**学習は cache 経路、推論は SQL 経路**を通るので、値が一致しないと
-        学習時と本番でモデルへの入力が変わる（履歴 GRU で踏んだ型の不具合）。"""
+        """**学習は cache 経路、推論は SQL 経路**を通るため、値が一致しないと
+        学習時と本番でモデルへの入力が変わる（履歴 GRU で発生したものと同種の不具合）。"""
         with Session(two_races) as s:
             cache = build_horse_history_cache(s)
             a = compute_horse_history_from_cache(
@@ -111,5 +111,5 @@ class TestFeatureFlag:
 
 
 def test_env_isolation():
-    """他テストへ漏らさない。"""
+    """環境変数の設定を他のテストに残さない。"""
     os.environ.pop("KEIBA_RELATIVE_FORM", None)

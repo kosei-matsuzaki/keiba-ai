@@ -1,12 +1,12 @@
-"""二段目 (active への信用度) を OOF で学習し、単純ルールを超えるかを測る。
+"""二段目 (active への信用度) を OOF で学習し、単純ルールを上回るかを評価する。
 
 一段目の out-of-sample 出力 (`scripts/walk_forward_oof.py` が生成) を入力に、
-**「active の本命がどれくらい信用できるか」**を学習する。狙いは、手で決めた
-しきい値 (オッズ帯・PL 確率の上位 x%) を、連続な信用度に置き換えること。
+**「active の本命がどれくらい信用できるか」**を学習する。目的は、手動で
+決めたしきい値 (オッズ帯・PL 確率の上位 x%) を、連続値の信用度に置き換えること。
 
-**判定基準**: OOF の前半で学習し後半で測る。単純ルール
-(PL の確率をそのまま信用度に使う) を **holdout で上回らなければ採用しない**。
-複雑にするだけの価値が無いため。
+**判定基準**: OOF の前半で学習し、後半で評価する。単純ルール
+(PL の確率をそのまま信用度として使用する) を **holdout で上回らなければ採用しない**。
+上回らなければ、複雑にする価値が無いため。
 
 Usage:
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.second_stage_trust
@@ -34,9 +34,9 @@ def _load() -> pd.DataFrame:
     m = pd.concat([rd(f) for f in sorted(base.glob("oof_*_multi.csv"))], ignore_index=True)
     p = pd.concat([rd(f) for f in sorted(base.glob("oof_*_plackett_luce.csv"))], ignore_index=True)
 
-    # active 相当 (multi) の本命 1 頭が 1 行
+    # active 相当 (multi) の本命 1 頭を 1 行とする
     top = m[m.model_rank == 0].copy()
-    # 同じレースの 2・3 番手との開き (確信度の材料)
+    # 同じレースの 2・3 番手との差 (確信度の算出に使用)
     m2 = m[m.model_rank == 1][["race_id", "score", "win_prob"]].rename(
         columns={"score": "score2", "win_prob": "win_prob2"})
     top = top.merge(m2, on="race_id", how="left")
@@ -123,7 +123,7 @@ def main() -> None:
         clf = HistGradientBoostingClassifier(categorical_features=cat_mask, **MODEL_KW)
         clf.fit(xtr, tr[target])
         _curve(te, clf.predict_proba(xte)[:, 1], col, "二段目 (全ファクター)")
-        # 目的変数を壊した対照
+        # 対照: 目的変数をシャッフルして学習
         rng = np.random.default_rng(0)
         clf2 = HistGradientBoostingClassifier(categorical_features=cat_mask, **MODEL_KW)
         clf2.fit(xtr, rng.permutation(tr[target].to_numpy()))

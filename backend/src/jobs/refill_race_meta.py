@@ -1,12 +1,12 @@
 """Retro-fill race meta (name / race_class / surface / distance / 馬場) from cached HTML.
 
 既存の data/raw/<yyyy>/<mm>/<race_id>.html キャッシュを走査して
-parse_race_result() を再実行し、races テーブルを更新する（過去の誤検出バグ修正の
-ため既存値は信用しない）。**ネットワークには一切アクセスしない。**
+parse_race_result() を再実行し、races テーブルを更新する（過去の誤検出バグを修正する
+ため、既存値は正しいとみなさない）。**ネットワークには一切アクセスしない。**
 
 name / race_class は無条件で上書きし、surface / distance / track_condition は
-**解析できたときだけ**上書きする（直すためのジョブが、解析漏れで既存の値を
-空にしてしまわないようにするため）。
+**解析できた場合に限り**上書きする（修正用のジョブが、解析漏れによって既存の値を
+空にすることを防ぐため）。
 
 完了後に race_class の分布を標準出力に JSON で出力する。
 
@@ -85,10 +85,10 @@ def run_refill_race_meta(
             continue
 
         try:
-            # **surface / distance も直す。** コース形状の解析漏れで
+            # **surface / distance も修正する。** コース形状の解析漏れにより
             # surface='' / distance=0 のまま保存された行が 964 件あった
-            # (新潟の直線・障害の襷コース)。ただし解析できなかったときに
-            # 既存の値を空で上書きしない — 直すためのジョブが壊す側に回る。
+            # (新潟の直線・障害の襷コース)。ただし、修正用のジョブで既存の値を
+            # 失わないよう、解析できなかった場合は空の値で上書きしない。
             values: dict = {"name": parsed.name, "race_class": parsed.race_class}
             if parsed.surface:
                 values["surface"] = parsed.surface

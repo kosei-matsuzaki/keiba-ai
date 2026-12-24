@@ -54,12 +54,12 @@ function _diffDays(start: string, end: string): number | null {
   return Math.round((e.getTime() - s.getTime()) / 86_400_000);
 }
 
-// バックエンドの MAX_BG_WINDOW_DAYS と一致させる (background job で 1 年まで OK)。
+// バックエンドの MAX_BG_WINDOW_DAYS と一致させる (バックグラウンドジョブでは 1 年まで指定できる)。
 const MAX_WINDOW_DAYS = 366;
 
 // ── Group breakdown table ─────────────────────────────────────────────────────
 
-/** 実行条件の 1 項目。項目名を上、値を下に置いて拾い読みできるようにする。 */
+/** 実行条件の 1 項目。項目名を上、値を下に配置し、拾い読みできるようにする。 */
 function RunCondition({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
@@ -70,7 +70,7 @@ function RunCondition({ label, children }: { label: string; children: ReactNode 
 }
 
 interface GroupTableProps {
-  /** 1 列目の見出し。タブごとに何で切った表かが変わるので必ず渡す。 */
+  /** 1 列目の見出し。集計の切り口がタブごとに異なるため、必ず指定する。 */
   label: string;
   rows: SimulationGroupStats[];
 }
@@ -79,8 +79,8 @@ function GroupTable({ rows, label }: GroupTableProps) {
   if (rows.length === 0) {
     return <p className="text-sm text-muted-foreground">該当するベットがありません。</p>;
   }
-  // **投資の多い順に並べる。** 回収率だけ見ると 10 点で 0.5 の行と 5,000 点で
-  // 0.9 の行が同じ重さに見えるが、損益への効き方はまるで違う。
+  // **投資の多い順に並べる。** 回収率だけを見ると 10 点で 0.5 の行と 5,000 点で
+  // 0.9 の行が同じ重みに見えるが、損益への影響は大きく異なる。
   const sorted = [...rows].sort((a, b) => b.invested - a.invested);
   return (
     <Table>
@@ -136,11 +136,11 @@ function GroupTable({ rows, label }: GroupTableProps) {
 interface SavedRunsPanelProps {
   /** このモデル (model_runs.id) の実行のみ表示する。 */
   modelId: number;
-  /** 表示中の result の run_id (highlight 用)。 */
+  /** 表示中の result の run_id (強調表示用)。 */
   activeRunId: number | null;
-  /** click した run の詳細を読み込む (親で setResult)。 */
+  /** クリックした run の詳細を読み込む (親で setResult)。 */
   onLoad: (runId: number) => void;
-  /** 削除後に list を refetch するキック。 */
+  /** 削除後に一覧の再取得を促すコールバック。 */
   onDeleted: () => void;
 }
 
@@ -157,8 +157,8 @@ function _formatRunTimestamp(iso: string): string {
 }
 
 /**
- * 保存済みの実行を並べる。設定を変えて回し直しても後から見分けられるよう、
- * 実行時の条件 (conditions_json) を結果の見出しに一緒に出す。
+ * 保存済みの実行の一覧。設定を変えて再実行しても後から見分けられるよう、
+ * 実行時の条件 (conditions_json) を結果の見出しとあわせて表示する。
  */
 function SavedRunsPanel({ modelId, activeRunId, onLoad, onDeleted }: SavedRunsPanelProps) {
   const queryClient = useQueryClient();
@@ -171,12 +171,12 @@ function SavedRunsPanel({ modelId, activeRunId, onLoad, onDeleted }: SavedRunsPa
   const deleteMutation = useMutation({
     mutationFn: (runId: number) => deleteSimulationRun(runId),
     onSuccess: () => {
-      toast.success('保存済み実行を削除しました');
+      toast.success('保存済みの実行を削除しました');
       queryClient.invalidateQueries({ queryKey: ['simulation-runs', modelId] });
       onDeleted();
     },
     onError: (err) => {
-      toast.error(`削除失敗: ${formatErrorMessageSync(err)}`);
+      toast.error(`削除に失敗しました: ${formatErrorMessageSync(err)}`);
     },
   });
 
@@ -301,11 +301,11 @@ interface ModelSimulationPanelProps {
 }
 
 /**
- * モデルを過去のレースに当てて損益を見るパネル。
+ * モデルを過去のレースに適用し、損益を確認するパネル。
  *
- * RACE 画面の推奨買目とまったく同じ仕組みで回す。入力は 1 レースに使う上限だけで、
- * 初期資産も賭け金の決め方も持たない — 賭け金が残高に依存しないので破産が起きず、
- * 評価が途中で止まらない。結果は資産残高ではなく 0 から始まる累計損益で出す。
+ * RACE 画面の推奨買目とまったく同じ仕組みで実行する。金額の入力は 1 レースに使う上限
+ * のみで、初期資産も賭け金の決め方も持たない。賭け金が残高に依存しないため破産が起きず、
+ * 評価が途中で停止しない。結果は資産残高ではなく 0 から始まる累計損益で表示する。
  */
 export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
   const today = new Date();
@@ -317,20 +317,20 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
   const [end, setEnd] = useState(defaultEnd);
   const [betTypes, setBetTypes] = useState<BetType[] | null>(null);
   // 1 レースに使ってよい上限 (円)。**使い切る目標ではない。**
-  // RACE 画面と同じ意味で、実際に賭ける額は確信度の下限が決める。
+  // RACE 画面と同じ意味で、実際に賭ける額は確信度の下限によって決まる。
   // 既定は Settings の値に合わせる (未取得のうちは 5,000 円)。
   const [raceBudget, setRaceBudget] = useState(5_000);
-  // Settings は実行時にバックエンドが読む。ここでは「何が引き継がれるか」の表示用。
+  // Settings の値は実行時にバックエンドが読み込む。ここは「何が引き継がれるか」の表示用。
   const [result, setResult] = useState<SimulationResponse | null>(null);
 
   // ── Background job orchestration ────────────────────────────────────
-  // 走行中の job_id と経過秒数。job_id がセットされている間 GET /jobs/{id}
+  // 実行中の job_id と経過秒数。job_id がセットされている間は GET /jobs/{id}
   // をポーリングし、完了したら getSimulationRun(run_id) で結果を取得する。
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const startedAtRef = useRef<number | null>(null);
 
-  // 経過秒タイマー (job 走行中のみ)
+  // 経過秒タイマー (job 実行中のみ)
   useEffect(() => {
     if (activeJobId === null) {
       setElapsedSec(0);
@@ -354,7 +354,7 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
     enabled: activeJobId !== null,
     refetchInterval: (query) => {
       const data = query.state.data;
-      // running の間だけ 2 秒間隔で polling、それ以外は止める
+      // running の間のみ 2 秒間隔でポーリングし、それ以外は停止する
       if (!data) return 2000;
       const isDone = data.status !== 'running' && data.status !== 'pending';
       return isDone ? false : 2000;
@@ -373,23 +373,23 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
       if (typeof runId === 'number') {
         getSimulationRun(runId).then((data) => {
           setResult(data);
-          toast.success(`シミュレーション完了 (${data.n_settled_races} race) — 保存しました`);
+          toast.success(`シミュレーションが完了し、結果を保存しました (${data.n_settled_races} レース)`);
           queryClient.invalidateQueries({ queryKey: ['simulation-runs', modelId] });
         }).catch((err) => {
-          toast.error(`結果取得失敗: ${formatErrorMessageSync(err)}`);
+          toast.error(`結果を取得できませんでした: ${formatErrorMessageSync(err)}`);
         });
       } else {
-        toast.error('完了したが run_id が取得できませんでした');
+        toast.error('シミュレーションは完了しましたが、run_id を取得できませんでした');
       }
     } else if (job.status === 'failed') {
-      toast.error(`シミュレーション失敗: ${job.error ?? '不明なエラー'}`);
+      toast.error(`シミュレーションに失敗しました: ${job.error ?? '不明なエラー'}`);
     }
-    // どちらの場合も polling を止める
+    // どちらの場合もポーリングを停止する
     setActiveJobId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobQuery.data?.status, activeJobId]);
 
-  // 起動 mutation: job_id を返したら state にセットしてポーリング開始
+  // 起動 mutation: job_id が返ったら state にセットし、ポーリングを開始する
   const startMutation = useMutation({
     mutationFn: () =>
       startSimulationJob({
@@ -404,7 +404,7 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
       toast.success('シミュレーションをバックグラウンドで開始しました');
     },
     onError: (err) => {
-      toast.error(`起動失敗: ${formatErrorMessageSync(err)}`);
+      toast.error(`シミュレーションを開始できませんでした: ${formatErrorMessageSync(err)}`);
     },
   });
 
@@ -414,10 +414,10 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
     mutationFn: (runId: number) => getSimulationRun(runId),
     onSuccess: (data) => {
       setResult(data);
-      toast.success('保存済み実行をロードしました');
+      toast.success('保存済みの実行を読み込みました');
     },
     onError: (err) => {
-      toast.error(`ロード失敗: ${formatErrorMessageSync(err)}`);
+      toast.error(`読み込みに失敗しました: ${formatErrorMessageSync(err)}`);
     },
   });
 
@@ -437,8 +437,8 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
   return (
     <div className="flex flex-col gap-6">
       {/* ── 1. 条件 ─────────────────────────────────────────────
-          入力は 3 つだけ (期間 / 1 レースの上限 / 買う馬券)。縦積みだと
-          「まだ何か入力欄があるのでは」と読ませてしまうので横に並べる。 */}
+          入力は 3 つのみ (期間 / 1 レースの上限 / 買う馬券)。縦に積むと、
+          ほかにも入力欄があるように見えるため、横に並べる。 */}
       <Card className="border-t border-border pt-6">
         <CardHeader>
           <SectionHeading>条件</SectionHeading>
@@ -480,7 +480,7 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
                         const next = on
                           ? current.filter((b) => b !== betType)
                           : [...current, betType];
-                        if (next.length === 0) return; // 全部外すと候補が空になる
+                        if (next.length === 0) return; // すべて外すと候補が空になる
                         setBetTypes(next);
                       }}
                       className={`rounded-sm border px-2 py-1 text-xs transition-colors ${
@@ -498,14 +498,14 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
           </div>
 
           <div className="flex flex-col gap-4">
-            {/* このシミュレーションは **2 つのモデル**を使う。片方 (確率モデル) は
-                Settings / Models 画面で決まり、実行時に読まれる。ここに出さないと
+            {/* このシミュレーションは **2 つのモデル**を使用する。片方 (確率モデル) は
+                Settings / Models 画面で決まり、実行時に読み込まれる。ここに表示しないと、
                 「同じボタンを押したのに前回と結果が違う」理由が分からない。 */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               <span className="text-muted-foreground">買い目を決めるモデル</span>
               <span className="text-foreground">この画面のモデル</span>
-              {/* 買い方 (複勝の下限・連系の下限) は Settings の値を実行時に読む。
-                  説明を並べる代わりに、変えに行ける導線だけ置く。 */}
+              {/* 買い方 (複勝の下限・連系の下限) は Settings の値を実行時に読み込む。
+                  説明は並べず、設定を変更する画面へのリンクのみを表示する。 */}
               <Link
                 to="/settings"
                 className="ml-auto text-primary underline-offset-2 hover:underline"
@@ -551,36 +551,36 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
           message={
             isRunning
               ? `シミュレーション実行中... (${elapsedSec} 秒経過)`
-              : '保存済み実行をロード中...'
+              : '保存済みの実行を読み込み中...'
           }
           description={
             isRunning
-              ? 'このモデルで全レースを predict + recommend + settle しています。完了まで window のサイズ次第で数十秒〜数分。画面を離れてもバックエンドで継続実行されます。'
+              ? 'このモデルで期間内の全レースを予想し、買い目の作成と損益の計算を行っています。完了まで、期間の長さに応じて数十秒〜数分かかります。画面を離れてもバックエンドで実行が継続します。'
               : ''
           }
         />
       ) : !result ? (
         <EmptyState
           message="シミュレーション未実行"
-          description="期間と 1 レースに使う上限を決めて「実行」ボタンを押してください。または保存済みの実行をクリックしてロードできます。"
+          description="期間と 1 レースに使う上限を指定し、「シミュレーション実行」ボタンを押してください。保存済みの実行をクリックして読み込むこともできます。"
         />
       ) : (
         <>
 
           {/* ── 2. 結果のまとめ ────────────────────────────────
-              収支は 0 スタート。元手が無いので「増えたか減ったか」だけを出す。 */}
+              収支は 0 から始まる。元手が無いため、「増えたか減ったか」のみを表示する。 */}
           <Card className="border-t border-border pt-6">
             <CardHeader>
               {/* 見出しは 条件 / 損益推移 / 内訳 と同じ SectionHeading にする。
-                  素の h3 だと .text-label-ja の 11px だけが効いて、ここだけ
-                  小さく出ていた。 */}
+                  以前は h3 を直接使っていて .text-label-ja の 11px のみが適用され、
+                  ここだけ小さく表示されていた。 */}
               <SectionHeading>結果</SectionHeading>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
 
-            {/* **どの条件で走ったかを結果と一緒に置く。** 設定を変えれば同じボタンでも
-                別条件で走るので、離すと後から比べられない。
-                以前は「・」で 5 項目を 1 行に繋いでいて、どこからどこまでが 1 つの
+            {/* **どの条件で実行したかを結果とあわせて表示する。** 設定を変えると同じボタンでも
+                別の条件で実行されるため、離して表示すると後から比較できない。
+                以前は「・」で 5 項目を 1 行につないでいて、どこからどこまでが一つの
                 値なのか読み取れなかった。**項目名と値の対**にする。 */}
             <dl className="flex flex-wrap gap-x-8 gap-y-2">
               <RunCondition label="期間">
@@ -609,7 +609,7 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
             </dl>
 
             {result.conditions && result.conditions.enabled_bet_types.length > 0 && (
-              // 券種は 7 つ並ぶので、区切り文字ではなく粒に分ける
+              // 券種は 7 つ並ぶため、区切り文字でつながず、1 つずつ枠で囲む
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span className="text-xs text-muted-foreground">券種</span>
                 {result.conditions.enabled_bet_types.map((bt) => (
@@ -623,8 +623,8 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
               </div>
             )}
 
-            {/* 収支は 5 つを並べる。**収支台帳と同じ並び・同じ言い回し**にして、
-                「この買い方を続けたら」と「実際に続けたら」を見比べられるようにする。 */}
+            {/* 収支の指標は 5 つ並べる。**収支台帳と同じ並び・同じ言い回し**にして、
+                「この買い方を続けた場合」と「実際に続けた結果」を比較できるようにする。 */}
             <div className={"grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5"}>
               <MetricCard
                 label="累計投資"
@@ -656,16 +656,16 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
                 hint="払戻が出た買い目の割合。的中率が高いほど儲かるとは限らない。"
               />
             </div>
-            {/* 最大益 / 最大損は出さない。**最大損は「必要だった資金」と同じ数字**
-                (符号違い) で、山と谷はすぐ下の損益推移グラフが示している。
-                グラフから読み取れないのは「いくら要ったか」だけなので、それを残す。
-                これは台帳に無い量なので、5 枚には入れず下に添える。 */}
+            {/* 最大益 / 最大損は表示しない。**最大損は「必要だった資金」と符号が違うだけの
+                同じ値**で、山と谷はすぐ下の損益推移グラフで確認できる。
+                グラフから読み取れないのは「いくら必要だったか」のみなので、それを残す。
+                収支台帳に無い指標なので、5 枚のカードには含めず下に表示する。 */}
             <Figures
               items={[
                 {
                   label: '必要だった資金',
                   value: formatYen(result.required_capital),
-                  hint: '途中で止まらずに回すのに要した額 (= 累計損益の最小値の絶対値)。',
+                  hint: '中断せずに買い続けるために必要だった額 (= 累計損益の最小値の絶対値)。',
                 },
               ]}
             />
@@ -684,9 +684,9 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
 
           {/* ── 4. 内訳 ───────────────────────────────────────
               以前は「bet 単位の統計 5 枚」と「内訳の表」が別のパネルだった。
-              5 枚のうち回収率と純利益は上の「結果」と同じ数字で、同じ値が画面に
-              2 度出ていた。**残りの 4 つ (投資・払戻・的中率・点数) は表の合計**
-              なので、表の見出し行として 1 つのカードに畳む。 */}
+              5 枚のうち回収率と純利益は上の「結果」と同じ数値で、画面に 2 度
+              表示されていた。**残りの 4 つ (投資・払戻・的中率・点数) は表の合計**
+              なので、表の見出し行に入れて 1 つのカードにまとめる。 */}
           <Card className="border-t border-border pt-6">
             <CardHeader className="flex flex-row flex-wrap items-baseline justify-between gap-x-6 gap-y-1 space-y-0">
               <SectionHeading level={3}>内訳</SectionHeading>
@@ -705,8 +705,8 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
               </p>
             </CardHeader>
             <CardContent>
-              {/* 3 つの表を積むと縦に伸びるだけで見比べられない。同じ形の表なので
-                  タブで切り替える。 */}
+              {/* 3 つの表を縦に並べても、画面が長くなるだけで比較できない。同じ形の
+                  表なので、タブで切り替える。 */}
               <Tabs defaultValue="bet_type">
                 <TabsList>
                   <TabsTrigger value="bet_type">馬券種別</TabsTrigger>
@@ -730,16 +730,16 @@ export function ModelSimulationPanel({ modelId }: ModelSimulationPanelProps) {
       )}
 
       {/* ── 6. 過去の実行 ─────────────────────────────────────
-          入力と結果の間に挟むと流れが切れるので最後に置く。 */}
+          入力と結果の間に入れると流れが途切れるため、最後に置く。 */}
       <SavedRunsPanel
         modelId={modelId}
         activeRunId={result?.run_id ?? null}
         onLoad={(runId) => loadMutation.mutate(runId)}
         onDeleted={() => {
-          // 表示中の run が消えたら result を空に
+          // 表示中の run が削除されたら result を空にする
           if (result?.run_id) {
-            // 簡易: 削除完了時点では active run id が残る可能性があるので
-            // user 確認のため残す方針 (削除されても result はそのまま)
+            // 簡易: 削除が完了した時点では active run id が残る可能性があるため、
+            // ユーザーが確認できるよう残す方針 (削除されても result は変更しない)
           }
         }}
       />

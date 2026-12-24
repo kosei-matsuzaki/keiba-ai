@@ -215,22 +215,22 @@ class TestAlembicMigrations:
         assert "simulation_runs" not in inspector.get_table_names()
 
     def test_migration_0007_idempotent_with_pre_existing_table(self, tmp_db):
-        """0007 が「Base.metadata.create_all 由来で simulation_runs が既に存在する」
-        DB に対して落ちないことを確認する。
+        """Base.metadata.create_all により simulation_runs が既に存在する DB に対しても、
+        0007 が失敗しないことを確認する。
 
-        FastAPI lifespan の create_all (main.py:62) が新テーブルを先回りで作る
-        ケースが実環境に存在し、その状態で alembic upgrade head を叩くと
-        SQLite "table already exists" で失敗していた回帰テスト。
+        実環境では、FastAPI lifespan の create_all (main.py:62) が新しいテーブルを
+        先に作成しているケースがある。その状態で alembic upgrade head を実行すると、
+        SQLite の "table already exists" で失敗していた問題の回帰テスト。
         """
         url, engine = tmp_db
         cfg = _make_alembic_cfg(url)
 
-        # 0006 まで進めた上で、0007 が作るはずのテーブルを create_all 経由で
-        # 先に作っておく（実ユーザの DB 状態を再現）。
+        # 0006 まで適用した上で、0007 が作成するはずのテーブルを create_all 経由で
+        # 先に作成しておく（実ユーザの DB の状態を再現）。
         command.upgrade(cfg, "0006")
         Base.metadata.tables["simulation_runs"].create(engine)
 
-        # 0007 が table-exists で落ちずに通ること（修正前はここで OperationalError）
+        # 0007 が table-exists で失敗せずに完了すること（修正前はここで OperationalError が発生）
         command.upgrade(cfg, "0007")
 
         inspector = inspect(engine)

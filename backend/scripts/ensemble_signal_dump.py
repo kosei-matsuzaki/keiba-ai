@@ -1,16 +1,16 @@
-"""2 モデルを「どの馬か」と「どれくらい確からしいか」で分担させ、その素材を書き出す。
+"""2 モデルに「どの馬か」と「どの程度確からしいか」を分担させ、その検証用のデータを書き出す。
 
-  * 買う馬を決めるのは **active** (回収率で鍛えた `multi`)。順位は良いが、確率の
+  * 買う馬を決めるのは **active** (回収率で学習した `multi`)。順位は良いが、確率の
     大きさは実際の勝敗とほぼ無相関 (r=0.047、市場は 0.354)。
   * 確からしさを答えるのは **確率モデル** (proper scoring rule = `plackett_luce`)。
-    順位/ROI は劣る想定だが、確率としての意味を持つことが期待される。
+    順位と ROI は劣る想定だが、確率としての意味を持つことが期待される。
 
-1 レース 1 行で、両モデルの予測と実際の結果を書き出す。**確率モデルの確率は
-「確率モデル自身の本命」ではなく「active の本命の馬」について記録する** —
-知りたいのは「active が買う馬をどれくらい信じてよいか」なので。
+1 レース 1 行で、両モデルの予測と実際の結果を書き出す。確率モデルの確率は、
+「確率モデル自身の本命」ではなく「active の本命の馬」について記録する。
+知りたいのは、active が買う馬をどの程度信頼してよいかであるため。
 
-2 モデルが同じ馬を選んだかどうか (agreement) も残す。目的関数の違う 2 つが一致する
-ことは、それ自体が確信度の signal になりうる。
+2 モデルが同じ馬を選んだかどうか (agreement) も記録する。目的関数の異なる 2 モデルの
+一致は、それ自体が確信度のシグナルになりうる。
 
 Usage:
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.ensemble_signal_dump \
@@ -62,7 +62,7 @@ def _row(rf: pd.DataFrame, bet_preds: pd.DataFrame, prob_preds: pd.DataFrame) ->
     if odds is None or pd.isna(odds) or pd.isna(fin):
         return None
 
-    # 確率モデルが「active の本命」に与える確率 (自分の本命ではない)
+    # 確率モデルが「active の本命」に与える確率 (確率モデル自身の本命ではない)
     hit = prob_preds[prob_preds["horse_id"] == bet_top["horse_id"]]
     if hit.empty:
         return None
@@ -102,8 +102,8 @@ def _row(rf: pd.DataFrame, bet_preds: pd.DataFrame, prob_preds: pd.DataFrame) ->
         "prob_pick_win_return": (
             prob_pick_odds if prob_pick_odds is not None and prob_pick_fin == 1.0 else 0.0
         ),
-        # 複勝は「3 着以内に来る馬」が報われるので、当てる力の高い確率モデルに
-        # 馬を選ばせた場合も測る (active の本命の複勝と直接比べられる)。
+        # 複勝は 3 着以内に入れば的中するため、的中率の高い確率モデルに
+        # 馬を選ばせた場合も計測する (active の本命の複勝と直接比較できる)。
         "prob_pick_finish": prob_pick_fin,
         "prob_pick_place_return": _place_return(payout_map, prob_pick_fin),
         "prob_pick_p": _f(prob_top.get("win_prob")),
@@ -130,7 +130,7 @@ def main() -> None:
     print(f"bet={args.bet_model}\nprob={args.prob_model}", flush=True)
 
     rows: list[dict] = []
-    # session はループ外で保持する (履歴 GRU が zero に degrade するのを防ぐ)
+    # session はループの外で保持する (履歴 GRU の入力がゼロになるのを防ぐ)
     with session_scope(engine) as session:
         frame = build_training_frame(session, train_start=args.start, train_end=args.end)
         race_ids = frame["race_id"].unique()

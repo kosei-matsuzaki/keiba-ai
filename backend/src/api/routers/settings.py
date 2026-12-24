@@ -24,9 +24,9 @@ def _dict_to_response(data: dict) -> SettingsResponse:
         scraper_stopped=bool(data.get("scraper_stopped", False)),
         race_budget=int(data.get("race_budget", 5_000)),
         probability_model_path=data.get("probability_model_path"),
-        # **キー名を間違えると黙って既定値が返る。** 以前ここが
+        # **キー名を間違えると、エラーにならず既定値が返る。** 以前はここが
         # place_min_confidence= (旧名) のままで、保存した値が GET / PUT の応答に
-        # 出ず、画面が保存のたびに既定へ戻って見えていた。
+        # 含まれず、画面では保存のたびに既定値へ戻ったように見えていた。
         place_min_hit_prob=float(data.get("place_min_hit_prob", 0.60)),
         combo_min_hit_prob={
             k: float(v)
@@ -50,9 +50,9 @@ def put_settings(
     store: Annotated[SettingsStore, Depends(get_settings_store)],
 ) -> SettingsResponse:
     data = store.load()
-    # **exclude_unset**。exclude_none だと「明示的に null を送った」と「そのキーを
-    # 送らなかった」が区別できず、値を **null に戻せない**。実際に
-    # probability_model_path（確率モデルの割り当て解除）がこれで効かなかった。
+    # **exclude_unset を使用する。** exclude_none だと「明示的に null を送った」場合と
+    # 「そのキーを送らなかった」場合を区別できず、値を **null に戻せない**。実際に、
+    # probability_model_path を null に戻せず、確率モデルの割り当てを解除できなかった。
     update = body.model_dump(exclude_unset=True)
     data.update(update)
     store.save(data)

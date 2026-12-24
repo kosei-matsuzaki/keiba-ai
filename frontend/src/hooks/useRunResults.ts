@@ -6,9 +6,9 @@ import { toast } from '@/lib/toast';
 import type { ScraperRunResultsRequest } from '@/types/api';
 
 /**
- * 現在までに確定したレース（結果＋確定オッズ）を未取得分だけ取り込むジョブを起動する。
+ * 現在までに確定したレース（結果＋確定オッズ）のうち、未取得分のみを取り込むジョブを起動する。
  *
- * 202 応答後はバックグラウンドで動くため、job を polling し、終了時に
+ * 202 応答後はバックグラウンドで動作するため、job を polling し、終了時に
  * races / bets / scraper status のキャッシュを無効化する。
  */
 export function useRunResults() {

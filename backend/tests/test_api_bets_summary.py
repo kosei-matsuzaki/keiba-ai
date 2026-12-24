@@ -74,7 +74,7 @@ class TestBetSummary:
         assert data["hit_rate"] == 0.0
 
     def test_summary_correct_totals(self, app_with_temp_db: FastAPI) -> None:
-        """settled bet + unsettled bet の合計集計が正しい。"""
+        """settled bet と unsettled bet の合計が正しく集計される。"""
         engine = _get_engine(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
@@ -119,7 +119,7 @@ class TestBetSummary:
         assert data["total_invested"] == 1000
 
     def test_summary_filter_by_date_range_uses_settled_at(self, app_with_temp_db: FastAPI) -> None:
-        """期間フィルタは settled_at ベースで動作する。
+        """期間フィルタは settled_at を基準に動作する。
 
         created_at が期間内でも settled_at が期間外なら除外される。
         settled_at が期間内なら created_at が期間外でも含まれる。
@@ -128,14 +128,14 @@ class TestBetSummary:
         from db.session import session_scope
         with session_scope(engine) as session:
             _insert_race(session)
-            # created 5月、settled 6月 → settled_at が期間内なので含まれる
+            # created 5月、settled 6月 → settled_at が期間内のため含まれる
             _insert_bet(
                 session, stake=500,
                 created_at="2024-05-20T10:00:00+00:00",
                 payout=0, profit=-500,
                 settled_at="2024-06-15T16:00:00+00:00",
             )
-            # created 6月、settled 7月 → settled_at が期間外なので除外される
+            # created 6月、settled 7月 → settled_at が期間外のため除外される
             _insert_bet(
                 session, stake=200,
                 created_at="2024-06-20T10:00:00+00:00",
@@ -153,7 +153,7 @@ class TestBetSummary:
         assert data["range_to"] == "2024-06-30"
 
     def test_summary_filter_by_date_range(self, app_with_temp_db: FastAPI) -> None:
-        """settled_at が期間内の bet のみ集計される（settled_at ベース確認）。"""
+        """settled_at が期間内の bet のみ集計される（settled_at を基準とすることの確認）。"""
         engine = _get_engine(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
@@ -194,7 +194,7 @@ class TestBetTimeseries:
         assert data["points"] == []
 
     def test_cumulative_profit_monotone(self, app_with_temp_db: FastAPI) -> None:
-        """cumulative_profit は各点の profit の累積和と一致する。settled_at ベース。"""
+        """cumulative_profit は各点の profit の累積和と一致する（settled_at を基準とする）。"""
         engine = _get_engine(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
@@ -216,7 +216,7 @@ class TestBetTimeseries:
         assert points[2]["cumulative_profit"] == 500  # 0 + 500
 
     def test_timeseries_bucket_month(self, app_with_temp_db: FastAPI) -> None:
-        """bucket=month でグループ集約が正しい。settled_at ベース。"""
+        """bucket=month のグループ集約が正しい（settled_at を基準とする）。"""
         engine = _get_engine(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
@@ -239,7 +239,7 @@ class TestBetTimeseries:
         assert june["profit"] == 0  # -500 + 500
 
     def test_timeseries_empty_buckets_filled_with_zero(self, app_with_temp_db: FastAPI) -> None:
-        """期間内で bet が無い日が 0 で埋められ、cumulative_profit が持ち越される。"""
+        """期間内で bet が無い日は 0 で補完され、cumulative_profit は直前の値が引き継がれる。"""
         engine = _get_engine(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
@@ -273,7 +273,7 @@ class TestBetTimeseries:
         assert jun2["cumulative_profit"] == 500
 
     def test_timeseries_cumulative_profit_nondecreasing_with_gaps(self, app_with_temp_db: FastAPI) -> None:
-        """空 bucket では cumulative_profit が単調非減少（前 bucket 値を維持）。"""
+        """空の bucket では cumulative_profit が単調非減少になる（直前の bucket の値を維持する）。"""
         engine = _get_engine(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
@@ -415,7 +415,7 @@ class TestBetExportCsv:
                         settled_at="2024-06-01T16:00:00+00:00")
 
         with TestClient(app_with_temp_db) as client:
-            # default range は直近 1 年なので 2024-06-01 を含む期間を明示
+            # 既定の期間は直近 1 年のため、2024-06-01 を含む期間を明示する
             resp = client.get("/api/bets/export.csv?from=2024-01-01&to=2024-12-31")
         body = resp.content.decode("utf-8-sig")
         lines = body.splitlines()

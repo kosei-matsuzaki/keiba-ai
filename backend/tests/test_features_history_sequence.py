@@ -93,16 +93,16 @@ def test_leak_safe_history_length(seq_engine):
 
 
 def test_debut_race_has_no_key(seq_engine):
-    """最初のレース (S1) は過去走なし → キーを持たない。"""
+    """最初のレース (S1) は過去走が無いため、キーを持たない。"""
     with Session(seq_engine) as session:
         cache = build_history_sequences(session)
     assert ("S1", "HC") not in cache.seqs
-    # S2 は S1 の 1 走だけを履歴に持つ
+    # S2 は S1 の 1 走のみを履歴に持つ
     assert cache.seqs[("S2", "HC")].shape == (1, H)
 
 
 def test_token_values(seq_engine):
-    """finish_norm / won / surface one-hot / race_avg_agari がトークンに正しく入る。"""
+    """finish_norm / won / surface one-hot / race_avg_agari がトークンに正しく格納される。"""
     with Session(seq_engine) as session:
         cache = build_history_sequences(session)
     seq = cache.seqs[("S4", "HC")]  # rows = S1, S2, S3
@@ -119,7 +119,7 @@ def test_token_values(seq_engine):
 
 
 def test_max_len_truncation(seq_engine):
-    """max_len=2 のとき S4 の履歴は直近 2 走 (S2,S3) に切られる。"""
+    """max_len=2 のとき S4 の履歴は直近 2 走 (S2,S3) に切り詰められる。"""
     with Session(seq_engine) as session:
         cache = build_history_sequences(session, max_len=2)
     seq = cache.seqs[("S4", "HC")]

@@ -21,25 +21,25 @@ import {
 import type { MetricTone } from '@/lib/metricStyles';
 
 /**
- * `/style` — 規定と実装が合っているかを目で確かめる 1 画面。
+ * `/style` — 規定と実装が一致しているかを目視で確認する画面。
  *
- * **値を書き写さない。**ここに出る数字はすべて、実際に描いた要素を
- * `getComputedStyle` で測ったもの。だから `docs/ui-style.md` のように
- * 古くなることがない — 古くなったらそれは実装が変わったということ。
+ * **値を転記しない。**ここに表示する数値はすべて、実際に描画した要素を
+ * `getComputedStyle` で計測したもの。そのため `docs/ui-style.md` のように
+ * 古くなることがない。文書と食い違ったら、実装が変わったということ。
  *
- * これを作ったのは、**画面を見ないと気づけない壊れ方を 3 回続けて踏んだ**から
+ * この画面を用意したのは、**画面を見ないと気づけない不具合が 3 回続いた**ため
  * (2026-09-06〜07):
- *   - `.text-kpi` が `cn()` の tailwind-merge でクラスごと消えていた
- *   - `.text-label-ja` がレイヤ順で `text-lg` に負けていた
- *   - `font-semibold` (600) を使っているのに 600 を読み込んでいない
- * どれもエラーが出ず、テストも通る。並べて見れば一目で分かるものだった。
+ *   - `.text-kpi` が `cn()` の tailwind-merge でクラスごと削除されていた
+ *   - `.text-label-ja` がレイヤ順により `text-lg` で上書きされていた
+ *   - `font-semibold` (600) を使用しているのに 600 を読み込んでいない
+ * いずれもエラーは発生せず、テストも通る。並べて表示すれば一目で分かるものだった。
  *
- * Topbar には出さない (毎日使う画面ではない)。`docs/ui-style.md` から指す。
+ * Topbar には表示しない (毎日使用する画面ではない)。`docs/ui-style.md` から参照する。
  */
 
-// ── 測る ──────────────────────────────────────────────────────────────────
+// ── 計測 ──────────────────────────────────────────────────────────────────
 
-/** rgb(74, 189, 207) → #4ABDCF。ブラウザが返すのは rgb 形式なので変換する。 */
+/** rgb(74, 189, 207) → #4ABDCF。ブラウザは rgb 形式で返すため変換する。 */
 function toHex(rgb: string): string {
   const m = rgb.match(/\d+/g);
   if (!m || m.length < 3) return rgb;
@@ -60,11 +60,11 @@ interface TokenRow {
 }
 
 /**
- * :root に載っている CSS 変数の値と、**実際に描画される色**を読む。
+ * :root に定義された CSS 変数の値と、**実際に描画される色**を取得する。
  *
- * probe は hook 自身が作って body に挿す。呼び出し側の ref に頼ると、
- * 最初の layout effect の時点でまだ null で、値が出ないまま終わる
- * (最初の実装が実際にそうなっていて、全部「測定中」で出た)。
+ * probe は hook 自体が生成して body に追加する。呼び出し側の ref に依存すると、
+ * 最初の layout effect の時点ではまだ null で、値を取得できないまま終わる
+ * (最初の実装では実際にこれが起き、すべて「測定中」と表示された)。
  */
 function useTokens(names: string[]): TokenRow[] {
   const [rows, setRows] = useState<TokenRow[]>([]);
@@ -89,7 +89,7 @@ function useTokens(names: string[]): TokenRow[] {
       );
     }
     read();
-    // テーマを切り替えたら測り直す。
+    // テーマを切り替えたら再計測する。
     const obs = new MutationObserver(read);
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     return () => {
@@ -106,7 +106,7 @@ function useTokens(names: string[]): TokenRow[] {
 const LAYERS: { layer: string; note: string; tokens: string[] }[] = [
   {
     layer: 'chrome',
-    note: '地・面・罫・文字。--primary と --warning の 2 色だけで、ここを増やさない',
+    note: '地・面・罫線・文字。色は --primary と --warning の 2 つのみとし、増やさない',
     tokens: [
       '--background',
       '--card',
@@ -121,18 +121,18 @@ const LAYERS: { layer: string; note: string; tokens: string[] }[] = [
   },
   {
     layer: '値の向き',
-    note: '損益・的中・成否。面積が小さくても常に色を持たせる',
+    note: '損益・的中・成否。面積が小さくても常に色を付ける',
     tokens: ['--success', '--destructive', '--warning'],
   },
   {
     layer: 'データ',
-    note: '暦の慣習。--info は土曜日だけ (日曜は --destructive)',
+    note: '暦の慣習。--info は土曜日のみ (日曜は --destructive)',
     tokens: ['--info'],
   },
 ];
 
-/** hook の依存に渡すので**モジュール定数**にする。毎レンダー作り直すと
- *  effect が毎回走って setState → 再レンダーの無限ループになる (実際になった)。 */
+/** hook の依存に渡すため**モジュール定数**にする。レンダーごとに生成すると
+ *  effect が毎回実行され、setState → 再レンダーの無限ループになる (実際に発生した)。 */
 const ALL_TOKENS = LAYERS.flatMap((l) => l.tokens);
 
 function Colors() {
@@ -224,7 +224,7 @@ function TypeScale() {
   );
 }
 
-/** 読み込めているウェイトを FontFaceSet から直に読む。 */
+/** 読み込み済みのウェイトを FontFaceSet から直接取得する。 */
 function LoadedFonts() {
   const [faces, setFaces] = useState<{ family: string; weights: string[] }[]>([]);
   const [missing, setMissing] = useState<string[]>([]);
@@ -242,7 +242,7 @@ function LoadedFonts() {
           .map(([family, w]) => ({ family, weights: [...w].sort() }))
           .sort((a, b) => a.family.localeCompare(b.family))
       );
-      // 画面で使っているウェイトのうち、読み込めていないもの
+      // 画面で使用しているウェイトのうち、読み込めていないもの
       const used = ['400', '500', '600', '700'];
       setMissing(
         used.filter((w) => !document.fonts.check(`${w} 16px Inter`))
@@ -265,8 +265,8 @@ function LoadedFonts() {
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <p className="text-2xs leading-relaxed">
             <span className="font-medium">Inter の {missing.join(' / ')} を読み込んでいない。</span>
-            使っているのにここに出ないウェイトは、ブラウザが近い太さへ落とすか合成する。
-            和文 (Noto Sans JP) と別々にずれるので、欧文と和文が混ざる行で太さが揃わない。
+            使用しているのにここに表示されないウェイトは、ブラウザが近い太さで代用するか合成する。
+            和文 (Noto Sans JP) とは別々にずれるため、欧文と和文が混在する行で太さが揃わない。
           </p>
         </div>
       )}
@@ -334,7 +334,7 @@ function Components() {
           ))}
         </div>
         <p className="text-2xs text-muted-foreground">
-          outline は常に無彩色 (tone が効かない)。solid は「結論」で 1 画面 1 種類まで。
+          outline は常に無彩色 (tone は適用されない)。solid は「結論」を示すもので、1 画面 1 種類まで。
         </p>
       </div>
 
@@ -348,7 +348,7 @@ function Components() {
           ))}
         </div>
         <p className="text-2xs text-muted-foreground">
-          既定は無彩色の反転。アクセント (--primary) は「測れているか」を指す色なので CTA に使わない。
+          既定は無彩色の反転。アクセント (--primary) は「計測できているか」を示す色なので、CTA には使用しない。
         </p>
       </div>
 
@@ -387,14 +387,14 @@ function Components() {
             複勝的中率
             <InfoTip
               label="複勝的中率"
-              text="上位3頭のうち1頭以上が3着以内だった割合。実測と学習時で数え方が違うので、出所と一緒に読む。"
+              text="上位3頭のうち1頭以上が3着以内だった割合。実測と学習時で数え方が異なるため、出所とあわせて確認する。"
             />
           </span>
           <RowActionsMenu
             label="見本の操作"
             actions={[
               { label: 'Activate', hint: 'このモデルで買い目を決めるようにする', onSelect: () => {} },
-              { label: '計測', hint: '実運用の賭けルールで測り直す', onSelect: () => {} },
+              { label: '計測', hint: '実運用の賭けルールで再計測する', onSelect: () => {} },
               { label: '名称を編集', onSelect: () => {} },
               {
                 label: '削除',
@@ -407,7 +407,7 @@ function Components() {
           />
         </div>
         <p className="text-2xs text-muted-foreground">
-          どちらも画面の下端で開くと上に反転する (useAnchoredPosition)。
+          どちらも画面の下端で開くと上向きに反転する (useAnchoredPosition)。
         </p>
       </div>
     </div>
@@ -454,7 +454,7 @@ export function StyleGuide() {
       <PageHeader
         eyebrow="Style"
         title="見た目の規定"
-        description="ここに出る数字は実際に描いた要素を測ったもの。docs/ui-style.md と食い違ったら、実装が変わったということ"
+        description="ここに表示される数値は、実際に描画した要素を計測したもの。docs/ui-style.md と食い違ったら、実装が変わったということ"
       />
 
       <section aria-label="色" className="flex flex-col gap-4">
@@ -472,7 +472,7 @@ export function StyleGuide() {
         <SectionHeading>余白の尺度</SectionHeading>
         <Spacing />
         <p className="text-2xs text-muted-foreground">
-          角丸は 2px の 1 値だけ。ピル (バッジ) の rounded-full が唯一の例外。
+          角丸は 2px の 1 値のみ。ピル (バッジ) の rounded-full が唯一の例外。
         </p>
       </section>
 

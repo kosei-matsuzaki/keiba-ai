@@ -56,8 +56,8 @@ function getClient(): Promise<ReturnType<typeof ky.create>> {
   if (!_clientPromise) {
     _clientPromise = (async () => {
       const baseUrl = await getApiBaseUrl();
-      // ky の既定タイムアウトは 10 秒。この API は SQLite の集計や推論で
-      // それを超えるものがあるので、既定を 30 秒に上げる。
+      // ky の既定タイムアウトは 10 秒。この API には SQLite の集計や推論で
+      // それを超えるものがあるため、既定を 30 秒に延長する。
       // 推論系 (predictions / recommendations) はさらに個別に延長する。
       return ky.create({ prefixUrl: `${baseUrl}/api`, retry: 0, timeout: 30_000 });
     })();
@@ -104,9 +104,9 @@ export function fetchDataCoverage(): Promise<DataCoverage> {
 }
 
 export function fetchPredictions(raceId: string): Promise<PredictionResponse> {
-  // RaceDetail は per-horse 予測 (score/win_prob/place_prob) のみ使い、連系確率は
-  // 推奨買目 (/recommendations) 側で取得する。combinations を計算させると PL モンテ
-  // カルロ (n=10000) が走り遅くなるため include_combinations=false で省く。
+  // RaceDetail は馬ごとの予測 (score/win_prob/place_prob) のみを使用し、連系確率は
+  // 推奨買目 (/recommendations) から取得する。combinations も計算すると PL モンテ
+  // カルロ (n=10000) の実行で遅くなるため、include_combinations=false で省く。
   return getClient().then((c) =>
     c
       .get(`predictions/${raceId}`, {
@@ -169,7 +169,7 @@ export function trainModel(body: TrainRequest): Promise<JobAccepted> {
   return getClient().then((c) => c.post('models/train', { json: body }).json<JobAccepted>());
 }
 
-/** モデルを実運用の賭けルールで測り直し、metrics_json に書き戻す (非同期ジョブ)。 */
+/** モデルを実運用の賭けルールで再計測し、metrics_json に保存する (非同期ジョブ)。 */
 export function evaluateModel(id: number): Promise<JobAccepted> {
   return getClient().then((c) => c.post(`models/${id}/evaluate`).json<JobAccepted>());
 }
@@ -233,8 +233,8 @@ export interface BetFilterParams {
 }
 
 /**
- * params オブジェクトから空でない値だけを searchParams 形式の dict にまとめる。
- * undefined/null/空文字は除外。bet 系 fetcher で重複していた if-set ブロックを共通化。
+ * params オブジェクトから空でない値のみを searchParams 形式の dict にまとめる。
+ * undefined/null/空文字は除外する。bet 系 fetcher で重複していた if-set ブロックを共通化したもの。
  */
 function buildSearchParams(params: object): Record<string, string | number> {
   const result: Record<string, string | number> = {};
@@ -292,8 +292,8 @@ export async function buildBetExportUrl(params: BetFilterParams): Promise<string
 // ── 馬の過去走 ────────────────────────────────────────────────────────────────
 
 /**
- * その馬の過去走。`before` を渡すとその日より**厳密に前**だけが返る。
- * 出走馬一覧から「前走どうだったか」を引くのに使う。
+ * その馬の過去走。`before` を渡すと、その日より**厳密に前**のレースのみを返す。
+ * 出走馬一覧から前走の成績を確認するために使用する。
  */
 export function fetchHorseHistory(
   horseId: string,
@@ -311,7 +311,7 @@ export function fetchHorseHistory(
 
 export interface RecommendationParams {
   top_k?: number;
-  /** このレースだけの上書き。未指定なら Settings の値が使われる。 */
+  /** このレースに限定した上書き。未指定なら Settings の値を使用する。 */
   race_budget?: number;
   stake_unit?: number;
   /** 対象券種。空配列は送らない (バックエンドが 422 を返す)。 */
@@ -329,7 +329,7 @@ export function fetchRecommendations(
   if (params?.bet_types != null && params.bet_types.length > 0) {
     searchParams.bet_types = params.bet_types.join(',');
   }
-  // 1 レース分でも特徴量生成 + 全券種の組み合わせ EV で 15 秒前後かかる
+  // 1 レース分でも特徴量生成と全券種の組み合わせ EV の計算で 15 秒前後かかる
   return getClient().then((c) =>
     c
       .get(`recommendations/${raceId}`, {
@@ -361,9 +361,9 @@ export function createBetsBulk(body: BetRecordBulkIn): Promise<BetRecordList> {
 // ── Simulation ────────────────────────────────────────────────────────────────
 
 /**
- * バックグラウンド job として シミュレーションを開始する。
- * 即 job_id を返し、UI は GET /api/jobs/{id} をポーリングして完了を待つ。
- * 完了時 job.result.run_id に保存済みの run id が入るので、UI は
+ * バックグラウンド job としてシミュレーションを開始する。
+ * 即座に job_id を返し、UI は GET /api/jobs/{id} をポーリングして完了を待つ。
+ * 完了時は job.result.run_id に保存済みの run id が入るため、UI は
  * getSimulationRun(run_id) で詳細を取得する。
  */
 export function startSimulationJob(req: SimulationRequest): Promise<JobAccepted> {
@@ -383,8 +383,8 @@ export function startSimulationJob(req: SimulationRequest): Promise<JobAccepted>
 }
 
 /**
- * 保存済みシミュレーション実行の一覧を取得 (新しい順、最大 50 件)。
- * modelId を渡すとそのモデルの実行のみに絞る (モデル詳細画面用)。
+ * 保存済みシミュレーション実行の一覧を取得する (新しい順、最大 50 件)。
+ * modelId を渡すと、そのモデルの実行のみに絞り込む (モデル詳細画面用)。
  */
 export function listSimulationRuns(
   modelId?: number,
@@ -396,7 +396,7 @@ export function listSimulationRuns(
   );
 }
 
-/** 保存済みシミュレーション実行の詳細を取得 (グラフ + テーブル含む)。 */
+/** 保存済みシミュレーション実行の詳細を取得する (グラフとテーブルを含む)。 */
 export function getSimulationRun(runId: number): Promise<SimulationResponse> {
   return getClient().then((c) =>
     c.get(`simulation/runs/${runId}`).json<SimulationResponse>()
@@ -466,8 +466,8 @@ const STATUS_MESSAGES: Record<number, string> = {
   404: '対象が見つかりません',
   422: '入力内容を再確認してください',
   500: 'サーバーエラーが発生しました。時間をおいて再試行してください',
-  502: 'バックエンド接続に失敗しました',
-  503: 'サービスが利用できません (モデル未学習などの可能性)',
+  502: 'バックエンドへの接続に失敗しました',
+  503: 'サービスを利用できません (モデルが未学習などの可能性があります)',
   504: 'タイムアウトしました',
 };
 
@@ -480,9 +480,9 @@ const STATUS_MESSAGES: Record<number, string> = {
  * Async because reading the response body for a `detail` field is async.
  */
 function lookupStatusMessage(status: number | null): string | undefined {
-  // status === 0 は HTTP では出ないが、`status && X` で 0 が leak すると
-  // 戻り値の型が `string | 0` になり tsc strict で失敗するため、明示的に
-  // null チェックして table を引く。
+  // status === 0 は HTTP では発生しないが、`status && X` と書くと戻り値の型に
+  // 0 が残って `string | 0` になり、tsc strict で失敗する。そのため、明示的に
+  // null チェックしてから table を参照する。
   if (status === null) return undefined;
   return STATUS_MESSAGES[status];
 }

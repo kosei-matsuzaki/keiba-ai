@@ -1,16 +1,16 @@
 import type { EntrySummary, HorsePrediction } from '@/types/api';
 
 /**
- * 出走馬テーブルの並べ替え規則。**JSX を含まない純粋な計算**なので lib に置く。
+ * 出走馬テーブルの並べ替え規則。**JSX を含まない純粋な計算**のため lib に置く。
  *
- * RaceDetail.tsx が 958 行に伸びていたので、表 (components/EntryPredictionTable)
- * と画面から切り出した。ここが変わる理由は「列を足す / 並べ替えの決まりを変える」
- * だけで、画面の都合とは独立している。
+ * RaceDetail.tsx が 958 行に増えていたため、表 (components/EntryPredictionTable)
+ * と画面から切り出した。ここを変更する理由は「列の追加」と「並べ替え規則の変更」
+ * のみで、画面の都合とは独立している。
  */
 /**
  * 単勝期待値 (EV) = 単勝確率 × 単勝オッズ。
- * 現行モデルは decision-focused（ROI 直接最適化）なので、score より EV が
- * 「買うべきか」の主指標。オッズ未確定 (odds_win=null) のときは null。
+ * 現行モデルは decision-focused（ROI 直接最適化）のため、score より EV が
+ * 「買うべきか」の主指標となる。オッズ未確定 (odds_win=null) のときは null。
  */
 export function winEv(pred: HorsePrediction | null, entry: EntrySummary | undefined): number | null {
   if (!pred || entry?.odds_win == null) return null;

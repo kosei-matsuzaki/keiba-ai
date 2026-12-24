@@ -2,23 +2,24 @@
 
 集約スカラー (`recent_avg_finish_time_norm` = global 標準化された time/distance) も
 履歴トークンの `race_avg_finish_time_norm` (レース内平均) も、**コース・距離・馬場・
-開催日のばらつきを par で正規化していない**。そのため「遅いレースで勝った遅い馬」と
-「速いレースで勝った速い馬」が区別できない。本モジュールは競馬予想で最も情報量の高い
-派生量である絶対速度品質 (Beyer / JRDB タイム指数の核) を生の finish_time から作る:
+開催日によるばらつきを par で正規化していない**。そのため「遅いレースで勝った遅い馬」と
+「速いレースで勝った速い馬」を区別できない。本モジュールは、競馬予想で最も情報量の高い
+派生量である絶対速度品質 (Beyer / JRDB タイム指数の核) を生の finish_time から算出する:
 
     speed_fig = (par_time + track_variant − finish_time) / par_time   (高 = 速い = 好走)
 
 leak-safety:
 - **par_time(course, distance, surface)** は **train split のレースのみ** から fit する
   (NNPreprocessor / fit_history_normalizer と同じ train-only 規約)。学習済み artifact
-  として保存し推論で再ロードする。
-- **track_variant(course, date)** はその日そのコースの **当日レースのみ** から計算する。
+  として保存し、推論時に読み込む。
+- **track_variant(course, date)** は、そのコースの **当日レースのみ** から計算する。
   履歴トークンは常に target race より厳密に過去の走りなので、その走りの当日 (≤ 走破日
-  < target 日) のデータだけを使う variant は未来情報を含まない。train/test 境界も
-  またがない (同日集約のみ)。
+  < target 日) のデータのみを使用する variant は未来の情報を含まない。同日内のみの
+  集約なので、train/test の境界もまたがない。
 
-par が無い (新規 course/dist/surf 組) ときは (surface, distance) → global の順に
-フォールバックし、それも無ければ speed_fig は NaN (履歴正規化が nan→0 で無効化)。
+par がない (course/dist/surf が新規の組み合わせである) ときは (surface, distance) → global
+の順にフォールバックし、いずれもなければ speed_fig は NaN とする (履歴の正規化時に
+NaN を 0 に置き換えて無効化する)。
 """
 
 from __future__ import annotations
@@ -36,10 +37,11 @@ from db.models.race import Race
 
 @dataclass
 class SpeedFigureModel:
-    """train-fit par テーブル + 日次 track-variant。
+    """train で fit した par テーブルと、日次の track-variant。
 
     par[(course, distance, surface)] = train の勝ち馬 finish_time 中央値 (秒)。
-    par_by_surf_dist[(surface, distance)] / par_global は欠損組のフォールバック。
+    par_by_surf_dist[(surface, distance)] / par_global は、par がない組み合わせの
+    フォールバック。
     variants[(course, date)] = その日そのコースの mean(winner_time − par) (秒)。
     """
 
@@ -49,7 +51,7 @@ class SpeedFigureModel:
     variants: dict[tuple[str, str], float] = field(default_factory=dict)
 
     def lookup_par(self, course: str, distance: int, surface: str) -> float:
-        """par をフォールバック付きで引く。無ければ NaN。"""
+        """par をフォールバック付きで取得する。なければ NaN。"""
         v = self.par.get((course, int(distance), surface))
         if v is not None:
             return v
@@ -60,7 +62,7 @@ class SpeedFigureModel:
 
 
 def _winner_times_frame(session: Session) -> pd.DataFrame:
-    """全レースの勝ち馬 finish_time + course/distance/surface/date を 1 クエリで。"""
+    """全レースの勝ち馬 finish_time と course/distance/surface/date を 1 クエリで取得する。"""
     stmt = (
         select(
             Race.race_id, Race.course, Race.distance, Race.surface, Race.date,
@@ -90,10 +92,10 @@ def build_speed_figure_model(
 ) -> SpeedFigureModel:
     """par を train split から、variant を全日付から (同日集約のみ) 構築する。
 
-    par: train レースの勝ち馬 finish_time 中央値 per (course, distance, surface)、
-        フォールバック用に (surface, distance) と global も持つ。
-    variant: 全レースを使い (course, date) ごとに mean(winner_time − par(combo))。
-        当日集約なので過去走トークンに使っても未来リークしない。
+    par: train レースの勝ち馬 finish_time の (course, distance, surface) ごとの中央値。
+        フォールバック用に (surface, distance) ごとの値と global の値も保持する。
+    variant: 全レースを使用した、(course, date) ごとの mean(winner_time − par(combo))。
+        当日のみの集約なので、過去走トークンに使用しても未来の情報はリークしない。
     """
     df = _winner_times_frame(session)
     if df.empty:
@@ -101,7 +103,7 @@ def build_speed_figure_model(
 
     train_df = df[df["race_id"].isin(train_race_ids)]
     if train_df.empty:
-        # train が空 (full-frame fallback 等) のときは全体で fit して退行を避ける。
+        # train が空 (full-frame fallback など) のときは、par が欠損しないよう全体で fit する。
         train_df = df
 
     par: dict[tuple[str, int, str], float] = {
@@ -124,7 +126,7 @@ def build_speed_figure_model(
         par_global=par_global,
     )
 
-    # track_variant: 各 (course, date) で winner の (実時計 − par) の平均。
+    # track_variant: (course, date) ごとの、勝ち馬の (実時計 − par) の平均。
     pars = np.array([
         model.lookup_par(c, d, s)
         for c, d, s in zip(df["course"], df["distance"], df["surface"], strict=False)
@@ -147,10 +149,10 @@ def add_speed_figure_column(
     df: pd.DataFrame,
     model: SpeedFigureModel,
 ) -> np.ndarray:
-    """tokenize 用 df に speed_fig 値 [N] を返す (高 = 速い = 好走、欠損 NaN)。
+    """tokenize 用 df の各行の speed_fig 値 [N] を返す (高 = 速い = 好走、欠損は NaN)。
 
     df は course / distance / surface / date / finish_time 列を持つこと。
-    speed_fig = (par + variant − finish_time) / par。par 欠損や finish_time 欠損は NaN。
+    speed_fig = (par + variant − finish_time) / par。par か finish_time が欠損なら NaN。
     """
     if df.empty:
         return np.zeros(0, dtype="float64")

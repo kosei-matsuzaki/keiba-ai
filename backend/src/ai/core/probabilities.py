@@ -272,10 +272,10 @@ def compute_all_combination_probs(
 # Analytical (closed-form) Plackett-Luce combination probabilities
 # ---------------------------------------------------------------------------
 #
-# 同じ k=3 PL モデルだが Monte Carlo の代わりに閉じた解析式で正確に計算する。
-# MC のサンプル数有限による量子化（10K samples だと最低確率粒度 = 1e-4 で
-# 三連単などの低確率 combo が 1/10000, 2/10000... の離散値しか取れない）を
-# 完全に解消する。
+# 同じ k=3 PL モデルを、Monte Carlo の代わりに閉じた解析式で正確に計算する。
+# MC のサンプル数が有限であることによる量子化（10K samples では確率の最小粒度が
+# 1e-4 となり、三連単などの低確率 combo が 1/10000, 2/10000... の離散値しか
+# 取れない）は発生しない。
 #
 # PL の漸進公式:
 #   P(i 1着)              = p_i
@@ -284,9 +284,9 @@ def compute_all_combination_probs(
 
 
 def compute_analytical_combo_probs(scores: np.ndarray) -> dict:
-    """compute_all_combination_probs の解析式版。MC ノイズなし、k=3 固定。
+    """compute_all_combination_probs の解析式版。MC ノイズはなく、k=3 固定。
 
-    入力 scores の softmax を勝率 p に正規化し、PL の漸進式から各券種確率を
+    入力 scores を softmax で勝率 p に変換し、PL の漸進式から各券種の確率を
     閉じた形で算出する。
 
     Args:
@@ -302,7 +302,7 @@ def compute_analytical_combo_probs(scores: np.ndarray) -> dict:
 
     Notes:
         - 計算量 O(n³)。n=18 で 5832 ops、MC (10K samples) より速い。
-        - prob ≤ 0 / 確率質量逸脱の case では該当 entry を 0 にして安全に扱う。
+        - 確率が 0 以下、または確率質量が範囲を外れる場合は、該当する要素を 0 とする。
     """
     # Softmax to get win probabilities; defensive renormalize.
     shifted = scores - scores.max()

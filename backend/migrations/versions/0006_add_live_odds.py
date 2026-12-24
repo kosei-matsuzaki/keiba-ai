@@ -6,9 +6,9 @@ Create Date: 2026-05-05
 
 当日のリアルタイムオッズを保存するテーブルを追加する。
 fetch_live_odds ジョブが race.netkeiba.com のオッズページを取得し、
-各券種×組合せのオッズをここに書き込む。
+券種と組合せごとのオッズをこのテーブルに書き込む。
 
-EV 計算は live_odds が存在する場合に過去払戻平均（baseline）より優先して使用される。
+EV の計算では、live_odds が存在する場合はその値を過去の払戻平均（baseline）より優先して使用する。
 """
 
 from __future__ import annotations

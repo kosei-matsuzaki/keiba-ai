@@ -19,14 +19,14 @@ def today_jst() -> date:
 
 
 def this_weekend_dates(today: date | None = None) -> tuple[date, date]:
-    """今日 (default: 当日 JST) を含む or 直近の Sat と Sun を返す。
+    """今日 (既定は JST の当日) を含む週末、または直近の週末の Sat と Sun を返す。
 
     今日が:
     - 月〜金 → 今週末の Sat と Sun
-    - 土 → 当日 (Sat) と 翌日 (Sun)
-    - 日 → 前日 (Sat) と 当日 (Sun)
+    - 土 → 当日 (Sat) と翌日 (Sun)
+    - 日 → 前日 (Sat) と当日 (Sun)
 
-    JST タイムゾーンで日付計算。
+    日付は JST で計算する。
     """
     if today is None:
         today = today_jst()

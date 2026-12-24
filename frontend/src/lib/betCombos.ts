@@ -1,5 +1,5 @@
 // 買い方（流し / ボックス / フォーメーション）から馬券の組合せ（点）を展開する純粋関数群。
-// 馬番(number)の配列で組合せを作り、formatCombo で券種ごとの表記文字列にする。
+// 馬番(number)の配列で組合せを生成し、formatCombo で券種ごとの表記文字列にする。
 // 表記はバックエンド scraper/parsers/odds.py の _format_combo と一致させる:
 //   - 単勝/複勝:        "5"
 //   - 馬連/ワイド/三連複: 昇順 "-" 区切り  ("1-2", "1-2-3")
@@ -85,7 +85,7 @@ export interface ComboGenInput {
   box?: number[];
   /** nagashi: 軸（1 頭軸なら 1 つ、2 頭軸なら 2 つ。三連系のみ 2 頭可）。 */
   axes?: number[];
-  /** nagashi(順序あり): 各軸の着順 1..k（axes と同じ長さ・相異）。相手は残り着を埋める。 */
+  /** nagashi(順序あり): 各軸の着順 1..k（axes と同じ長さで重複なし）。相手は残りの着順に入る。 */
   axisPositions?: number[];
   /** nagashi: 相手の集合。 */
   opponents?: number[];
@@ -94,7 +94,7 @@ export interface ComboGenInput {
 }
 
 /**
- * 買い方から馬番配列の組合せリストを展開する。無効/不足な入力は [] を返す。
+ * 買い方から馬番配列の組合せリストを展開する。入力が無効か不足している場合は [] を返す。
  * 重複は呼び出し側で formatCombo 後にまとめて除去する想定。
  */
 export function generateCombos(input: ComboGenInput): number[][] {
@@ -114,7 +114,7 @@ export function generateCombos(input: ComboGenInput): number[][] {
     }
     case 'nagashi': {
       const axes = uniq((input.axes ?? []).filter((x) => Number.isFinite(x)));
-      // 軸は 1 頭以上 k 頭未満（相手で残りを埋めるため）。
+      // 軸は 1 頭以上 k 頭未満（残りは相手から選ぶため）。
       if (axes.length < 1 || axes.length >= k) return [];
       const opp = uniq(input.opponents ?? []).filter((o) => !axes.includes(o));
       const need = k - axes.length;
@@ -125,11 +125,11 @@ export function generateCombos(input: ComboGenInput): number[][] {
         return combinations(opp, need).map((c) => [...axes, ...c]);
       }
 
-      // 順序あり: 各軸を指定着順に固定し、相手が残り着を順に埋める
+      // 順序あり: 各軸を指定の着順に固定し、残りの着順に相手を順に割り当てる
       const positions = input.axisPositions ?? [];
       if (positions.length !== axes.length) return [];
       const posSet = new Set(positions);
-      if (posSet.size !== positions.length) return []; // 着順重複は無効
+      if (posSet.size !== positions.length) return []; // 着順の重複は無効
       if (positions.some((p) => p < 1 || p > k)) return [];
       const remaining: number[] = [];
       for (let p = 1; p <= k; p++) if (!posSet.has(p)) remaining.push(p);
@@ -148,7 +148,7 @@ export function generateCombos(input: ComboGenInput): number[][] {
     case 'formation': {
       const cols = input.columns ?? [];
       if (cols.length !== k || cols.some((c) => c.length === 0)) return [];
-      // 各列から 1 頭ずつ取り、全頭が相異なる組合せを作る（直積 + distinct）。
+      // 各列から 1 頭ずつ選び、全頭が異なる組合せを生成する（直積 + distinct）。
       let acc: number[][] = [[]];
       for (const col of cols) {
         const next: number[][] = [];
@@ -161,7 +161,7 @@ export function generateCombos(input: ComboGenInput): number[][] {
         acc = next;
       }
       if (!ordered) {
-        // 順序なし券種はソート集合で重複排除
+        // 順序なしの券種は、ソートした馬番をキーにして重複を排除する
         const seen = new Set<string>();
         const out: number[][] = [];
         for (const combo of acc) {

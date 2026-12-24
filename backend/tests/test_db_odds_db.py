@@ -89,11 +89,11 @@ def test_snapshots_accumulate_and_are_separate_from_race_odds(engine) -> None:
     ]
     assert all(p == post for _, p, _ in snaps)
     assert latest["単勝"]["1"][0] == 2.2
-    assert resume == {"単勝"}  # snapshot は resume 判定に混ざらない
+    assert resume == {"単勝"}  # snapshot は resume 判定の対象外
 
 
 def test_init_adds_snapshot_table_to_existing_db(tmp_path) -> None:
-    """snapshot テーブルが無い既存の odds.db にも init で足されること。"""
+    """snapshot テーブルが無い既存の odds.db にも、init でテーブルが追加されること。"""
     import sqlite3
 
     path = tmp_path / "old.db"

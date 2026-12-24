@@ -4,27 +4,27 @@
 
 /* ──────────────────────────────────────────────────────────────────────────────
    Design tokens — 「実測」(2026-09-05)。規定の正本は docs/ui-style.md。
-   ここはその値だけを持つ。
+   ここではその値のみを定義する。
 
-   色は 3 層。層をまたいだ使い方をしない:
+   色は 3 層。層をまたいで使用しない:
      データ   枠色 8 色 (lib/waku.ts) と曜日 (土=--info / 日=--destructive)
-     値の向き --success / --destructive。面積が小さくても常に色を持たせる
-     chrome  --primary (実測) と --warning (警告) の 2 つだけ。**ここを増やさない**
+     値の向き --success / --destructive。面積が小さくても常に色を付ける
+     chrome  --primary (実測) と --warning (警告) の 2 つのみ。**ここを増やさない**
 
-   地の色相を 205° (わずかに寒色寄りの黒鉛) にしてあるのは、枠色の赤・橙を
-   暖めないため。暖色の地に置くと枠 3 (赤) と 枠 7 (橙) の差が縮む。
+   背景の色相を 205° (わずかに寒色寄りの黒鉛) にしているのは、枠色の赤・橙が
+   暖色に寄って見えるのを防ぐため。暖色の背景では枠 3 (赤) と 枠 7 (橙) の差が小さくなる。
 
    旧トークンの琥珀を --primary から外したのは、馬が並ぶ画面には枠色チップが
-   常に 8 色出ており、chrome にブランド色を足すと chrome がデータと彩度を
-   奪い合うから。外したことで琥珀は --warning に戻り、本当の警告に使える。
+   常に 8 色表示されており、chrome にブランド色を加えると、chrome とデータの彩度が
+   競合するため。外したことで琥珀は --warning に戻り、本来の警告に使用できる。
 
-   dark が主・light が従。shadcn 標準の class-based 切替に従う
+   dark が主・light が従。shadcn 標準の class-based の切り替えに従う
    (html.dark を付け外しするのは hooks/useTheme.ts)。
    ───────────────────────────────────────────────────────────────────────────── */
 
 @layer base {
   :root {
-    /* Surfaces — light は従。クリーム地 (旧 #f7f4ef) は捨て、寒色寄りの紙にする */
+    /* Surfaces — light は従。クリーム地 (旧 #f7f4ef) は廃止し、寒色寄りの紙の色にする */
     --background:    205 16% 96%;   /* #F3F5F6 */
     --card:            0  0% 100%;  /* #FFFFFF */
     --card-elevated: 205 14% 92%;   /* #E8EBED */
@@ -43,7 +43,7 @@
     --input:          205 14% 87%;
     --ring:           188 62% 34%;
 
-    /* chrome のアクセント = 【測れているか】。金額でもオッズでもない */
+    /* chrome のアクセント = 【計測できているか】。金額でもオッズでもない */
     --primary:           188 62% 34%;  /* #217E8C */
     --primary-foreground: 188 40% 98%;
 
@@ -54,7 +54,7 @@
     --accent:          205 14% 92%;
     --accent-foreground: 205 20% 12%;
 
-    /* 値の向き。light は面が明るいので彩度を強め・明度を下げる */
+    /* 値の向き。light は面が明るいため、彩度を上げ、明度を下げる */
     --success:              158 58% 29%;  /* #1F7555 */
     --success-foreground:     0  0% 100%;
     --destructive:            6 68% 45%;  /* #C13425 */
@@ -62,21 +62,21 @@
     --warning:               38 88% 36%;  /* #AD710B */
     --warning-foreground:     0  0% 100%;
 
-    /* 土曜日だけ。暦の慣習で青 (日曜は --destructive)。
-       色相を 218° に置いて --primary の 188° から 30° 離してある —
-       近いと「実測」と「土曜」が同じ色に見える。 */
+    /* 土曜日専用。暦の慣習に合わせて青とする (日曜は --destructive)。
+       色相を 218° とし、--primary の 188° から 30° 離している。
+       近いと「実測」と「土曜」が同じ色に見えるため。 */
     --info:                 218 64% 42%;  /* #2759B0 */
     --info-foreground:        0  0% 100%;
 
-    /* 角丸 2 段。丸みは「やわらかい」記号で、測る道具の方向とは逆なので
-       ほぼ捨てる。ピル (バッジ) だけ rounded-full で例外にする。 */
+    /* 角丸 2 段。丸みは「やわらかい」印象を与え、計測する道具という方向とは
+       逆になるため、ほぼ使用しない。ピル (バッジ) のみ rounded-full で例外にする。 */
     --radius: 0.125rem;
 
     /* Typography */
-    /* 欧文は Inter、和文は Noto Sans JP。Inter に和文字形が無いので
+    /* 欧文は Inter、和文は Noto Sans JP。Inter に和文字形がないため、
        フォールバック順序だけで「英数字 = Inter / かな漢字 = Noto Sans JP」になる。
-       これを指定しないと Windows は Yu Gothic UI (かなり細い) に落ち、
-       macOS はヒラギノになるため環境ごとに別アプリのように見える。 */
+       これを指定しないと Windows では Yu Gothic UI (かなり細い)、macOS では
+       ヒラギノになり、環境ごとに別のアプリのように見える。 */
     --font-sans: 'Inter', 'Noto Sans JP', ui-sans-serif, system-ui, -apple-system,
       BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco,
@@ -84,7 +84,7 @@
   }
 
   .dark {
-    /* 地: 寒色寄りの黒鉛。旧トークンの暖色寄りの炭から移した */
+    /* 背景: 寒色寄りの黒鉛。旧トークンの暖色寄りの炭色から変更した */
     --background:    205 18%  9%;   /* #13181B */
     --card:          205 16% 12%;   /* #1A1F23 */
     --card-elevated: 205 14% 16%;   /* #232A2F */
@@ -126,7 +126,7 @@
   * {
     @apply border-border;
   }
-  /* color-scheme は html.dark / 既定で切替 */
+  /* color-scheme は html.dark の有無で切り替える */
   html {
     color-scheme: light;
   }
@@ -136,14 +136,14 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
-    /* Inter で 'cv11' (open 4/9) と 'ss01' を有効化、数値は tnum で揃え列幅を固定 */
+    /* Inter では 'cv11' (open 4/9) と 'ss01' を有効にし、数値は tnum で揃えて列幅を固定する */
     font-feature-settings: 'cv11', 'ss01', 'tnum' 1;
     font-size: 14px;
-    /* 1.5 は欧文向け。和文の本文・説明は p 側で 1.75 に広げる (下記)。 */
+    /* 1.5 は欧文向け。和文の本文・説明は p で 1.75 に広げる (下記)。 */
     line-height: 1.5;
   }
-  /* 和文の本文・説明文は行間を広げる。表のセルは 1.5 のままにしたいので
-     table 側で明示的に戻す。 */
+  /* 和文の本文・説明文は行間を広げる。表のセルは 1.5 のままにするため、
+     table で明示的に戻す。 */
   p {
     line-height: 1.75;
   }
@@ -164,15 +164,15 @@
     font-family: var(--font-mono);
   }
 
-  /* lucide アイコンの線幅を 1.75 に統一する。lucide の既定は 2、
-     一部で 1.5 を直書きしていて画面ごとに太さが違って見えていた。
+  /* lucide アイコンの線幅を 1.75 に統一する。lucide の既定は 2 で、
+     一部では 1.5 を直書きしており、画面ごとに太さが違って見えていた。
      .lucide は lucide-react が全アイコンの svg に必ず付けるクラス。 */
   .lucide {
     stroke-width: 1.75;
   }
 
-  /* 数値 (KPI)。等幅 + tabular-nums で桁が揃い「計測した値」に見える。
-     プロポーショナル数字だと「ただの大きい文字」になる。 */
+  /* 数値 (KPI)。等幅 + tabular-nums で桁が揃い、「計測した値」に見える。
+     プロポーショナル数字では「単なる大きい文字」に見える。 */
   .text-kpi {
     font-family: var(--font-mono);
     font-size: 1.625rem;
@@ -183,8 +183,8 @@
     font-feature-settings: 'tnum' 1, 'lnum' 1;
   }
 
-  /* ラベル。大文字化 + 字間 0.22em は「読み物」の署名なので使わない。
-     字間を詰めると和文ラベル (単勝回収率) との差もなくなり、混在が自然になる。 */
+  /* ラベル。大文字化 + 字間 0.22em は「読み物」に特有の表現のため使用しない。
+     字間を詰めると和文ラベル (単勝回収率) との差もなくなり、混在しても自然に見える。 */
   .text-label {
     font-family: var(--font-mono);
     font-size: 0.6875rem;
@@ -194,7 +194,7 @@
     font-weight: 500;
   }
 
-  /* 和文ラベル。等幅にすると和文だけフォールバックして欧文と混ざるので sans。
+  /* 和文ラベル。等幅にすると和文だけフォールバックして欧文と混ざるため、sans にする。
      字間・サイズは .text-label と揃えてあり、並べても段差が出ない。 */
   .text-label-ja {
     font-size: 0.6875rem;
@@ -204,34 +204,34 @@
     font-weight: 500;
   }
 
-  /* 数値セル用: 等幅数字。表以外 (カード内の数値など) で個別に当てる。 */
+  /* 数値セル用: 等幅数字。表以外 (カード内の数値など) で個別に指定する。 */
   .text-num {
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'tnum' 1, 'lnum' 1;
   }
 
-  /* 単位 (% / 円 / kg) は数値より 1 段小さく muted に。 */
+  /* 単位 (% / 円 / kg) は数値より 1 段小さくし、muted にする。 */
   .text-unit {
     font-size: 0.85em;
     color: hsl(var(--muted-foreground));
   }
 
-  /* 情報のまとまりを「面」で示す。罫線を 1 本も引かない。
-     上下を罫線で挟む形 (border-y) や、節ごとの border-t は、縦に積むと
-     引きで見たときに線が縞になって内容より先に目に付く。面なら 0 本で
-     同じまとまりが作れる。
-     使うのは**ラベルと値の塊**だけ — 表とグラフには当てない
-     (それ自体でまとまって見えるので、面に載せると囲いが二重になる)。
+  /* 情報のまとまりを「面」で示す。罫線は 1 本も引かない。
+     上下を罫線で挟む形 (border-y) や、節ごとの border-t は、縦に並ぶと
+     全体を見たときに線が縞模様になり、内容より先に目に付く。面なら 0 本で
+     同じまとまりを示せる。
+     使用するのは**ラベルと値のまとまり**のみで、表とグラフには使用しない
+     (それ自体でまとまって見えるため、面に載せると囲いが二重になる)。
      詳細は docs/ui-style.md「領域の作り方」。 */
   .block-surface {
     background-color: hsl(var(--card));
     border-radius: var(--radius);
-    /* 見出し + 複数行を載せる面。12px だと中身が縁に張り付いて
-       「面に置いた」ではなく「背景が変わった」に見える。 */
+    /* 見出し + 複数行を載せる面。12px では中身が縁に張り付き、
+       面に載せたのではなく、背景が変わったように見える。 */
     padding: 1.5rem;
   }
 
-  /* 1 行だけの帯 (取込状況など)。上と同じ 24px を取ると帯が厚くなりすぎる。 */
+  /* 1 行のみの帯 (取込状況など)。上と同じ 24px では帯が厚くなりすぎる。 */
   .block-surface-compact {
     background-color: hsl(var(--card));
     border-radius: var(--radius);

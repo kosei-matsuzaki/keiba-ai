@@ -9,7 +9,7 @@ import type { SettingsResponse } from '../types/api';
 vi.mock('../lib/api', () => ({
   fetchSettings: vi.fn(),
   fetchBetBreakdown: vi.fn(),
-  // Settings の MODELS タブが確率モデルの選択肢を取りに行く
+  // Settings の MODELS タブが確率モデルの選択肢を取得する
   fetchModels: vi.fn().mockResolvedValue([]),
   updateSettings: vi.fn(),
   // Settings は Ingest タブを常時マウントするため、Ingest 系 API も必要
@@ -65,14 +65,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(fetchSettings).mockResolvedValue(mockSettings);
   vi.mocked(updateSettings).mockResolvedValue(mockSettings);
-  // 既定は台帳が空 = 初回起動と同じ状態
+  // 既定では台帳が空で、初回起動時と同じ状態
   vi.mocked(fetchBetBreakdown).mockResolvedValue({ group_by: 'bet_type', rows: [] });
 });
 
 describe('Settings', () => {
   it('renders settings form with loaded values', async () => {
     renderSettings();
-    // 取り込み方は畳まない。何も操作せずに 3 つの節がすべて読める
+    // 取り込み方は折り畳まず、何も操作しなくても 3 つの節をすべて読める
     expect(await screen.findByDisplayValue('TestAgent/1.0')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '取り込み方' })).toBeInTheDocument();
   });
@@ -80,7 +80,7 @@ describe('Settings', () => {
   it('hides the save bar entirely when the form is not dirty', async () => {
     renderSettings();
     await screen.findByLabelText('1 レースに使う上限');
-    // 常時出ていると「未保存かどうか」の情報が失われるので、変更が無ければ出さない
+    // 常時表示すると未保存かどうかを判別できなくなるため、変更が無ければ表示しない
     expect(screen.queryByRole('button', { name: '変更を保存' })).not.toBeInTheDocument();
     expect(screen.queryByText(/件の変更があります/)).not.toBeInTheDocument();
   });
@@ -150,24 +150,24 @@ describe('Settings', () => {
 
   // ── 新フィールドのレンダリング ──────────────────────────────────────────
 
-  it('1 レースに使う上限を円で持つ（資金比率ではない）', async () => {
+  it('1 レースに使う上限は円で指定する（資金比率ではない）', async () => {
     renderSettings();
     const input = await screen.findByLabelText('1 レースに使う上限');
     expect((input as HTMLInputElement).value).toBe('5000');
   });
 
-  it('Kelly / 軍資金の入力は無くなっている', async () => {
+  it('Kelly / 軍資金の入力欄は無い', async () => {
     renderSettings();
     await screen.findByLabelText('1 レースに使う上限');
-    // 賭け金は「1 レースの上限」と「1 点あたり」の 2 つだけで決まる
+    // 賭け金は「1 レースの上限」と「1 点あたり」の 2 つのみで決まる
     expect(screen.queryByLabelText('軍資金（全体）')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('賭け金の思い切り')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('1 レースに使う割合')).not.toBeInTheDocument();
   });
 
-  it('枠連は選択肢に出さない（AI が買い目を生成しないため）', async () => {
-    // オッズ・払戻は取得しているが COMBINATION_BET_TYPES に無いので候補が 0 件。
-    // 選べるのに何も起きない選択肢を残さない。
+  it('枠連は選択肢に表示しない（AI が買い目を生成しないため）', async () => {
+    // オッズ・払戻は取得しているが COMBINATION_BET_TYPES に無いため、候補は 0 件。
+    // 選択しても何も起きない選択肢は残さない。
     renderSettings();
     await screen.findByLabelText('1 レースに使う上限');
     expect(screen.queryByRole('button', { name: '枠連' })).not.toBeInTheDocument();
@@ -211,9 +211,9 @@ describe('Settings', () => {
     });
   });
 
-  it('買い方の設定は 4 つだけ（券種も 1 点あたりも設定しない）', async () => {
-    // 1 点 = 100 円で固定、何点買うかは確信度が決める。どの券種を買うかも
-    // 確信度 (確信度の下限) が決めるので、どちらも設定項目ではない。
+  it('買い方の設定は 4 つのみ（券種も 1 点あたりの賭け金も設定しない）', async () => {
+    // 1 点は 100 円で固定し、何点買うかは確信度で決まる。どの券種を買うかも
+    // 確信度の下限で決まるため、どちらも設定項目ではない。
     renderSettings();
     await screen.findByLabelText('1 レースに使う上限');
     expect(screen.queryByLabelText('1 点あたりの賭け金（既定）')).not.toBeInTheDocument();
@@ -221,7 +221,7 @@ describe('Settings', () => {
     expect(screen.queryByLabelText('連系の点数の上限')).not.toBeInTheDocument();
   });
 
-  it('連系を買う確信度の下限を BETTING に置き、% で入出力する', async () => {
+  it('連系を買う確信度の下限を BETTING に表示し、% で入出力する', async () => {
     const user = userEvent.setup();
     renderSettings();
     await screen.findByLabelText('1 レースに使う上限');
@@ -253,7 +253,7 @@ describe('Settings — 買い方', () => {
     { group_key: '複勝', bets: 298, invested: 149000, payout: 152980, profit: 3980, payback_rate: 1.027, hit_rate: 0.61 },
   ];
 
-  it('並びは推奨が予算を使う順（単勝 → 複勝 → 連系）', async () => {
+  it('並び順は推奨が予算を使用する順（単勝 → 複勝 → 連系）', async () => {
     renderSettings();
     await screen.findByLabelText('1 レースに使う上限');
 
@@ -266,7 +266,7 @@ describe('Settings — 買い方', () => {
     expect(names).toEqual(['単勝', '複勝', '馬連', 'ワイド', '馬単', '三連複', '三連単']);
   });
 
-  it('予算は券種の表に混ぜず、独立した節に置く', async () => {
+  it('予算は券種の表に含めず、独立した節に表示する', async () => {
     renderSettings();
     await screen.findByLabelText('1 レースに使う上限');
 
@@ -278,22 +278,22 @@ describe('Settings — 買い方', () => {
     expect(within(table).queryByLabelText('1 レースに使う上限')).not.toBeInTheDocument();
   });
 
-  it('台帳に記録があれば、しきい値の隣に実測を出す', async () => {
+  it('台帳に記録があれば、しきい値の隣に実測を表示する', async () => {
     vi.mocked(fetchBetBreakdown).mockResolvedValue({ group_by: 'bet_type', rows });
     renderSettings();
 
-    // 数字はベタ書きせず API から引く (測り直すたびに動くため)
+    // 数値はハードコードせず API から取得する (再計測するたびに変わるため)
     expect(await screen.findByText('0.91')).toBeInTheDocument();
     expect(screen.getByText('1.03')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: '回収率' })).toBeInTheDocument();
 
-    // 記録の無い券種は行が残り、実測だけ空く
+    // 記録の無い券種も行は残し、実測の欄のみ「·」にする
     const cells = within(screen.getByRole('row', { name: /三連単/ })).getAllByRole('cell');
     expect(cells[cells.length - 1]).toHaveTextContent('·');
   });
 
-  it('記録が 1 件も無ければ実測の列ごと出さない', async () => {
-    // 初回起動は必ずこの状態。「未計測」が 7 行並んでも何も伝わらない
+  it('記録が 1 件も無ければ、実測の列ごと表示しない', async () => {
+    // 初回起動時は必ずこの状態になる。「未計測」が 7 行並んでも情報にならない
     renderSettings();
     await screen.findByLabelText('1 レースに使う上限');
 
@@ -307,7 +307,7 @@ describe('Settings — 買い方', () => {
     const user = userEvent.setup();
     renderSettings();
 
-    // 0.6 と 7.5 が同じ列に並ぶと 100 倍違う数が同じ大きさに見える
+    // 0.6 と 7.5 が同じ列に並ぶと、単位が 100 倍違うことが分からない
     const place = (await screen.findByLabelText('複勝を買う確信度の下限')) as HTMLInputElement;
     expect(place.value).toBe('60');
 
@@ -323,7 +323,7 @@ describe('Settings — 買い方', () => {
   });
 
   it('scraper_stopped は送らない（画面に無い値を保存で送り返さない）', async () => {
-    // 送り返すと、その間に Race 画面から止めた停止フラグが戻る
+    // 送り返すと、その間に Race 画面から設定した停止フラグが解除される
     const user = userEvent.setup();
     renderSettings();
 

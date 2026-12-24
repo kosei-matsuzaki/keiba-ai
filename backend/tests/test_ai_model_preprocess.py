@@ -189,17 +189,17 @@ def _make_odds_train_df() -> pd.DataFrame:
 
 
 def test_odds_feature_cols_standardized():
-    """odds_feature_cols は train mean/std で標準化される (encoder ではなく head 用)。"""
+    """odds_feature_cols は train の mean/std で標準化される (encoder ではなく head 用)。"""
     train = _make_odds_train_df()
     pp = NNPreprocessor.fit(
         train, ["distance"], [], odds_feature_cols=["odds_win", "popularity"]
     )
     assert pp.odds_feature_cols == ["odds_win", "popularity"]
     out = pp.transform(train)
-    # 標準化後は平均~0
+    # 標準化後の平均はほぼ 0
     assert abs(float(out["odds_win"].mean())) < 1e-6
     assert abs(float(out["popularity"].mean())) < 1e-6
-    # odds は categorical ではなく numeric
+    # odds は categorical ではなく numeric として扱う
     assert "odds_win" in pp.numeric_means
 
 
@@ -212,7 +212,7 @@ def test_empty_odds_cols_equals_current_behavior():
 
 
 def test_log_features_flag_off_by_default(monkeypatch):
-    """KEIBA_LOG_FEATURES 未設定なら log 変換は無効 (log_transform_cols 空)。"""
+    """KEIBA_LOG_FEATURES が未設定なら log 変換は無効になる (log_transform_cols は空)。"""
     monkeypatch.delenv("KEIBA_LOG_FEATURES", raising=False)
     train = _make_odds_train_df()
     pp = NNPreprocessor.fit(train, ["distance", "odds_win"], [])
@@ -220,15 +220,15 @@ def test_log_features_flag_off_by_default(monkeypatch):
 
 
 def test_log_features_flag_applies_log1p(monkeypatch):
-    """KEIBA_LOG_FEATURES=1 で odds_win に log1p→標準化が適用される。"""
+    """KEIBA_LOG_FEATURES=1 では、odds_win に log1p と標準化がこの順に適用される。"""
     monkeypatch.setenv("KEIBA_LOG_FEATURES", "1")
     train = _make_odds_train_df()
     pp = NNPreprocessor.fit(train, ["distance", "odds_win"], [])
     assert "odds_win" in pp.log_transform_cols
-    # mean/std は log1p 後の分布から取られている
+    # mean/std は log1p 後の分布から計算される
     expected_mean = float(np.log1p(train["odds_win"]).mean())
     assert abs(pp.numeric_means["odds_win"] - expected_mean) < 1e-6
-    # transform も log1p→標準化: 値は (log1p(x)-mean)/std と一致
+    # transform も log1p、標準化の順に適用し、値は (log1p(x)-mean)/std と一致する
     out = pp.transform(train)
     std = pp.numeric_stds["odds_win"]
     expected = (np.log1p(train["odds_win"]) - expected_mean) / std
@@ -236,7 +236,7 @@ def test_log_features_flag_applies_log1p(monkeypatch):
 
 
 def test_log_features_compresses_outlier_scale(monkeypatch):
-    """log 変換で人気薄外れ値のスケール支配が緩み、人気馬間の分解能が上がる。"""
+    """log 変換により、人気薄の外れ値がスケールに与える影響が弱まり、人気馬間の分解能が上がる。"""
     train = pd.DataFrame({"odds_win": [1.5, 3.0, 10.0, 200.0] * 10})
     monkeypatch.setenv("KEIBA_LOG_FEATURES", "1")
     pp_log = NNPreprocessor.fit(train, ["odds_win"], [])
@@ -245,12 +245,12 @@ def test_log_features_compresses_outlier_scale(monkeypatch):
     head = pd.DataFrame({"odds_win": [1.5, 3.0, 10.0]})
     log_out = pp_log.transform(head)["odds_win"].to_numpy()
     raw_out = pp_raw.transform(head)["odds_win"].to_numpy()
-    # 人気馬3頭の標準化値の広がりは log の方が大きい (分解能が高い)
+    # 人気馬 3 頭の標準化後の値の広がりは log の方が大きい (分解能が高い)
     assert np.ptp(log_out) > np.ptp(raw_out)
 
 
 def test_log_transform_backward_compat_without_attribute():
-    """log_transform_cols 属性を持たない旧 pickle 由来インスタンスでも transform 可。"""
+    """log_transform_cols 属性を持たない旧 pickle 由来のインスタンスでも transform できる。"""
     pp = NNPreprocessor.__new__(NNPreprocessor)
     pp.horse_feature_cols = ["odds_win"]
     pp.race_feature_cols = []

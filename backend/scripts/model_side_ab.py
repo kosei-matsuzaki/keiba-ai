@@ -1,27 +1,28 @@
 """Model-side A/B harness — feature / preprocessing / loss knobs vs baseline.
 
-2026-06〜07 に「事前データ処理・特徴量・損失関数で本番 ROI を改善できるか」を
-検証した一連の A/B を 1 本に集約したもの。各ノブは env-gated (default-off) で
+2026-06〜07 に「データの前処理・特徴量・損失関数で本番 ROI を改善できるか」を
+検証した一連の A/B を 1 本に集約したもの。各ノブは環境変数で有効にする形 (既定は無効) で
 実装済み ([[builder.py]] / [[preprocess.py]] / [[speed_figure.py]] /
-[[relative_features.py]] / [[loss.py]])、本スクリプトは baseline↔treatment を
-**同一 seed で paired 比較**し、with-odds (本番) / no-odds (ability) の両 regime で
-ROI・的中率・ndcg3 の差分を出す。`--no-persist` 相当 (persist=False) なので
-models/ と keiba.db は一切触らない。
+[[relative_features.py]] / [[loss.py]])。本スクリプトは baseline と treatment を
+**同一 seed で対応づけて比較**し、with-odds (本番) / no-odds (ability) の両条件で
+ROI・的中率・ndcg3 の差分を出力する。`--no-persist` 相当 (persist=False) のため、
+models/ と keiba.db は一切変更しない。
 
 ノブ (`--knob`):
-  missing_log : A1+A2  KEIBA_MISSING_INDICATORS + KEIBA_LOG_FEATURES (欠損flag+log)
+  missing_log : A1+A2  KEIBA_MISSING_INDICATORS + KEIBA_LOG_FEATURES (欠損フラグ + 対数変換)
   speed       : B1     KEIBA_SPEED_FIGURE (par-time/track-variant タイム指数, 履歴17次元)
   pace        : B2     KEIBA_PACE_FEATURES (projected_pace + 脚質×ペース交互作用)
   loss_kelly  : L1     --loss kelly_deploy (デプロイ整合 Kelly) vs log_growth
   loss_flat_ev: L2     --loss flat_ev (デプロイ整合 定額配分) vs log_growth
-                       Kelly を賭け金決定から外した後の本番ルール (EV 閾値超えに定額) を
-                       微分可能化したもの。log_growth は資金比例 Kelly を前提にしており、
-                       現行デプロイと目的が食い違っているためその是正を測る。
+                       賭け金の決定から Kelly を廃止した後の本番ルール (EV 閾値超えに定額) を
+                       微分可能化したもの。log_growth は資金比例 Kelly を前提としており、
+                       現行デプロイと目的が一致しないため、一致させた場合の効果を計測する。
 
-結論 (全ノブ・multi-seed): **本番 (with-odds) の tansho ROI はどれも改善せず** —
-missing_log/pace は再表現で悪化、speed(新情報)は single-seed の見かけ改善が
-multi-seed で霧散 (-0.03)、loss_kelly は ROI -0.06 だが ndcg3 +0.085 (精度↑=本命
-追従=ROI↓)。odds を入力する本番モデルは市場効率の壁を越えられない、が実証された。
+結論 (全ノブ・複数 seed): **本番 (with-odds) の tansho ROI はいずれも改善しなかった。**
+missing_log/pace は既存情報の再表現にとどまり悪化した。speed (新情報) は単一 seed で
+改善したように見えたが、複数 seed では消えた (-0.03)。loss_kelly は ndcg3 が +0.085 と
+精度は上がるが、本命に寄るため ROI は -0.06 と下がる。odds を入力する本番モデルでは、
+市場効率の壁を越えられないことが実証された。
 詳細は docs/ai-model.md の「実験ノブと A/B 知見」。
 
 Usage:
@@ -48,7 +49,7 @@ _TREATMENT_FLAGS = {
     "pace": {"KEIBA_PACE_FEATURES": "1"},
     "loss_kelly": {},    # differs by --loss, not env
     "loss_flat_ev": {},  # 同上 (--loss flat_ev)
-    "odds_dropout": {},  # env でも loss でもなく train_nn の引数で切替
+    "odds_dropout": {},  # env でも loss でもなく train_nn の引数で切り替える
     "head_norm": {},     # 同上 (--head-norm joint)
     "odds_route": {},    # 同上 (--odds-route encoder)
     "head_mode": {},     # 同上 (--head-mode residual)
@@ -155,16 +156,16 @@ def main() -> None:
     ap.add_argument(
         "--batch-size", type=int, default=32,
         help="学習の batch size (既定 32 = 本番)。CPU では大きいほど速いが、絶対値は"
-             "本番と一致しなくなる。paired の差分は両アーム共通なので比較には使える。",
+             "本番と一致しなくなる。両アームで共通の条件のため、差分の比較には使用できる。",
     )
     ap.add_argument(
         "--frame-start", default=None,
         help="学習フレームをこの日付以降に絞る (既定 None = 全期間)。1 本の所要時間を"
-             "下げる用。valid/test は train_end 基準なので窓の位置は変わらない。",
+             "短縮するための指定。valid/test は train_end 基準のため、窓の位置は変わらない。",
     )
     ap.add_argument(
         "--base-loss", default="log_growth",
-        help="baseline の損失 (既定 log_growth)。本番と同じ multi で測りたいときに使う。",
+        help="baseline の損失 (既定 log_growth)。本番と同じ multi で評価する場合に指定する。",
     )
     ap.add_argument(
         "--odds-route", choices=("encoder", "both"), default="encoder",
@@ -183,13 +184,13 @@ def main() -> None:
     base_loss = args.base_loss
     _LOSS_BY_KNOB = {"loss_kelly": "kelly_deploy", "loss_flat_ev": "flat_ev"}
     treat_loss = _LOSS_BY_KNOB.get(knob, base_loss)
-    # このノブの treatment は「学習時だけ odds を潰す」ので、no-odds regime では
-    # 潰す対象が無く base と同一になる。回すだけ無駄なので odds regime だけにする。
+    # odds_dropout の treatment は学習時のみ odds を無効化する。no-odds regime では
+    # 無効化する対象が無く base と同一になるため、odds regime のみ実行する。
     treat_dropout = args.odds_dropout if knob == "odds_dropout" else 0.0
     treat_head_norm = "joint" if knob == "head_norm" else "ability"
     treat_odds_route = args.odds_route if knob == "odds_route" else "head"
     treat_head_mode = "residual" if knob == "head_mode" else "concat"
-    # odds に関わるノブは no-odds regime だと base と同一になる。回すだけ無駄。
+    # odds に関わるノブは no-odds regime では base と同一になるため、実行を省く。
     _ODDS_KNOBS = ("odds_dropout", "head_norm", "odds_route", "head_mode")
     regimes = (False,) if knob in _ODDS_KNOBS else (False, True)
 

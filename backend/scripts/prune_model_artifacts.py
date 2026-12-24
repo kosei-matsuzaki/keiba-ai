@@ -1,19 +1,19 @@
-"""model_runs に行の無いモデルディレクトリ（孤児）を棚卸しする。
+"""model_runs に行の無いモデルディレクトリ（孤児）を一覧にし、必要なら削除する。
 
-**孤児 = ゴミではない。** walk-forward（`scripts/walk_forward_oof.py`）は fold ごとに
-モデルを学習し、Models 画面を汚さないよう `model_runs` の行だけ消してディレクトリは
-残す。`scripts/combo_walk_forward.py` はその `meta.json` から fold とモデルの対応を
-復元するので、消すと前進検証をやり直せなくなる。
+**孤児が不要なデータとは限らない。** walk-forward（`scripts/walk_forward_oof.py`）は
+fold ごとにモデルを学習し、Models 画面に表示されないよう `model_runs` の行のみ削除して
+ディレクトリは残す。`scripts/combo_walk_forward.py` はその `meta.json` から fold とモデルの
+対応を復元するため、ディレクトリを削除すると前進検証を再実行できなくなる。
 
-そのため既定は**一覧を出すだけ**。削除は `--delete` を明示したときだけ行い、
-さらに fold モデル（学習期間が本番 active より前で、前進検証に使いうるもの）は
+そのため、既定では**一覧の表示のみ**を行う。削除は `--delete` を明示したときに限り、
+さらに fold モデル（学習期間が本番 active より前で、前進検証に使用しうるもの）は
 `--include-folds` を付けない限り残す。
 
 Usage:
-  # 棚卸し
+  # 一覧の表示
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.prune_model_artifacts
 
-  # fold 以外の孤児を消す
+  # fold 以外の孤児を削除
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.prune_model_artifacts --delete
 """
 
@@ -40,7 +40,7 @@ def _known_paths() -> set[str]:
 
 
 def _fold_cutoffs() -> set[str]:
-    """前進検証で使う fold の学習終了日。fold_models.txt があればそこからも拾う。"""
+    """前進検証で使う fold の学習終了日。fold_models.txt があれば、その内容から取得する。"""
     cutoffs: set[str] = set()
     log = data_dir() / "analysis" / "oof" / "fold_models.txt"
     if log.exists():
@@ -56,7 +56,7 @@ def main() -> None:
     ap.add_argument("--delete", action="store_true", help="孤児を実際に削除する")
     ap.add_argument(
         "--include-folds", action="store_true",
-        help="前進検証の fold モデルも削除対象にする（やり直せなくなるので既定は除外）",
+        help="前進検証の fold モデルも削除対象にする（前進検証を再実行できなくなるため、既定では除外）",
     )
     args = ap.parse_args()
 
@@ -76,7 +76,7 @@ def main() -> None:
             m = json.loads(meta_path.read_text(encoding="utf-8"))
             loss = str(m.get("loss_type"))
             train_end = (m.get("train_range") or "/").split("/")[-1]
-        # fold かどうか: walk-forward の cutoff と一致するか、本番 active より前の学習
+        # fold の条件: walk-forward の cutoff と一致するか、学習終了日が本番 active より前
         is_fold = train_end in fold_cutoffs or train_end < "2024-04-28"
         size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
         orphans.append((d, f"{loss} / 学習〜{train_end}", f"{size / 1e6:.1f}MB", is_fold))
@@ -91,9 +91,9 @@ def main() -> None:
     targets = [o for o in orphans if args.include_folds or not o[3]]
     print()
     if not args.delete:
-        print(f"削除対象は {len(targets)} 個。実際に消すには --delete を付ける。")
+        print(f"削除対象は {len(targets)} 個。実際に削除するには --delete を付ける。")
         if not args.include_folds:
-            print("（前進検証の fold モデルは既定で除外。含めるなら --include-folds）")
+            print("（前進検証の fold モデルは既定で除外。含める場合は --include-folds を付ける）")
         return
 
     freed = 0

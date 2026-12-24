@@ -17,8 +17,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/__tests__/setup.ts'],
     globals: true,
-    // 既定の 5 秒だと、全ファイルを並列実行したときに jsdom の環境構築が
-    // 重なって取りこぼす (単体実行では通るのに全体実行だけ落ちる)。
+    // 既定の 5 秒では、全ファイルを並列実行したときに jsdom の環境構築が重なり、
+    // タイムアウトする (単体実行では成功し、全体実行でのみ失敗する)。
     testTimeout: 20_000,
     hookTimeout: 20_000,
   },

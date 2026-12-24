@@ -119,7 +119,7 @@ class TestStandard16Runners:
         assert parsed_16.entries[0].popularity == 1
 
     def test_finish_position_is_none_for_all(self, parsed_16):
-        """出馬表なので finish_position は常に None。"""
+        """出馬表のため、finish_position は常に None。"""
         for e in parsed_16.entries:
             assert e.finish_position is None
 
@@ -132,7 +132,7 @@ class TestStandard16Runners:
             assert e.passing is None
 
     def test_female_entry_sex(self, parsed_16):
-        """9番（牝）の sex パース確認。"""
+        """9番（牝）の sex を解析できること。"""
         entry_9 = parsed_16.entries[8]  # 馬番9
         assert entry_9.sex == "牝"
 
@@ -182,7 +182,7 @@ class TestMaidenRaceNoWeight:
         assert parsed_maiden.weather == "雨"
 
     def test_track_condition_parsed(self, parsed_maiden):
-        # 馬場:重 — 稍重 より先に評価されるが「重」を正しく取れること。
+        # 馬場:重。稍重 より先に評価されるが、「重」を正しく取得できること。
         assert parsed_maiden.track_condition == "重"
 
     def test_surface_parsed(self, parsed_maiden):
@@ -192,7 +192,7 @@ class TestMaidenRaceNoWeight:
         assert parsed_maiden.n_runners == 3
 
     def test_castrated_sex_parsed(self, parsed_maiden):
-        """「セ」（セン馬）の sex パース確認。"""
+        """「セ」（セン馬）の sex を解析できること。"""
         entry_3 = parsed_maiden.entries[2]  # 馬番3
         assert entry_3.sex == "セ"
 
@@ -204,16 +204,16 @@ class TestMaidenRaceNoWeight:
 # ── エラーケース ──────────────────────────────────────────────────────────────
 
 def test_raises_parse_error_on_empty_html():
-    """テーブルが存在しない HTML は ParseError を発生させること。"""
+    """テーブルが存在しない HTML では ParseError が発生すること。"""
     with pytest.raises(ParseError):
         parse_shutuba("<html><body><p>no table here</p></body></html>", "202406010111")
 
 
 # ── race.netkeiba.com 形式の合成フィクスチャ ──────────────────────────────────
 
-# 実ページ capture の再配布を避けるため、実 HTML と同じ DOM 構造・列名
-# （厩舎 / 馬体重(増減) / 更新、"---.-" / "**" プレースホルダ、EUC-JP）だけを
-# 再現した合成フィクスチャを使う。
+# 実ページを保存した HTML の再配布を避けるため、実 HTML と同じ DOM 構造・列名
+# （厩舎 / 馬体重(増減) / 更新、"---.-" / "**" プレースホルダ、EUC-JP）のみを
+# 再現した合成フィクスチャを使用する。
 #
 # fixtures/shutuba_synthetic_arima.html:
 #   race_id=202406050911, EUC-JP エンコード
@@ -226,7 +226,7 @@ def test_raises_parse_error_on_empty_html():
 
 
 def _read_euc(path: Path) -> str:
-    """EUC-JP エンコードの HTML（実ページと同じ符号化の合成フィクスチャ）をデコードして返す。"""
+    """EUC-JP エンコードの HTML（実ページと同じ文字コードの合成フィクスチャ）をデコードして返す。"""
     return path.read_bytes().decode("euc-jp", errors="replace")
 
 
@@ -255,9 +255,9 @@ def parsed_synthetic_r1(synthetic_r1_html: str) -> ParsedShutuba:
 
 
 class TestSyntheticArima:
-    """race.netkeiba 形式の合成フィクスチャ (shutuba_synthetic_arima.html) — G1 18頭。
+    """race.netkeiba 形式の合成フィクスチャ (shutuba_synthetic_arima.html)。G1、18頭。
 
-    オッズ・人気は発走前未公開なので None が正しい。
+    オッズ・人気は発走前には未公開のため、None が正しい。
     """
 
     def test_race_id(self, parsed_synthetic_arima):
@@ -339,12 +339,12 @@ class TestSyntheticArima:
         assert parsed_synthetic_arima.entries[1].horse_weight_diff == 2
 
     def test_odds_win_none_before_race(self, parsed_synthetic_arima):
-        """発走前は単勝オッズ "---.-" -> None となること。"""
+        """発走前の単勝オッズ "---.-" が None となること。"""
         for e in parsed_synthetic_arima.entries:
             assert e.odds_win is None
 
     def test_popularity_none_before_race(self, parsed_synthetic_arima):
-        """発走前は人気 "**" -> None となること。"""
+        """発走前の人気 "**" が None となること。"""
         for e in parsed_synthetic_arima.entries:
             assert e.popularity is None
 
@@ -361,18 +361,18 @@ class TestSyntheticArima:
             assert e.race_id == RACE_ID_SYNTH_ARIMA
 
     def test_all_entries_have_trainer_id(self, parsed_synthetic_arima):
-        """全エントリで trainer_id が取得できること（厩舎列の修正確認）。"""
+        """全エントリで trainer_id を取得できること（厩舎列の修正の確認）。"""
         for e in parsed_synthetic_arima.entries:
             assert e.trainer_id is not None, f"trainer_id missing for horse {e.horse_name}"
 
     def test_all_entries_have_horse_weight(self, parsed_synthetic_arima):
-        """全エントリで馬体重が取得できること（馬体重(増減)列の修正確認）。"""
+        """全エントリで馬体重を取得できること（馬体重(増減)列の修正の確認）。"""
         for e in parsed_synthetic_arima.entries:
             assert e.horse_weight is not None, f"horse_weight missing for horse {e.horse_name}"
 
 
 class TestSyntheticR1:
-    """race.netkeiba 形式の合成フィクスチャ (shutuba_synthetic_r1.html) — ２歳未勝利 札幌1R (5頭)。"""
+    """race.netkeiba 形式の合成フィクスチャ (shutuba_synthetic_r1.html)。２歳未勝利 札幌1R (5頭)。"""
 
     def test_race_id(self, parsed_synthetic_r1):
         assert parsed_synthetic_r1.race_id == RACE_ID_SYNTH_R1
@@ -458,7 +458,7 @@ def test_post_time_from_real_shutuba() -> None:
 
 
 def test_post_time_follows_date_filled_in_later() -> None:
-    """ingest が --date で日付を補ったときも発走時刻が組み立つこと。"""
+    """ingest が --date で日付を補完したときも、発走時刻が生成されること。"""
     html = (FIXTURES / "shutuba_202606050401.html").read_text(encoding="utf-8")
     parsed = parse_shutuba(html, "202606050401")
     parsed.date = "2026-12-20"

@@ -1,20 +1,20 @@
-"""Ability-overlay sweep — 「市場が過小評価している馬」を突く戦略の検証 (案A)。
+"""Ability-overlay sweep — 「市場が過小評価している馬」を狙う戦略の検証 (案A)。
 
-docs/ai-model.md の「実験ノブと A/B 知見」は、特徴量・損失をどういじっても with-odds の
-本番 ROI は改善しない (市場効率の壁) と結論し、**未検証の唯一の道**として
-「odds を入力しない ability モデルの予測が odds と乖離する overlay を突く *戦略側*」を
-挙げている。arch-3 は ability エンコーダに odds が入らず head で concat するだけなので、
-``odds_features=None`` で forward すれば **再学習なしで ability-only スコアが取れる**
-(標準化済みオッズの平均 = 市場が無意見だった場合の反実仮想スコア)。
+docs/ai-model.md の「実験ノブと A/B 知見」は、特徴量や損失を変更しても with-odds の
+本番 ROI は改善しない (市場効率の壁) と結論づけ、**未検証の唯一の道**として
+「odds を入力しない ability モデルの予測が odds と乖離する overlay を狙う *戦略側*」を
+挙げている。arch-3 は ability エンコーダに odds を入力せず、head で concat するのみのため、
+``odds_features=None`` で forward すれば、再学習なしで ability-only スコアを取得できる
+(標準化済みオッズの平均を入力した、市場が無意見だった場合の反実仮想スコア)。
 
-本スクリプトは 1 パスで per-horse テーブルを作り、後段のスイープを純 pandas でやる:
+本スクリプトは 1 パスで馬単位のテーブルを作成し、後段のスイープは pandas のみで行う:
 
-  1. calib 窓 (= 学習時の valid) で ability スコアの温度 T を **NLL 最小化**で当てる
-     (既存 TemperatureScaler は payback のグリッド探索なので、ここで使うと
-      校正に ROI 追求が混入する。overlay の検証では確率を正直にしたい)
-  2. test 窓で p_ability・市場内包確率 q・overlay 比 r = p/q・EV = p·o を出す
-  3. EV 閾値 / overlay 比 / 人気帯でスイープし、単勝 payback を race 単位 bootstrap CI 付きで出す
-  4. 比較対象として本番ルール (with-odds の EV>閾値) と 1 番人気ベタ買いも同じレース集合で出す
+  1. calib 窓 (= 学習時の valid) で ability スコアの温度 T を **NLL 最小化**で推定する
+     (既存の TemperatureScaler は payback のグリッド探索のため、ここで使用すると
+      校正に ROI の追求が混入する。overlay の検証では、確率に歪みを持ち込まないようにする)
+  2. test 窓で p_ability・市場内包確率 q・overlay 比 r = p/q・EV = p·o を計算する
+  3. EV 閾値 / overlay 比 / 人気帯でスイープし、単勝 payback を race 単位の bootstrap CI 付きで出力する
+  4. 比較対象として、本番ルール (with-odds の EV>閾値) と 1 番人気ベタ買いも同じレース集合で評価する
 
 Usage:
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.ability_overlay_sweep \\
@@ -43,14 +43,14 @@ EPS = 1e-12
 
 
 # ---------------------------------------------------------------------------
-# per-horse テーブルの構築
+# 馬単位のテーブルの構築
 # ---------------------------------------------------------------------------
 
 def _race_scores(bundle, frame: pd.DataFrame, session) -> tuple[np.ndarray, np.ndarray]:
-    """1 レースを 1 回だけ前処理・履歴構築して (本番スコア, ability スコア) を返す。
+    """1 レースの前処理と履歴構築を 1 回だけ行い、(本番スコア, ability スコア) を返す。
 
-    ``predict_race`` を 2 回呼ぶと履歴テンソルの構築 (DB 参照) が二重に走るので、
-    ここだけ ``_predict_race_nn`` の中身を最小限なぞって forward を 2 回にする。
+    ``predict_race`` を 2 回呼ぶと履歴テンソルの構築 (DB 参照) が重複するため、
+    ここに限り ``_predict_race_nn`` の処理を最小限だけ再現し、forward を 2 回実行する。
     """
     horse_cols = bundle.nn_horse_feature_cols or []
     race_cols = bundle.nn_race_feature_cols or []
@@ -86,7 +86,7 @@ def _race_scores(bundle, frame: pd.DataFrame, session) -> tuple[np.ndarray, np.n
             hf, rf, mask, history_seq=hist_seq, history_lengths=hist_len,
             odds_features=odds_t,
         )[0, :n].cpu().numpy()
-        # odds_features=None → head は標準化平均 (=0) を食う = 市場が無意見の反実仮想
+        # odds_features=None では head に標準化後の平均 (=0) が入力される。市場が無意見の反実仮想に当たる
         abil = model(
             hf, rf, mask, history_seq=hist_seq, history_lengths=hist_len,
             odds_features=None,
@@ -142,7 +142,7 @@ def _softmax_by_race(df: pd.DataFrame, col: str, T: float) -> np.ndarray:
 
 
 def fit_temperature_nll(df: pd.DataFrame, col: str) -> tuple[float, float]:
-    """勝ち馬の負の対数尤度を最小化する T を grid で選ぶ。(T, NLL) を返す。"""
+    """勝ち馬の負の対数尤度を最小化する T をグリッド探索で選び、(T, NLL) を返す。"""
     won = (df["finish_position"] == 1).values
     best_T, best_nll = 1.0, float("inf")
     for T in np.concatenate([np.arange(0.2, 2.01, 0.05), np.arange(2.2, 6.01, 0.2)]):
@@ -173,7 +173,7 @@ def _payback(bets: pd.DataFrame) -> dict:
 
 
 def _bootstrap_payback(bets: pd.DataFrame, all_races: np.ndarray, iters: int, seed: int) -> tuple:
-    """race 単位リサンプルで回収率の 95% CI。賭けの無いレースも母集団に含める。"""
+    """race 単位のリサンプリングで回収率の 95% CI を求める。賭けの無いレースも母集団に含める。"""
     if iters <= 0 or bets.empty:
         return (None, None)
     rng = np.random.default_rng(seed)
@@ -208,12 +208,12 @@ def sweep(
     max_pop: int | None = None,
     top_k: int | None = None,
 ) -> list[dict]:
-    """EV/overlay 閾値ごとの単勝 payback。
+    """EV/overlay 閾値ごとの単勝 payback を計算する。
 
-    top_k を指定すると **ability スコア上位 k 頭**だけを買い対象にする。
-    ability の確率分布は本番より平坦になりがちで、平坦な p × 大穴 odds は
-    簡単に EV>1 を作ってしまう (実力ではなく校正のゆるさが EV を生む)。
-    上位に絞った系列と絞らない系列を並べないと、この罠を切り分けられない。
+    top_k を指定すると、**ability スコア上位 k 頭**のみを購入対象とする。
+    ability の確率分布は本番より平坦になりやすく、平坦な p と大穴の odds の積は
+    容易に EV>1 となる (実力ではなく校正の甘さによって EV が高くなる)。
+    上位に絞った系列と絞らない系列を比較しないと、この影響を切り分けられない。
     """
     all_races = df["race_id"].unique()
     d = df.dropna(subset=["odds_win"])
@@ -238,9 +238,9 @@ def sweep(
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", type=Path, default=None, help="モデルディレクトリ (既定: active)")
-    ap.add_argument("--calib-start", required=True, help="温度較正窓 (= 学習時の valid) 開始")
+    ap.add_argument("--calib-start", required=True, help="温度較正窓 (= 学習時の valid) の開始日")
     ap.add_argument("--calib-end", required=True)
-    ap.add_argument("--start", required=True, help="評価窓 (= 学習時の test) 開始")
+    ap.add_argument("--start", required=True, help="評価窓 (= 学習時の test) の開始日")
     ap.add_argument("--end", required=True)
     ap.add_argument("--bootstrap", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=42)
@@ -251,13 +251,13 @@ def main() -> None:
     with session_scope(engine) as s0:
         model_path = args.model or get_active(s0)
     if model_path is None:
-        raise SystemExit("no active model — --model で指定するか active を設定")
+        raise SystemExit("no active model: --model で指定するか、active を設定してください")
     bundle = load_model_full(model_path)
     print(f"model: {model_path}", flush=True)
     if not bundle.nn_odds_feature_cols:
         raise SystemExit(
-            "この bundle は odds を head に入れていない (exclude-odds 学習) ので "
-            "ability/production の対比ができない"
+            "この bundle は odds を head に入力していない (exclude-odds 学習) ため、"
+            "ability/production を比較できません"
         )
 
     with session_scope(engine) as session:
@@ -265,7 +265,7 @@ def main() -> None:
         test = collect(bundle, session, args.start, args.end, "test")
 
     if calib.empty or test.empty:
-        raise SystemExit("データが空")
+        raise SystemExit("calib 窓または test 窓のデータが空です")
 
     # 1) 温度 (NLL 最小化)
     T_abil, nll_abil = fit_temperature_nll(calib, "score_abil")
@@ -319,14 +319,14 @@ def main() -> None:
         },
     }
 
-    # 人気帯別 (ability EV 1.1 固定)
+    # 人気帯別 (ability EV の閾値は 1.1 で固定)
     bands = {"pop_1_3": (1, 3), "pop_4_8": (4, 8), "pop_9_": (9, None)}
     result["ability_ev_by_popularity"] = {
         name: sweep(test, "ev_abil", [1.1], args.bootstrap, args.seed, lo, hi)[0]
         for name, (lo, hi) in bands.items()
     }
 
-    # 1 番人気ベタ買いベースライン
+    # 1 番人気ベタ買いのベースライン
     fav = test[test["popularity"] == 1].dropna(subset=["odds_win"])
     result["baseline_favorite"] = {
         **_payback(fav),

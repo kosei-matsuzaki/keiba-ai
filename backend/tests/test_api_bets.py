@@ -82,7 +82,7 @@ class TestCreateBet:
         assert data["race_id"] == "202406010101"
         assert data["bet_type"] == "単勝"
         assert data["stake"] == 1000
-        assert data["settled_at"] is None  # payouts なし → 未確定
+        assert data["settled_at"] is None  # payouts が無いため未確定
 
     def test_create_bet_immediately_settled(self, app_with_temp_db: FastAPI) -> None:
         """payouts が既に存在する場合は POST と同時に確定する。"""
@@ -119,7 +119,7 @@ class TestCreateBet:
         assert resp.status_code == 404
 
     def test_create_bet_invalid_bet_type_422(self, app_with_temp_db: FastAPI) -> None:
-        """bet_type が Literal 外なら 422 を返す。"""
+        """bet_type が Literal に無い値なら 422 を返す。"""
         engine = _get_engine_and_session(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
@@ -201,7 +201,7 @@ class TestCreateBetsBulk:
         assert resp.status_code == 404
 
     def test_bulk_delete_removes_group(self, app_with_temp_db: FastAPI) -> None:
-        """買い方単位（複数 id）をまとめて削除できる。"""
+        """買い方の単位（複数の id）でまとめて削除できる。"""
         engine = _get_engine_and_session(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
@@ -255,16 +255,16 @@ class TestListBets:
         assert resp.json()["total"] == 2
 
     def test_period_filter_matches_the_aggregates(self, app_with_temp_db: FastAPI) -> None:
-        """期間フィルタは集計と同じく **確定日 (settled_at)** で見る。
+        """期間フィルタは、集計と同じく **確定日 (settled_at)** で絞り込む。
 
-        以前ここだけ created_at で絞っていて、同じ画面の同じ日付フィルタで
-        サマリと明細の件数が食い違っていた (サマリ 118 件・明細 0 件)。
+        以前はこの一覧のみ created_at で絞り込んでいたため、同じ画面の同じ日付フィルタで
+        サマリと明細の件数が一致していなかった (サマリ 118 件・明細 0 件)。
         """
         engine = _get_engine_and_session(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
             _insert_race(session)
-            # 6/10 に記録し、レース当日 (6/1) に確定したことにする
+            # 6/10 に記録し、レース当日 (6/1) に確定したものとする
             session.add(BetRecord(
                 created_at="2024-06-10T10:00:00+00:00",
                 settled_at="2024-06-01T17:30:00+00:00",
@@ -277,13 +277,13 @@ class TestListBets:
             session.commit()
 
         with TestClient(app_with_temp_db) as client:
-            # 確定日で入る窓なら出る (記録日 6/10 は窓の外)
+            # 確定日を含む窓なら取得できる (記録日 6/10 は窓の外)
             assert client.get("/api/bets?from=2024-06-01&to=2024-06-02").json()["total"] == 1
-            # 記録日しか含まない窓では出ない
+            # 記録日しか含まない窓では取得できない
             assert client.get("/api/bets?from=2024-06-09&to=2024-06-11").json()["total"] == 0
 
     def test_period_filter_includes_the_end_day(self, app_with_temp_db: FastAPI) -> None:
-        """`to` は日付だけで来る。末尾を足さないと **その日のぶんが必ず落ちる**。
+        """`to` には日付のみが渡される。末尾の時刻を補わないと **当日分が必ず除外される**。
 
         `"2024-06-01T17:30" <= "2024-06-01"` は文字列比較で偽になる。
         """
@@ -439,7 +439,7 @@ class TestUpdateBet:
         assert resp.json()["notes"] == "テストメモ"
 
     def test_update_settled_bet_409(self, app_with_temp_db: FastAPI) -> None:
-        """settled な bet の更新は 409。"""
+        """settled な bet を更新すると 409 を返す。"""
         engine = _get_engine_and_session(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:

@@ -20,12 +20,12 @@ import { COMBO_BET_TYPES } from '@/lib/betTypes';
 import { formatCount, formatPercent, formatRatio } from '@/lib/formatters';
 import type { SettingsResponse, SettingsUpdate } from '@/types/api';
 
-// **画面はしきい値を % で扱う。** 0.075 と書かせるより 7.5% の方が読み書きしやすく、
-// 何より 1 つの列に 0.60 と 7.5 が混ざると、100 倍違う数が同じ大きさに見える。
-// API は 0〜1 なので toForm / submit で 100 倍・1/100 する。
+// **画面ではしきい値を % で扱う。** 0.075 より 7.5% のほうが読み書きしやすく、
+// 何より、一つの列に 0.60 と 7.5 が混在すると、100 倍違う値が同じ大きさに見えるため。
+// API の値は 0〜1 なので、toForm で 100 倍、submit で 1/100 にする。
 //
-// scraper_stopped は持たない。画面に入力欄が無いのにスキーマにあると、保存のたびに
-// **読み込み時の値を送り返す** ので、その間に Race 画面から止めた停止フラグが戻る。
+// scraper_stopped は持たない。画面に入力欄がないのにスキーマに含めると、保存のたびに
+// **読み込み時の値を送り返す** ため、その間に Race 画面から設定した停止フラグが元に戻る。
 const schema = z
   .object({
     user_agent: z.string().min(1, 'User-Agent を入力してください'),
@@ -37,8 +37,8 @@ const schema = z
       .number()
       .min(0, '0 以上の値を入力してください')
       .max(100, '100 以下の値を入力してください'),
-    // 賭け金の設定は「1 レースにいくらまで」だけ。1 点 = 100 円は固定で、
-    // 何点買うかは確信度が決めるので、券種ごとの金額も券種の選択も設定に無い。
+    // 賭け金の設定は「1 レースにいくらまで」のみ。1 点 = 100 円は固定で、
+    // 何点買うかは確信度で決まるため、券種ごとの金額も券種の選択も設定にはない。
     race_budget: z.coerce
       .number()
       .int('整数で入力してください')
@@ -65,14 +65,14 @@ interface SettingsFormProps {
 }
 
 /**
- * 3 つの節で共有する列幅。**入力の位置を揃えるための唯一の出どころ**なので
- * 片方だけ変えない。
+ * 3 つの節で共有する列幅。**入力欄の位置は、この定義のみで揃えている**ため、
+ * 一部の節だけ別の幅にしない。
  *
- * 固定幅の合計は 752px で、器 (max-w-3xl = 768px) との差 16px は幅を持たない
- * spacer 列が飲む。spacer が無いと `table-fixed` が余りを固定幅の列へ比例配分し、
- * 実測の列がある節とない節で入力の位置がずれる。
+ * 固定幅の合計は 752px で、親要素 (max-w-3xl = 768px) との差 16px は、幅を指定しない
+ * spacer 列に割り当てる。spacer がないと `table-fixed` が余りを固定幅の列に比例配分し、
+ * 実測の列がある節とない節で入力欄の位置がずれる。
  *
- * 実測は `w-16` (使える幅 40px) では「100.0%」が入らないので 5rem 取る。
+ * 実測の列は、`w-16` (使用できる幅 40px) では「100.0%」が収まらないため 5rem とする。
  */
 const COL = {
   subject: 'w-44',
@@ -81,24 +81,24 @@ const COL = {
   measure: 'w-20',
 };
 
-/** 単位は数の後ろ。幅を固定して常に出すので、入力の右端が全行で揃う。 */
+/** 単位は数値の後ろに表示する。幅を固定して常に確保するため、入力欄の右端が全行で揃う。 */
 const UNIT = 'w-8 shrink-0 text-left text-unit';
 
 /** 設定 1 行分。予算・しきい値・取り込み方が同じ形を共有する。 */
 interface SettingRow {
   /** 左端の名前。 */
   subject: string;
-  /** 何の値か。ここが説明を兼ねるので、行に説明文は付けない。 */
+  /** 何の値か。ここが説明を兼ねるため、行に説明文は付けない。 */
   meaning: string;
-  /** 入力の名前。表のヘッダだけでは行を特定できない。 */
+  /** 入力欄の名前。表のヘッダのみでは行を特定できない。 */
   ariaLabel: string;
-  /** 数値入力の刻みと範囲。文字列入力は持たない。 */
+  /** 数値入力の刻みと範囲。文字列入力では指定しない。 */
   step?: string;
   min?: string;
   max?: string;
-  /** 数の後ろに出す単位。無い行も枠だけ取る。 */
+  /** 数値の後ろに表示する単位。単位のない行でも枠は確保する。 */
   unit?: string;
-  /** 設定の列を spacer まで広げる。値を見比べない文字列入力だけ。 */
+  /** 設定の列を spacer まで広げる。値を見比べない文字列入力に限る。 */
   wide?: boolean;
 }
 
@@ -108,8 +108,8 @@ interface ThresholdRow extends SettingRow {
 
 /**
  * 並びは **推奨が予算を使う順** (単勝 → 複勝 → 連系)。
- * `docs/ai-model.md`「推奨ベットルール」がその順で買うと決めているので、
- * 設定の並びを合わせると画面がルールそのものになる。
+ * `docs/ai-model.md`「推奨ベットルール」でその順に買うと定めているため、
+ * 設定の並びも合わせ、画面がルールをそのまま表すようにする。
  */
 const THRESHOLD_ROWS: ThresholdRow[] = [
   {
@@ -142,7 +142,7 @@ const THRESHOLD_ROWS: ThresholdRow[] = [
   })),
 ];
 
-/** netkeiba との作法。**畳まない** — 隠すと「いま何秒で叩いているか」が読めなくなる。 */
+/** netkeiba にアクセスするときの作法。**折りたたまない。** 隠すと、現在のアクセス間隔を確認できなくなる。 */
 const INGEST_ROWS: (SettingRow & {
   field: 'user_agent' | 'rate_min_seconds' | 'rate_max_seconds' | 'night_min_seconds';
 })[] = [
@@ -151,8 +151,8 @@ const INGEST_ROWS: (SettingRow & {
     meaning: '名乗る文字列',
     field: 'user_agent',
     ariaLabel: 'User-Agent',
-    // 他の行と縦に見比べる値ではないので、右端まで使う。
-    // 幅を揃えると 20 文字ほどしか見えず、書き換えるのに端から端まで送ることになる。
+    // 他の行と縦に見比べる値ではないため、右端まで使用する。
+    // 幅を揃えると 20 文字ほどしか見えず、書き換える際に端から端までスクロールすることになる。
     wide: true,
   },
   {
@@ -185,20 +185,20 @@ const INGEST_ROWS: (SettingRow & {
 ];
 
 /**
- * 設定フォーム。**保存した値がそのまま返ってくるかは画面では分からない** —
- * バックエンドの _dict_to_response でキー名を間違えると pydantic が黙って捨て、
- * 既定値が返る (「保存したのに戻る」に見える)。項目を足すときは応答側も確かめる。
+ * 設定フォーム。**保存した値がそのまま返ってくるかどうかは、画面では分からない。**
+ * バックエンドの _dict_to_response でキー名を間違えると、pydantic がエラーを出さずに捨て、
+ * 既定値が返る (「保存したのに戻る」ように見える)。項目を追加するときは応答側も確認する。
  */
 export function SettingsForm({ defaults, onSubmit, isPending }: SettingsFormProps) {
-  // しきい値の隣に置く実測。**数字はベタ書きしない** — 測り直すたびに動くので、
-  // 写すと画面と docs のどちらかが必ず古くなる (docs/ui-style.md「設定値と実測」)。
+  // しきい値の隣に表示する実測。**数値は直書きしない。** 再計測するたびに変わるため、
+  // 転記すると画面と docs のどちらかが必ず古くなる (docs/ui-style.md「設定値と実測」)。
   const breakdown = useBetBreakdown({ group_by: 'bet_type' });
   const measured = useMemo(
     () => new Map((breakdown.data?.rows ?? []).map((r) => [r.group_key, r])),
     [breakdown.data]
   );
-  // 記録が 1 件も無ければ列ごと出さない。初回起動は必ずこの状態で、
-  // 「未計測」が 7 行並んでも実測が無いことを 7 回言うだけになる。
+  // 記録が 1 件もなければ列ごと表示しない。初回起動時は必ずこの状態で、
+  // 「未計測」が 7 行並んでも、実測がないことを 7 回繰り返すだけになる。
   const hasRecord = measured.size > 0;
 
   const toForm = (d: SettingsResponse): FormValues => ({
@@ -238,7 +238,7 @@ export function SettingsForm({ defaults, onSubmit, isPending }: SettingsFormProp
     });
   }
 
-  /** 行のフィールド名からエラーを引く。連系は record なのでキーごとに持つ。 */
+  /** 行のフィールド名からエラーを取得する。連系は record のため、キーごとに持つ。 */
   function errorFor(field: string): string | undefined {
     if (field.startsWith('combo_min_hit_prob.')) {
       const key = field.slice('combo_min_hit_prob.'.length);
@@ -251,9 +251,9 @@ export function SettingsForm({ defaults, onSubmit, isPending }: SettingsFormProp
 
   return (
     <form onSubmit={handleSubmit(submit)} className="flex flex-col gap-8" noValidate>
-      {/* 予算は券種ではないので表に混ぜない。面にも載せない — 枠であって答えでは
-          ないので、面に載せると 1 行しかない予算が 7 行あるしきい値より重く見える。
-          見出しを持った節にすれば、どちらも起きない。 */}
+      {/* 予算は券種ではないため、しきい値の表には含めない。面にも載せない。予算は枠で
+          あって答えではなく、面に載せると 1 行しかない予算が 7 行あるしきい値より
+          重く見える。見出しを持つ節にすれば、どちらも起きない。 */}
       <section className="flex flex-col gap-3">
         <SectionHeading>予算</SectionHeading>
         <Table aria-label="予算" className="w-full table-fixed">
@@ -281,8 +281,8 @@ export function SettingsForm({ defaults, onSubmit, isPending }: SettingsFormProp
             <TableRow>
               <TableHead className={COL.subject}>券種</TableHead>
               <TableHead className={COL.meaning}>しきい値</TableHead>
-              {/* 入力はセルの左端から始まり、右に単位の枠が空く。ヘッダを
-                  右揃えにすると入力の右端とも合わず、宙に浮いて見える。 */}
+              {/* 入力欄はセルの左端から始まり、右に単位の枠が空く。ヘッダを
+                  右揃えにすると入力欄の右端とも合わず、位置がずれて見える。 */}
               <TableHead className={COL.input}>設定</TableHead>
               <TableHead />
               {hasRecord && (
@@ -324,7 +324,7 @@ export function SettingsForm({ defaults, onSubmit, isPending }: SettingsFormProp
         </Table>
         {hasRecord && (
           <p className="text-2xs text-subtle-foreground">
-            右 3 列は台帳に確定済みの買い目から。設定を変えた前後が混ざっている
+            右 3 列は、台帳にある確定済みの買い目から集計しています。設定を変更する前と後の記録が混在しています。
           </p>
         )}
       </section>
@@ -345,8 +345,8 @@ export function SettingsForm({ defaults, onSubmit, isPending }: SettingsFormProp
         </Table>
       </section>
 
-      {/* Sticky footer — 変更があるときだけ出す。
-          常時出ていると「未保存かどうか」という情報そのものが失われる。 */}
+      {/* Sticky footer。変更があるときだけ表示する。
+          常に表示すると、「未保存かどうか」という情報自体が失われる。 */}
       {(isDirty || isPending) && (
         <div className="sticky bottom-0 z-10 flex items-center justify-end gap-3 border-t border-border bg-background py-3">
           <span className="text-sm text-muted-foreground">{dirtyCount} 件の変更があります</span>
@@ -368,12 +368,12 @@ interface SettingTableRowProps {
 }
 
 /**
- * 3 つの節で共有する 1 行。**行の区切り線は引かない** — 設定は 12 行あり、
- * 1 行ずつ罫線で挟むと引きで見たときに線が縞になって内容より先に目に付く
+ * 3 つの節で共有する 1 行。**行の区切り線は引かない。** 設定は 12 行あり、
+ * 1 行ずつ罫線で挟むと、全体を見たときに線が縞模様になり、内容より先に目に付く
  * (docs/ui-style.md「領域の作り方」と同じ理由)。
  *
- * 数値入力は幅を固定し、文字列入力は残りを埋める。**単位の枠は値が無くても
- * 取る**ので、どちらも右端が同じ位置で終わる。
+ * 数値入力は幅を固定し、文字列入力は残りの幅いっぱいに広げる。**単位の枠は単位が
+ * なくても確保する**ため、どちらも右端が同じ位置で終わる。
  */
 function SettingTableRow({ row, registration, error, children }: SettingTableRowProps) {
   const isNumber = row.step !== undefined;
@@ -409,7 +409,7 @@ function SettingTableRow({ row, registration, error, children }: SettingTableRow
   );
 }
 
-/** 0〜1 の確率を画面の % へ。0.075 → 7.5 (浮動小数の桁あふれを落とす)。 */
+/** 0〜1 の確率を画面用の % に変換する。0.075 → 7.5 (浮動小数点の誤差を丸める)。 */
 function toPercent(value: number | null | undefined): number {
   return +((value ?? 0) * 100).toFixed(2);
 }

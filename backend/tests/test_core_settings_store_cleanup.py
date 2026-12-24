@@ -1,4 +1,4 @@
-"""settings_store — 廃止キーの掃除とモデルパスの解決。"""
+"""settings_store — 廃止キーの削除とモデルパスの解決。"""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from core.settings_store import SettingsStore, resolve_model_path
 
 class TestDropsRetiredKeys:
     def test_retired_keys_do_not_survive_a_load(self, tmp_path):
-        """設定を削除しても保存済み JSON に残り続ける、という状態を作らない。
+        """廃止した設定が保存済みの JSON に残り続けないこと。
 
-        win_ev_threshold / place_ev_threshold は実際にこれで死に設定になり、
+        win_ev_threshold / place_ev_threshold は実際に、参照されない設定として残り、
         「画面に無いのにファイルにはある」状態が続いた。
         """
         path = tmp_path / "settings.json"
@@ -23,10 +23,10 @@ class TestDropsRetiredKeys:
         data = SettingsStore(path).load()
         assert "win_ev_threshold" not in data
         assert "place_ev_threshold" not in data
-        assert data["rate_min_seconds"] == 4.0  # 生きているキーは残る
+        assert data["rate_min_seconds"] == 4.0  # 廃止していないキーは残る
 
     def test_legacy_kelly_keys_still_migrate_before_being_dropped(self, tmp_path):
-        """掃除は移行の**後**に走ること (順番を逆にすると金額感を失う)。"""
+        """廃止キーの削除は移行の**後**に行うこと (逆順では旧設定の上限額を失う)。"""
         path = tmp_path / "settings.json"
         path.write_text(json.dumps({
             "bankroll": 200_000, "max_stake_per_race_pct": 0.05,

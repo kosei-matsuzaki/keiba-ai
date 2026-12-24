@@ -52,16 +52,16 @@ def test_evaluate_returns_all_metric_keys(trained_scenario):
 
 
 def test_evaluate_reports_log_loss_against_market(trained_scenario):
-    """本命の log-loss と、同じレース集合での市場 (1/オッズ) の log-loss を出す。
+    """本命の log-loss と、同じレース集合での市場 (1/オッズ) の log-loss を返す。
 
-    確率モデルの採否はこれで決めるので、片方だけ出ると比較にならない。
+    確率モデルの採否はこの比較で決めるため、片方のみでは判断できない。
     """
     db_file, model_dir = trained_scenario
     metrics = evaluate(model_path=model_dir, db=db_file)
 
     assert "log_loss" in metrics
     assert "market_log_loss" in metrics
-    # 二値 NLL は非負。クリップしているので発散しない。
+    # 二値 NLL は非負。クリップしているため発散しない。
     for key in ("log_loss", "market_log_loss"):
         value = metrics[key]
         assert value >= 0.0, f"{key} が負: {value}"
@@ -69,17 +69,17 @@ def test_evaluate_reports_log_loss_against_market(trained_scenario):
 
 
 def test_binary_nll_matches_definition():
-    """-log(p) / -log(1-p)。0/1 に張り付いても発散させない。"""
+    """-log(p) / -log(1-p)。確率が 0 や 1 でも発散しない。"""
     assert _binary_nll(0.5, 1) == pytest.approx(math.log(2))
     assert _binary_nll(0.5, 0) == pytest.approx(math.log(2))
-    # 当たったのに確率 0 を出したら大きな罰、ただし有限
+    # 当たったのに確率 0 と予測した場合は大きな罰を与えるが、有限に収まる
     assert _binary_nll(0.0, 1) > 10.0
     assert math.isfinite(_binary_nll(0.0, 1))
     assert math.isfinite(_binary_nll(1.0, 0))
 
 
 def test_evaluate_records_eval_window(trained_scenario):
-    """どの期間で測った数字かを metrics に残す (窓が違う値を並べないため)。"""
+    """どの期間で計測した数値かを metrics に記録する (窓が異なる値を並べないため)。"""
     db_file, model_dir = trained_scenario
     metrics = evaluate(model_path=model_dir, db=db_file)
     assert metrics["eval_start"] is not None
@@ -93,7 +93,7 @@ def test_evaluate_payback_semantics(trained_scenario):
     metrics = evaluate(model_path=model_dir, db=db_file)
 
     if metrics["win_bets"] == 0:
-        return  # ベットが発生しない synthetic データの場合はスキップ
+        return  # synthetic データでベットが発生しない場合はスキップ
 
     expected = metrics["win_gross_payout"] / metrics["win_invested"]
     assert abs(metrics["payback_win"] - expected) < 1e-9
@@ -133,8 +133,8 @@ def test_evaluate_with_baseline_returns_nested(trained_scenario):
     assert flat_keys.issubset(out["model"].keys())
     assert flat_keys.issubset(out["baseline_favorite"].keys())
 
-    # baseline は毎レース 1 番人気に win/place を 1 ベットずつ。
-    # 評価対象に有効レースが存在する場合 win_bets > 0 になる
+    # baseline は毎レース 1 番人気に win/place を 1 ベットずつ賭ける。
+    # 評価対象に有効なレースが存在する場合は win_bets > 0 になる
     if out["baseline_favorite"]["n_races"] > 0:
         assert out["baseline_favorite"]["win_bets"] == out["baseline_favorite"]["n_races"]
 
@@ -143,7 +143,7 @@ def test_evaluate_baseline_unchanged_default(trained_scenario):
     """baseline を渡さなければ既存どおり flat dict を返す（後方互換）。"""
     db_file, model_dir = trained_scenario
     out = evaluate(model_path=model_dir, db=db_file)
-    # ネスト dict の頂上キーが入っていないことを確認
+    # ネスト dict の最上位キーが含まれていないことを確認
     assert "model" not in out
     assert "baseline_favorite" not in out
     assert "delta" not in out
@@ -168,7 +168,7 @@ def test_evaluate_baseline_delta_consistency(trained_scenario):
 
 def test_evaluate_betting_filter_params_recorded(trained_scenario):
     """`exclude_top_rank` 等のフィルタ値は metrics dict に記録される
-    (再現性 + persisted metrics_json から戦略を読み戻せるように)。"""
+    (再現性を確保し、persisted metrics_json から戦略を復元できるようにするため)。"""
     db_file, model_dir = trained_scenario
     metrics = evaluate(
         model_path=model_dir,
@@ -187,10 +187,10 @@ def test_evaluate_betting_filter_params_recorded(trained_scenario):
 
 
 def test_evaluate_default_filter_params_match_constants(trained_scenario):
-    """フィルタ未指定時は既定値になっている。
+    """フィルタ未指定時は既定値になる。
 
-    既定の "top1" ルールが使うのは**オッズの下限**であって EV 閾値ではない
-    (実運用が EV を全券種で廃止したのに合わせて名前を分けた)。
+    既定の "top1" ルールが使用するのは**オッズの下限**であり、EV 閾値ではない
+    (実運用で EV を全券種とも廃止したのに合わせて名前を分けた)。
     """
     from ai.evaluation.backtest import WIN_MIN_ODDS
 
@@ -204,10 +204,10 @@ def test_evaluate_default_filter_params_match_constants(trained_scenario):
 
 
 def test_evaluate_exclude_top_rank_reduces_bets(trained_scenario):
-    """`exclude_top_rank=N` を上げるほど bets 数は単調に減る (or 同数)。
-    モデル予測上位 N 頭を bet 候補から外すフィルタが実際に発火している
-    ことを確認する (analyze_place_bets で本命=rank 1 が大損と判明した
-    のに対する CLI 対応の正常動作 gate)。"""
+    """`exclude_top_rank=N` を上げるほど bets 数は単調に減る (または同数)。
+    モデル予測上位 N 頭を bet 候補から外すフィルタが実際に機能している
+    ことを確認する (analyze_place_bets で本命=rank 1 の損失が大きいと判明した
+    ことへの CLI 側の対応が正常に動作するかの確認)。"""
     db_file, model_dir = trained_scenario
 
     base = evaluate(model_path=model_dir, db=db_file)
@@ -218,8 +218,8 @@ def test_evaluate_exclude_top_rank_reduces_bets(trained_scenario):
 
 
 def test_evaluate_popularity_filter_bounds_pop_of_bets(trained_scenario):
-    """`min_popularity` / `max_popularity` 指定で bet 数が減る (or 同数)。
-    NaN popularity の馬もフィルタ有効時は除外される、という設計を担保。"""
+    """`min_popularity` / `max_popularity` を指定すると bet 数が減る (または同数)。
+    popularity が NaN の馬もフィルタ有効時は除外する、という設計を検証する。"""
     db_file, model_dir = trained_scenario
 
     base = evaluate(model_path=model_dir, db=db_file)
@@ -236,8 +236,8 @@ def test_evaluate_popularity_filter_bounds_pop_of_bets(trained_scenario):
 
 def test_evaluate_baseline_metrics_unaffected_by_filters(trained_scenario):
     """Betting filter は model 側のみに適用される。Baseline (favorite) は
-    常に 1 番人気に賭ける性質上フィルタ無関係 — フィルタ有無で baseline
-    metrics が変わらないことを担保する。"""
+    常に 1 番人気に賭けるため、フィルタの影響を受けない。フィルタの有無で
+    baseline metrics が変わらないことを検証する。"""
     db_file, model_dir = trained_scenario
 
     out_no_filter = evaluate(model_path=model_dir, db=db_file, baseline="favorite")
@@ -260,7 +260,7 @@ def test_evaluate_baseline_metrics_unaffected_by_filters(trained_scenario):
 
 def test_evaluate_persist_merges_into_model_run(trained_scenario):
     """`evaluate(..., persist=True)` で対応する model_runs.metrics_json に
-    top1_hit / payback_win 等が merge され、Dashboard が読める状態になる。
+    top1_hit / payback_win 等が merge され、Dashboard から読み取れる状態になる。
     """
     import json
 
@@ -280,7 +280,7 @@ def test_evaluate_persist_merges_into_model_run(trained_scenario):
         before = json.loads(run_before.metrics_json)
         assert "top1_hit" not in before  # まだ無い
 
-    # 既定の窓はモデルが見ていない期間になるので、そのまま persist できる
+    # 既定の窓はモデルが見ていない期間になるため、そのまま persist できる
     evaluate(model_path=model_dir, db=db_file, persist=True)
 
     # metrics_json に top1_hit / payback_win 等が merge されている
@@ -300,10 +300,10 @@ def test_evaluate_persist_merges_into_model_run(trained_scenario):
 
 
 def test_evaluate_flat_bet_sizing_recorded(trained_scenario):
-    """賭け金は 1 点定額のみ。Kelly 系のキーは metrics から消えている。
+    """賭け金は 1 点定額のみ。Kelly 系のキーは metrics に含まれない。
 
-    デプロイ側 (ai.betting.strategy.assign_flat_stakes) が定額配分に変わった以上、
-    評価器に Kelly を残すと「アプリが実行できない戦略」を測れてしまうため撤去した。
+    デプロイ側 (ai.betting.strategy.assign_flat_stakes) が定額配分に変わったため、
+    評価器に Kelly を残すと「アプリが実行できない戦略」を計測できてしまう。そのため撤去した。
     """
     db_file, model_dir = trained_scenario
     metrics = evaluate(model_path=model_dir, db=db_file)
@@ -313,7 +313,7 @@ def test_evaluate_flat_bet_sizing_recorded(trained_scenario):
 
 
 def test_kelly_bet_sizing_is_gone(trained_scenario):
-    """Kelly の賭け金 API が復活していないことを固定する。"""
+    """Kelly の賭け金 API が復活していないことを確認する。"""
     import ai.evaluation.backtest as bt
 
     assert not hasattr(bt, "kelly_bet_size")
@@ -339,10 +339,10 @@ def test_evaluate_place_odds_mode_recorded(trained_scenario):
 
 
 def test_estimate_place_odds_favorite_lower_than_longshot():
-    """_estimate_place_odds: 人気馬(低オッズ)の複勝オッズ < 穴(高オッズ)。"""
+    """_estimate_place_odds: 人気馬 (低オッズ) の複勝オッズ < 穴馬 (高オッズ) の複勝オッズ。"""
     from ai.evaluation.backtest import _estimate_place_odds
 
-    # 10 頭立て (k=3 なので頭数 > 3 で P(top3) が馬ごとに差が出る)
+    # 10 頭立て (k=3 のため、頭数 > 3 なら P(top3) に馬ごとの差が出る)
     rf = pd.DataFrame({
         "horse_id": [f"h{i}" for i in range(10)],
         "odds_win": [1.5, 6.0, 60.0, 8.0, 12.0, 20.0, 30.0, 45.0, 80.0, 100.0],
@@ -350,12 +350,12 @@ def test_estimate_place_odds_favorite_lower_than_longshot():
     est = _estimate_place_odds(rf)
     assert len(est) == 10
     assert all(v > 0 for v in est.values())
-    # 人気ほど複勝も付かない (decimal odds 小)
+    # 人気馬ほど複勝のオッズも低い (decimal odds が小さい)
     assert est["h0"] < est["h1"] < est["h2"]  # fav < mid < longshot
 
 
 def test_estimate_place_odds_handles_missing_odds():
-    """odds_win が欠損/不正でも落ちず、有効頭数 < 2 なら空 dict。"""
+    """odds_win が欠損または不正でも例外が発生せず、有効頭数 < 2 なら空 dict を返す。"""
     from ai.evaluation.backtest import _estimate_place_odds
 
     rf = pd.DataFrame({"horse_id": ["a", "b"], "odds_win": [None, float("nan")]})
@@ -363,7 +363,7 @@ def test_estimate_place_odds_handles_missing_odds():
 
 
 def test_evaluate_place_odds_modes_differ(trained_scenario):
-    """estimated と min_payout で place の挙動が変わりうる (どちらも完走する)。"""
+    """estimated と min_payout で place の結果が変わりうる (いずれも完走する)。"""
     db_file, model_dir = trained_scenario
     est = evaluate(model_path=model_dir, db=db_file, place_odds_mode="estimated")
     leg = evaluate(model_path=model_dir, db=db_file, place_odds_mode="min_payout")
@@ -377,7 +377,7 @@ def test_evaluate_place_odds_modes_differ(trained_scenario):
 
 
 def test_evaluate_bootstrap_disabled_by_default(trained_scenario):
-    """bootstrap_iters のデフォルト 0 で CI フィールドは付かない (後方互換)。"""
+    """bootstrap_iters がデフォルトの 0 なら CI フィールドは付かない (後方互換)。"""
     db_file, model_dir = trained_scenario
     metrics = evaluate(model_path=model_dir, db=db_file)
     assert "ndcg1_ci_low" not in metrics
@@ -412,14 +412,14 @@ def test_evaluate_bootstrap_ci_brackets_point_estimate(trained_scenario):
         if math.isnan(point) or math.isnan(lo) or math.isnan(hi):
             continue
         # 同一データに対する bootstrap CI は概ね点推定を含む。
-        # 端で外れる稀ケースを考慮して 1e-6 のマージンを取る。
+        # 端で外れるまれな場合を考慮し、1e-6 のマージンを取る。
         assert lo - 1e-6 <= point <= hi + 1e-6, (
             f"{key}: point={point} not in [{lo}, {hi}]"
         )
 
 
 def test_evaluate_bootstrap_seed_reproducibility(trained_scenario):
-    """同じ seed で 2 度 bootstrap を回すと同じ CI が返る。"""
+    """同じ seed で bootstrap を 2 回実行すると同じ CI が返る。"""
     db_file, model_dir = trained_scenario
     m1 = evaluate(model_path=model_dir, db=db_file, bootstrap_iters=200, bootstrap_seed=7)
     m2 = evaluate(model_path=model_dir, db=db_file, bootstrap_iters=200, bootstrap_seed=7)
@@ -429,7 +429,7 @@ def test_evaluate_bootstrap_seed_reproducibility(trained_scenario):
 
 
 def test_evaluate_bootstrap_with_baseline_attaches_ci_to_both_sides(trained_scenario):
-    """baseline='favorite' + bootstrap で model / baseline_favorite 両方に CI が付く。"""
+    """baseline='favorite' + bootstrap で model / baseline_favorite の両方に CI が付く。"""
     db_file, model_dir = trained_scenario
     out = evaluate(
         model_path=model_dir,
@@ -444,7 +444,7 @@ def test_evaluate_bootstrap_with_baseline_attaches_ci_to_both_sides(trained_scen
 
 
 def test_bootstrap_ci_helper_handles_zero_invested():
-    """payback CI: bet が一切発生しないレースだけ resample すると NaN になる。"""
+    """payback CI: bet が一切発生しないレースのみを resample すると NaN になる。"""
     from ai.evaluation.backtest import _bootstrap_ci
 
     per_race = {
@@ -486,7 +486,7 @@ def test_bootstrap_ci_helper_zero_iters_returns_nan():
 
 
 def test_bootstrap_ci_helper_empty_arrays_returns_nan():
-    """N=0 で安全に NaN を返す。"""
+    """N=0 でも例外が発生せず NaN を返す。"""
     from ai.evaluation.backtest import _bootstrap_ci
 
     per_race = {k: np.array([]) for k in (
@@ -505,18 +505,18 @@ def test_bootstrap_ci_helper_empty_arrays_returns_nan():
 
 
 def test_evaluate_flags_in_sample_window(trained_scenario):
-    """--start/--end を省くと DB 全期間が窓になるので、重なりを検出して残す。
+    """--start/--end を省くと DB 全期間が窓になるため、重なりを検出して記録する。
 
-    実害があった: 確率モデル 20260827T140017-nn は eval_start=2015-01-04
-    (= 学習開始日) で測られ、38,691 レース中 33,000 が学習データだった。それが
-    画面に out-of-sample の「実測」として並んでいた (単勝 0.945、正しくは 0.821)。
-    既定の窓は直したので、ここでは重なる窓を明示的に渡して検出を確かめる。
+    実害があった。確率モデル 20260827T140017-nn は eval_start=2015-01-04
+    (= 学習開始日) で計測され、38,691 レース中 33,000 が学習データだった。それが
+    画面に out-of-sample の「実測」として表示されていた (単勝 0.945、正しくは 0.821)。
+    既定の窓は修正済みのため、ここでは重なる窓を明示的に渡して検出を確認する。
     """
     db_file, model_dir = trained_scenario
     meta = json.loads((model_dir / "meta.json").read_text(encoding="utf-8"))
     train_start = str(meta["train_range"]).split("/")[0]
 
-    # 学習開始日を窓の起点に指定すれば、当然重なる
+    # 学習開始日を窓の起点に指定すれば、必ず重なる
     metrics = evaluate(model_path=model_dir, db=db_file, start=train_start)
 
     assert metrics["eval_overlaps_train"] is True
@@ -525,9 +525,9 @@ def test_evaluate_flags_in_sample_window(trained_scenario):
 
 
 def test_evaluate_refuses_to_persist_in_sample(trained_scenario):
-    """in-sample の数字は保存しない。一度出ると横比較できない値が黙って混ざる。
+    """in-sample の数値は保存しない。保存すると、横並びで比較できない値が気づかれずに混ざる。
 
-    既定の窓は「モデルが見ていない期間」なので、ここでは学習開始日を明示的に渡す。
+    既定の窓は「モデルが見ていない期間」のため、ここでは学習開始日を明示的に渡す。
     """
     db_file, model_dir = trained_scenario
     meta = json.loads((model_dir / "meta.json").read_text(encoding="utf-8"))
@@ -536,7 +536,7 @@ def test_evaluate_refuses_to_persist_in_sample(trained_scenario):
     with pytest.raises(ValueError, match="学習期間"):
         evaluate(model_path=model_dir, db=db_file, start=train_start, persist=True)
 
-    # 意図的なら通せる
+    # 意図的な場合は保存を許可できる
     metrics = evaluate(
         model_path=model_dir, db=db_file, start=train_start,
         persist=True, allow_in_sample=True,
@@ -545,7 +545,7 @@ def test_evaluate_refuses_to_persist_in_sample(trained_scenario):
 
 
 def test_evaluate_out_of_sample_window_not_flagged(trained_scenario):
-    """学習終了より後だけを見れば重なりは立たない。"""
+    """学習終了より後のみを評価すれば、重なりは検出されない。"""
     db_file, model_dir = trained_scenario
     meta = json.loads((model_dir / "meta.json").read_text(encoding="utf-8"))
     train_end = str(meta["train_range"]).split("/")[-1]
@@ -556,11 +556,11 @@ def test_evaluate_out_of_sample_window_not_flagged(trained_scenario):
 
 
 def test_bootstrap_ci_rejects_misaligned_arrays():
-    """per-race 配列の長さが揃っていなければ弾く。
+    """per-race 配列の長さが揃っていなければエラーにする。
 
-    複勝の確信度フィルタでスキップしたレースで place だけ足して continue して
-    いたため、win 側が 271 レース分短くなっていた。点推定は別集計なので無事だが
-    CI が壊れる。範囲外にならない限り気づけないので、明示的に検査する。
+    複勝の確信度フィルタでスキップしたレースで place のみを追加して continue して
+    いたため、win 側が 271 レース分短くなっていた。点推定は別集計のため影響しないが、
+    CI は誤った値になる。範囲外にならない限り気づけないため、明示的に検査する。
     """
     from ai.evaluation.backtest import _bootstrap_ci
 
@@ -575,7 +575,7 @@ def test_bootstrap_ci_rejects_misaligned_arrays():
 
 
 def test_evaluate_bootstrap_ci_with_confidence_filter(trained_scenario):
-    """確信度フィルタが効いている状態でも CI が計算できる (配列がずれない)。"""
+    """確信度フィルタが有効な状態でも CI を計算できる (配列の長さがずれない)。"""
     db_file, model_dir = trained_scenario
     metrics = evaluate(
         model_path=model_dir, db=db_file,
@@ -587,10 +587,10 @@ def test_evaluate_bootstrap_ci_with_confidence_filter(trained_scenario):
 
 
 def test_evaluate_defaults_window_to_unseen_period(trained_scenario):
-    """窓を省いたら「モデルが見ていない期間」を既定にする。
+    """窓を省略した場合は「モデルが見ていない期間」を既定にする。
 
-    画面の「計測」ボタンは窓を渡さない。以前は DB 全期間になり、学習データ込みの
-    in-sample な値が黙って書き込まれていた。
+    画面の「計測」ボタンは窓を渡さない。以前は DB 全期間になり、学習データを含む
+    in-sample の値が気づかれずに書き込まれていた。
     """
     db_file, model_dir = trained_scenario
     meta = json.loads((model_dir / "meta.json").read_text(encoding="utf-8"))

@@ -1,4 +1,4 @@
-"""Tests for jobs/refill_payouts.py — retro-fill フローの冪等性検証。"""
+"""Tests for jobs/refill_payouts.py — retro-fill 処理の冪等性を検証する。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 ALL_PAYOUT_HTML = (FIXTURES / "race_result_all_payout_types.html").read_text(encoding="utf-8")
 BASIC_HTML = (FIXTURES / "race_result_202406010101.html").read_text(encoding="utf-8")
 
-_RACE_ID_ALL = "202406010101"  # 基本フィクスチャと揃えた 12 桁
+_RACE_ID_ALL = "202406010101"  # 基本フィクスチャと同じ 12 桁の race_id
 
 
 def _write_cache(raw_root: Path, race_id: str, html: str) -> Path:
@@ -121,7 +121,7 @@ def test_run_refill_skips_no_payout_html(db_session, tmp_path, monkeypatch):
 
 
 def test_run_refill_date_range(db_session, tmp_path, monkeypatch):
-    """--start / --end フィルタが run_refill に正しく伝わる。"""
+    """--start / --end の期間指定が run_refill に正しく反映される。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     raw = tmp_path / "raw"
     _write_cache(raw, "202401010101", ALL_PAYOUT_HTML)
@@ -139,4 +139,4 @@ def test_run_refill_date_range(db_session, tmp_path, monkeypatch):
     payouts = db_session.execute(
         select(Payout).where(Payout.race_id == "202401010101")
     ).scalars().all()
-    assert payouts == [], "1月のレースは処理されていないはず"
+    assert payouts == [], "1月のレースは処理されないこと"

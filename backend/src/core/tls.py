@@ -1,22 +1,22 @@
-"""TLS 傍受アンチウイルス環境で HTTPS を通すためのワークアラウンド。
+"""TLS を傍受するアンチウイルス環境で HTTPS 接続を可能にするワークアラウンド。
 
 Norton / Avast 等の「暗号化された接続のスキャン」を有効にした Windows では、
-Python の HTTPS が 2 段階で壊れる。どちらもアプリのバグではなく環境要因だが、
-1 つ目は **プロセスが即死する** ためライブラリ側で握り潰すことができない。
+Python の HTTPS 接続が 2 段階で失敗する。いずれもアプリのバグではなく環境要因だが、
+1 つ目は **プロセスが即座に異常終了する** ため、ライブラリ側で例外として処理できない。
 
-1. ``SSLKEYLOGFILE`` にデバイスパスが仕込まれる
+1. ``SSLKEYLOGFILE`` にデバイスパスが設定される
    Norton は TLS を復号するため、プロセス環境に次のような値を注入する::
 
        SSLKEYLOGFILE=\\\\.\\nllMonFltProxy\\40b050b03e676c72
 
-   ``ssl.create_default_context()`` はこの環境変数を見て keylog ファイルを
-   開こうとする。相手は通常ファイルではなくフィルタドライバのデバイスパスで、
+   ``ssl.create_default_context()`` はこの環境変数を参照して keylog ファイルを
+   開こうとする。その対象は通常ファイルではなくフィルタドライバのデバイスパスで、
    さらに Norton は自前の MSVC ランタイム (``Norton\\Suite\\local.crt\\
-   VCRUNTIME140.dll``) をプロセスに注入するため、OpenSSL のランタイム不整合
-   検出に引っかかって ``OPENSSL_Uplink(...,08): no OPENSSL_Applink`` で
-   **プロセスごと abort する**。例外ではないので try/except では拾えない。
+   VCRUNTIME140.dll``) をプロセスに注入するため、OpenSSL がランタイムの
+   不整合を検出し、``OPENSSL_Uplink(...,08): no OPENSSL_Applink`` で
+   **プロセスごと abort する**。例外ではないため try/except では捕捉できない。
 
-2. 傍受用の CA 証明書が OpenSSL 3.5 の厳格チェックに落ちる
+2. 傍受用の CA 証明書が OpenSSL 3.5 の厳格チェックで拒否される
    Norton が差し替える証明書チェーンのルート
    (``CN=Norton Web/Mail Shield Root``) は basicConstraints が critical
    指定されておらず、Python 3.13 が既定で有効にする ``VERIFY_X509_STRICT``
@@ -24,15 +24,15 @@ Python の HTTPS が 2 段階で壊れる。どちらもアプリのバグでは
 
        CERTIFICATE_VERIFY_FAILED: Basic Constraints of CA cert not marked critical
 
-本来はアンチウイルス側で SSL スキャンを切る (もしくは対象ドメインを除外する)
-のが筋で、その場合ここは何もしなくてよい。それができない環境向けに、
+本来はアンチウイルス側で SSL スキャンを無効にする (または対象ドメインを除外する)
+べきで、その場合このモジュールの対処は必要ない。それができない環境向けに、
 ``KEIBA_TLS_RELAX_STRICT=1`` で 2 の緩和を **明示的に opt-in** できるように
-してある (既定は無効)。
+している (既定は無効)。
 
 緩和されるのは ``VERIFY_X509_STRICT`` (Python 3.13 で既定になった追加の
-厳格チェック) だけで、証明書チェーンの検証・ホスト名検証・有効期限チェックは
-そのまま残る。実質 Python 3.12 以前と同じ厳格度に戻すもので、
-``verify=False`` のような検証無効化ではない。
+厳格チェック) のみで、証明書チェーンの検証・ホスト名検証・有効期限チェックは
+維持される。実質的に Python 3.12 以前と同じ厳格度に戻すもので、
+``verify=False`` のような検証の無効化ではない。
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ logger = get_logger(__name__)
 RELAX_STRICT_ENV = "KEIBA_TLS_RELAX_STRICT"
 _KEYLOG_ENV = "SSLKEYLOGFILE"
 
-# install_tls_workarounds() は複数の entry point から呼ばれうるので冪等にする
+# install_tls_workarounds() は複数の entry point から呼ばれうるため冪等にする
 _installed = False
 
 
@@ -59,8 +59,8 @@ def relax_strict_enabled() -> bool:
 def _is_device_path(value: str) -> bool:
     r"""``\\.\name`` 形式の Windows デバイスパスなら True。
 
-    通常ファイルを指す正規の SSLKEYLOGFILE (TLS デバッグ用途) を壊さないよう、
-    デバイスパスのときだけ取り除く。
+    通常ファイルを指す正規の SSLKEYLOGFILE (TLS デバッグ用途) に影響しないよう、
+    デバイスパスの場合に限り取り除く。
     """
     normalized = value.replace("/", "\\")
     return normalized.startswith("\\\\.\\")
@@ -70,7 +70,7 @@ def sanitize_ssl_keylog_env() -> str | None:
     """デバイスパスが入った ``SSLKEYLOGFILE`` を環境から取り除く。
 
     取り除いた値を返す (何もしなければ None)。os.environ の変更はこのプロセス
-    内だけに閉じており、システムの環境変数には影響しない。
+    内に限定され、システムの環境変数には影響しない。
     """
     value = os.environ.get(_KEYLOG_ENV)
     if not value or not _is_device_path(value):
@@ -89,14 +89,14 @@ def sanitize_ssl_keylog_env() -> str | None:
 def relaxed_ssl_context(*args: object, **kwargs: object) -> ssl.SSLContext:
     """``VERIFY_X509_STRICT`` を外し、OS の証明書ストアも信頼する SSLContext。
 
-    2 点やっている:
+    次の 2 点を行う:
 
     * ``VERIFY_X509_STRICT`` を外す — 傍受用 CA の basicConstraints が
-      critical 指定されていないため (Python 3.13 の既定では弾かれる)
+      critical 指定されていないため (Python 3.13 の既定では拒否される)
     * OS の証明書ストアを追加で読み込む — httpx は既定で certifi のバンドルを
       ``cafile`` に渡すため、Windows 証明書ストアにしか入っていない傍受用
       ルート証明書が見つからず ``unable to get local issuer certificate`` に
-      なる。certifi の CA は残したまま、OS が既に信頼している CA を足す。
+      なる。certifi の CA は残したまま、OS が既に信頼している CA を追加する。
     """
     context = _original_create_default_context(*args, **kwargs)  # type: ignore[arg-type]
     context.verify_flags &= ~ssl.VERIFY_X509_STRICT
@@ -112,9 +112,9 @@ _original_create_default_context = ssl.create_default_context
 def install_tls_workarounds() -> None:
     """SSLKEYLOGFILE の除去と、opt-in の X509_STRICT 緩和を適用する。
 
-    scraper パッケージの import 時に呼ばれる。HTTPS を張る entry point が
-    (API / 各 ingest CLI で) 10 箇所以上あり、1 つ漏らすとプロセス abort に
-    なるため、個々の呼び出し側ではなくパッケージ import に集約している。
+    scraper パッケージの import 時に呼ばれる。HTTPS 接続を行う entry point が
+    (API / 各 ingest CLI で) 10 箇所以上あり、一つでも漏れるとプロセスが abort
+    するため、個々の呼び出し側ではなくパッケージの import 時に集約している。
 
     冪等。2 回目以降は何もしない。
     """
@@ -129,7 +129,7 @@ def install_tls_workarounds() -> None:
         return
 
     # httpx も urllib も既定 context の生成はこの 2 つを経由するため、
-    # ここを差し替えれば全 HTTPS 呼び出し側に一律で効く。
+    # ここを差し替えればすべての HTTPS 呼び出しに一律で適用される。
     ssl.create_default_context = relaxed_ssl_context  # type: ignore[assignment]
     ssl._create_default_https_context = relaxed_ssl_context  # type: ignore[assignment]
     logger.warning(

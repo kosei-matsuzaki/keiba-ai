@@ -3,20 +3,20 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/cn';
 
 /**
- * バッジは「形 3 種 × 意味 4 種」で組む。
+ * バッジは「形 3 種 × 意味 4 種」で構成する。
  *
  * 形 (variant):
  *   solid   … BUY など「結論」を示すもの (1 画面に 1 種類まで)
  *   soft    … 状態の表示 (実行中・完了・失敗)
  *   outline … 分類の表示 (クラス・券種)。色を持たない
  *
- * 意味 (tone) は solid / soft にだけ効く。outline は常に無彩色。
- * tone="default" は --primary を引くので【測った値】を指すバッジになる
+ * 意味 (tone) は solid / soft にのみ適用される。outline は常に無彩色。
+ * tone="default" は --primary を参照するため、【計測した値】を示すバッジになる
  * (OOS・実測・95% 区間)。学習時の値には付けない — docs/ui-style.md「色の 3 層」。
  * 以前は default / secondary / destructive / outline / success / warning / info
- * ＋ soft-* 6 種で 13 通りあり、どれを使うかが場当たりになっていた。
+ * と soft-* 6 種の計 13 通りがあり、使い分けが場当たり的になっていた。
  *
- * 角丸はピルの例外として rounded-full のまま (「基本は直角、意図があるときだけ
+ * 角丸はピルの例外として rounded-full を使用する (「基本は直角、意図があるときだけ
  * 完全な丸」というリズムを作る)。
  */
 const badgeVariants = cva(

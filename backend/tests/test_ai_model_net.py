@@ -199,7 +199,7 @@ def _history_inputs(lengths_pattern: list[list[int]] | None = None):
 
 class TestRaceTransformerHistory:
     def _model(self, with_history: bool) -> RaceTransformerModel:
-        # history_feat_dim>0 で履歴 GRU を構築、0 で履歴入力なし。
+        # history_feat_dim>0 なら履歴 GRU を構築し、0 なら履歴入力なしとする。
         return RaceTransformerModel(
             horse_feat_dim=HORSE_FEAT_DIM,
             race_feat_dim=RACE_FEAT_DIM,
@@ -219,7 +219,7 @@ class TestRaceTransformerHistory:
         assert torch.isfinite(scores[mask]).all()
 
     def test_history_seq_omitted_uses_zero_embed(self, horse_features, race_features, mask):
-        """履歴 GRU 付きでも history_seq を渡さなければ zero 埋めで動く (推論の graceful path)。"""
+        """履歴 GRU 付きでも、history_seq を渡さなければ zero 埋めで動作する (推論の graceful path)。"""
         model = self._model(with_history=True)
         assert model.history_encoder is not None
         scores = model(horse_features, race_features, mask)
@@ -236,10 +236,10 @@ class TestRaceTransformerHistory:
         assert torch.isfinite(scores[mask]).all()
 
     def test_zero_length_horse_does_not_crash(self, horse_features, race_features, mask):
-        """過去走 0 件の馬 (length=0) を含んでも落ちず有限スコアを返す。"""
+        """過去走が 0 件の馬 (length=0) を含んでもエラーにならず、有限のスコアを返す。"""
         model = self._model(with_history=True)
         seq, lengths = _history_inputs()
-        lengths[0, 0] = 0  # 1 頭目を履歴なしに
+        lengths[0, 0] = 0  # 1 頭目を履歴なしにする
         lengths[1, 5] = 0
         scores = model(horse_features, race_features, mask, history_seq=seq, history_lengths=lengths)
         assert torch.isfinite(scores[mask]).all()
@@ -264,7 +264,7 @@ def _odds_features() -> torch.Tensor:
 
 class TestRaceTransformerOddsHead:
     def _model(self, with_odds: bool) -> RaceTransformerModel:
-        # odds_feat_dim>0 で head に odds を concat、0 で ability-only head。
+        # odds_feat_dim>0 なら head で odds を concat し、0 なら ability-only head とする。
         return RaceTransformerModel(
             horse_feat_dim=HORSE_FEAT_DIM,
             race_feat_dim=RACE_FEAT_DIM,
@@ -282,25 +282,25 @@ class TestRaceTransformerOddsHead:
         assert torch.isfinite(scores[mask]).all()
 
     def test_odds_head_missing_odds_fallback(self, horse_features, race_features, mask):
-        """odds_features=None でも zeros fallback で finite を返す (欠損オッズ耐性)。"""
+        """odds_features=None でも zeros fallback により有限のスコアを返す (オッズの欠損を許容する)。"""
         model = self._model(with_odds=True)
         scores = model(horse_features, race_features, mask, odds_features=None)
         assert torch.isfinite(scores[mask]).all()
 
     def test_odds_head_dim_in_mlp(self):
-        """head_mlp の入力次元 = embed + odds_feat_dim (odds を head で concat)。"""
+        """head_mlp の入力次元は embed + odds_feat_dim になる (odds を head で concat するため)。"""
         on = self._model(with_odds=True)
         assert on.odds_feat_dim == ODDS_FEAT_DIM
         assert on.head_mlp[0].in_features == EMBED_DIM + ODDS_FEAT_DIM
 
     def test_ability_only_head_dim(self, horse_features, race_features, mask):
-        """odds_feat_dim=0 (exclude-odds) は head が ability のみを入力に取る。"""
+        """odds_feat_dim=0 (exclude-odds) では、head の入力は ability のみになる。"""
         off = self._model(with_odds=False)
         assert off.odds_feat_dim == 0
         assert off.head_mlp[0].in_features == EMBED_DIM
         scores = off(horse_features, race_features, mask)
         assert torch.isfinite(scores[mask]).all()
-        # 同構成同士は state_dict strict load 可
+        # 同じ構成のモデル間では state_dict を strict load できる
         off2 = self._model(with_odds=False)
         off2.load_state_dict(off.state_dict(), strict=True)
 
@@ -315,15 +315,15 @@ class TestRaceTransformerOddsHead:
 
 
 # ---------------------------------------------------------------------------
-# head_norm_mode — head の正規化を odds にも掛けるか
+# head_norm_mode — head の正規化を odds にも適用するか
 # ---------------------------------------------------------------------------
 
 
 def test_head_norm_mode_changes_where_layernorm_applies():
-    """joint は concat 後の次元で正規化する。既定 (ability) は今までどおり。
+    """joint は concat 後の次元で正規化する。既定 (ability) は従来どおり。
 
-    既定を変えると保存済みモデルの state_dict が読めなくなるので、既定が
-    LayerNorm(embed_dim) のままであることも一緒に固定する。
+    既定を変えると保存済みモデルの state_dict を読み込めなくなるため、既定が
+    LayerNorm(embed_dim) のままであることもあわせて固定する。
     """
     import torch
 
@@ -335,7 +335,7 @@ def test_head_norm_mode_changes_where_layernorm_applies():
     assert RaceTransformerModel(**kw).head_norm.normalized_shape == (16,)
     assert RaceTransformerModel(**kw, head_norm_mode="joint").head_norm.normalized_shape == (18,)
 
-    # odds を使わない構成では concat する相手がいないので ability に落ちる
+    # odds を使用しない構成では concat する対象が無いため、ability に fallback する
     no_odds = dict(kw, odds_feat_dim=0)
     assert RaceTransformerModel(**no_odds, head_norm_mode="joint").head_norm.normalized_shape == (16,)
 
@@ -354,10 +354,10 @@ def test_head_norm_mode_changes_where_layernorm_applies():
 
 
 def test_residual_head_starts_as_pure_market_and_still_learns():
-    """residual は score = 市場項 + ability 補正。補正は 0 から始まる。
+    """residual の score は市場項と ability 補正の和で、補正は 0 から始まる。
 
-    0 初期化でも d(score)/dW は ability の活性なので勾配は流れる。ここが止まって
-    いると「市場予想のまま何も学習しない」モデルになるので、必ず一緒に確かめる。
+    0 初期化でも d(score)/dW は ability の活性値のため、勾配は流れる。勾配が
+    流れないと「市場予想のまま何も学習しない」モデルになるため、必ずあわせて確認する。
     """
     import torch
 
@@ -381,6 +381,6 @@ def test_residual_head_starts_as_pure_market_and_still_learns():
     model(x, r, mask, odds_features=odds)[mask].sum().backward()
     assert model.head_mlp[-1].weight.grad.abs().sum() > 0
 
-    # 既定は今までどおり (市場項を持たない)。odds が無ければ residual は無効。
+    # 既定は従来どおり市場項を持たない。odds が無ければ residual は無効になる。
     assert RaceTransformerModel(**kw).market_head is None
     assert RaceTransformerModel(**dict(kw, odds_feat_dim=0), head_mode="residual").market_head is None

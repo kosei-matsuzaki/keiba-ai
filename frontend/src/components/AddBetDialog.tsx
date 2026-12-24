@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/select';
 import type { BetType } from '@/types/api';
 
-// 枠連は枠番ベースで entries に枠番を持たないため、馬番選択 UI からは除外する。
+// 枠連は枠番を基準とするが、entries に枠番が無いため、馬番選択 UI からは除外する。
 const BET_TYPES: BetType[] = ['単勝', '複勝', '馬連', 'ワイド', '馬単', '三連複', '三連単'];
 
 const METHOD_LABEL: Record<BetMethod, string> = {
@@ -133,7 +133,7 @@ function HorseChips({
 
 /**
  * 実購入した馬券を「買い方（通常 / ボックス / ながし / フォーメーション）」で記録する。
- * レースをシステムから選び、出走馬を馬番+馬名で選択 → 組合せを展開して一括登録する。
+ * 登録済みのレースを選び、出走馬を馬番・馬名で選択し、組合せを展開して一括登録する。
  * 結果が取込済みなら登録と同時にサーバ側で自動確定する（source='manual'）。
  */
 export function AddBetDialog() {
@@ -296,7 +296,7 @@ export function AddBetDialog() {
         <DialogHeader>
           <DialogTitle>購入を記録</DialogTitle>
           <DialogDescription>
-            買い方を選んで、出走馬を馬番・馬名から選択します。結果が取込済みなら自動で確定します。
+            買い方を選び、出走馬を馬番・馬名から選択します。結果が取込済みの場合は自動で確定します。
           </DialogDescription>
         </DialogHeader>
 
@@ -347,8 +347,8 @@ export function AddBetDialog() {
             </Select>
           </div>
 
-          {/* 買い方。**選択肢の並びは横のまま** — 1 つの項目の中の選び方で、
-              縦に積むと 5 行使って選ぶことになる。 */}
+          {/* 買い方。**選択肢は横に並べる。** 一つの項目の中での選択であり、
+              縦に積むと 5 行を占めてしまう。 */}
           <div className="grid gap-2">
             <Label>買い方</Label>
             <div className="flex flex-wrap gap-1">
@@ -447,8 +447,8 @@ export function AddBetDialog() {
                           .filter((_, j) => j !== i)
                           .filter((x): x is number => x != null)}
                       />
-                      {/* 着順は馬とは別の値なので、横に並べず**自分のラベルを持たせる**。
-                          横並びのときは何を選ぶ欄なのかがラベル無しで読めなかった。 */}
+                      {/* 着順は馬とは別の値なので、横に並べず**専用のラベルを付ける**。
+                          横並びではラベルが無く、何を選ぶ欄なのか分からなかった。 */}
                       {ordered && (
                         <>
                           <Label className="text-xs text-subtle-foreground">

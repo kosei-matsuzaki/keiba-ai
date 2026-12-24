@@ -7,7 +7,7 @@ import { RaceDetail } from '../routes/RaceDetail';
 import type { JobAccepted, JobInfo, RaceDetail as RaceDetailType, PredictionResponse } from '../types/api';
 
 vi.mock('../lib/api', () => ({
-  // 「この予想の条件」バーが既定値の表示に使う
+  // 「この予想の条件」バーが既定値の表示に使用する
   fetchSettings: vi.fn().mockResolvedValue({
     user_agent: 'test',
     rate_min_seconds: 3,
@@ -235,7 +235,7 @@ beforeEach(() => {
   });
   vi.mocked(runShutubaScraper).mockResolvedValue(mockJobAccepted);
   vi.mocked(fetchJob).mockResolvedValue(mockJobCompleted);
-  // テスト個別で true にした値が後続テストへ漏れないよう毎回リセット
+  // 個別のテストで true にした値が後続のテストに影響しないよう、毎回リセットする
   vi.mocked(isNotFoundError).mockReturnValue(false);
 });
 
@@ -273,7 +273,7 @@ describe('RaceDetail — 答え合わせ', () => {
     ],
   };
 
-  it('推奨買目をすべて買った場合の収支を券種別に出す', async () => {
+  it('推奨買目をすべて買った場合の収支を券種別に表示する', async () => {
     const user = userEvent.setup();
     vi.mocked(fetchRaceDetail).mockResolvedValue(paid);
     vi.mocked(fetchRecommendations).mockResolvedValue(recs);
@@ -281,7 +281,7 @@ describe('RaceDetail — 答え合わせ', () => {
     await screen.findByText('出走馬一覧');
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
 
-    // 答え合わせは推奨買目のタブの 1 つ (買い目と同じ場所で振り返る)
+    // 答え合わせは推奨買目のタブの一つ (買い目と同じ場所で結果を確認する)
     const tab = await screen.findByRole('tab', { name: '答え合わせ' });
     await user.click(tab);
 
@@ -304,7 +304,7 @@ describe('RaceDetail — 答え合わせ', () => {
     await screen.findByText('出走馬一覧');
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
     await screen.findByText('推奨買目');
-    // 払戻が 1 行も無い = 未確定なので、答え合わせタブそのものを出さない
+    // 払戻が 1 行も無ければ未確定のため、答え合わせタブ自体を表示しない
     await waitFor(() => {
       expect(screen.queryByRole('tab', { name: '答え合わせ' })).not.toBeInTheDocument();
     });
@@ -332,7 +332,7 @@ describe('RaceDetail', () => {
     await screen.findByText('出走馬一覧');
     // Score header is always present
     expect(screen.getByRole('columnheader', { name: 'スコア' })).toBeInTheDocument();
-    // 予想は自動では走らない — 実行前はスコア空欄
+    // 予想は自動では実行しない。実行前のスコアは空欄
     expect(screen.queryByText('2.500')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
@@ -366,7 +366,7 @@ describe('RaceDetail', () => {
   });
 
   it('hides the 着順 column before the race is run', async () => {
-    // 着順が 1 頭も確定していない = レース前。「—」で埋まった列は出さない。
+    // 着順が 1 頭も確定していなければレース前とみなし、「—」のみの列は表示しない。
     const preRace: RaceDetailType = {
       ...mockRace,
       payout_win: null,
@@ -378,7 +378,7 @@ describe('RaceDetail', () => {
     renderRaceDetail();
     await screen.findByText('出走馬一覧');
     expect(screen.queryByRole('columnheader', { name: /着順/ })).not.toBeInTheDocument();
-    // 払戻も未確定なので概要カードから行ごと消える
+    // 払戻も未確定のため、概要カードには行ごと表示しない
     expect(screen.queryByText('単勝払戻')).not.toBeInTheDocument();
     expect(screen.queryByText('複勝払戻')).not.toBeInTheDocument();
   });
@@ -389,7 +389,7 @@ describe('RaceDetail', () => {
     expect(screen.getByRole('columnheader', { name: /着順/ })).toBeInTheDocument();
   });
 
-  it('結論 → 根拠 (確率) → 事実 の順に並べ、EV は根拠の最後に置く', async () => {
+  it('結論 → 根拠 (確率) → 事実 の順に並べ、EV は根拠の最後に表示する', async () => {
     renderRaceDetail();
     await screen.findByText('出走馬一覧');
     const table = within(screen.getByRole('table', { name: '出走馬' }));
@@ -397,13 +397,13 @@ describe('RaceDetail', () => {
     const winProb = headers.findIndex((t) => t.includes('1着確率'));
     const ev = headers.findIndex((t) => t.includes('参考EV'));
     const odds = headers.findIndex((t) => t.includes('単勝オッズ'));
-    // 根拠 (確率 → スコア → 参考EV) → 事実 (オッズ) の順。買う順序を決めているのは確率
+    // 根拠 (確率 → スコア → 参考EV) → 事実 (オッズ) の順。買う順序は確率で決まる
     expect(winProb).toBeGreaterThanOrEqual(0);
     expect(winProb).toBeLessThan(ev);
     expect(ev).toBeLessThan(odds);
   });
 
-  it('BUY バッジは出さない (買うのは常にモデル1位の 1 頭で、列を使う意味がない)', async () => {
+  it('BUY バッジは表示しない (買うのは常にモデル1位の 1 頭で、列を設ける意味がない)', async () => {
     const user = userEvent.setup();
     renderRaceDetail();
     await screen.findByText('出走馬一覧');
@@ -441,7 +441,7 @@ describe('RaceDetail', () => {
     vi.mocked(fetchRaceDetail).mockRejectedValue(
       Object.assign(new Error('404 Not Found'), { status: 404 })
     );
-    // isNotFoundError も mock なので 404 判定を明示的に返す
+    // isNotFoundError もモックのため、404 の判定を明示的に返す
     vi.mocked(isNotFoundError).mockReturnValue(true);
     renderRaceDetail('99999');
     await waitFor(() => {
@@ -477,10 +477,10 @@ describe('RaceDetail', () => {
     renderRaceDetail();
     await screen.findByText('出走馬一覧');
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
-    // 既定は出馬表なので、買い目のタブを開く
+    // 既定のタブは出馬表のため、買い目のタブを開く
     await user.click(await screen.findByRole('tab', { name: '1 点ずつ' }));
     await screen.findByText('推奨買目');
-    // 「単勝」は条件バーの券種チップにも出るので、買い目の combo で特定する
+    // 「単勝」は条件バーの券種チップにも表示されるため、買い目の combo で特定する
     expect(await screen.findByTitle('1')).toBeInTheDocument();
   });
 
@@ -492,9 +492,9 @@ describe('RaceDetail', () => {
 
     // テスト馬A: odds_win=3.5, テスト馬B: odds_win=8.0
     // desc → B(8.0) first; asc → A(3.5) first
-    // header は 2 行 (実績/AI 予想グループ行 + カラム行) あるため slice(2)
+    // header は 2 行 (実績/AI 予想グループ行 + カラム行) あるため slice(2) で除く
     const rows = () => screen.getAllByRole('row').slice(2);
-    // AI 未実行時の default sort: post_position asc → A(馬番1) first
+    // AI 未実行時の既定の並び順: post_position asc → A(馬番1) first
     expect(rows()[0]).toHaveTextContent('テスト馬A');
 
     // Click odds_win: first click → desc → B first
@@ -525,7 +525,7 @@ describe('RaceDetail', () => {
     // Second click → asc (1着 first, null last)
     fireEvent.click(finishHeader);
 
-    // header は 2 行 (グループ行 + カラム行) あるため slice(2)
+    // header は 2 行 (グループ行 + カラム行) あるため slice(2) で除く
     const rows = within(screen.getByRole('table', { name: '出走馬' })).getAllByRole('row').slice(2);
     // テスト馬B has finish_position=1, should be first in asc
     expect(rows[0]).toHaveTextContent('テスト馬B');
@@ -533,58 +533,58 @@ describe('RaceDetail', () => {
     expect(rows[rows.length - 1]).toHaveTextContent('テスト馬A');
   });
 
-  it('出馬表はタブの先頭かつ既定。買い目が出ないときだけ単独で出る', async () => {
-    // 画面に表が 2 つ縦に並ぶのをやめ、1 つのタブ列にまとめた。ただし買い目が
-    // 取れないとタブ自体が立たないので、そのときは単独カードで出す。
+  it('出馬表はタブの先頭かつ既定とし、買い目が無いときのみ単独で表示する', async () => {
+    // 縦に並んでいた 2 つの表を、1 つのタブ列にまとめた。ただし、買い目を取得できないと
+    // タブ自体が表示されないため、その場合は出馬表を単独のカードで表示する。
     const user = userEvent.setup();
     renderRaceDetail();
     await screen.findByText('出走馬一覧');
 
-    // 予想前: タブは無く、単独カードとして出ている
+    // 予想前: タブは無く、単独のカードとして表示される
     expect(screen.queryByRole('tab', { name: '出馬表' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
-    // 予想後: タブに入り、単独カードは消える
+    // 予想後: タブの中に表示され、単独のカードは消える
     expect(await screen.findByRole('tab', { name: '出馬表' })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByText('出走馬一覧')).not.toBeInTheDocument();
     });
-    // 既定は出馬表。まず何が走るかを見て、それから買い目に進む
+    // 既定は出馬表。まず出走馬を確認し、それから買い目に進む
     expect(screen.getByRole('tab', { name: '出馬表' })).toHaveAttribute(
       'aria-selected',
       'true'
     );
   });
 
-  it('買い方の説明は 1 箇所にまとめ、既定では畳んでおく', async () => {
-    // EV / 期待値 / 確信度 の注記が画面のあちこちに散っていて、
-    // 肝心の買い目が埋もれていた。推奨買目の下の折り畳み 1 つに集約する。
+  it('買い方の説明は 1 箇所にまとめ、既定では折り畳んでおく', async () => {
+    // EV / 期待値 / 確信度 の注記が画面の各所に分散し、肝心の買い目が
+    // 見つけにくくなっていた。推奨買目の下の折り畳み 1 つに集約する。
     const user = userEvent.setup();
     renderRaceDetail();
     await screen.findByText('出走馬一覧');
-    // 予想を出す前は買い方の説明そのものが無い
+    // 予想を実行する前は、買い方の説明自体を表示しない
     expect(screen.queryByText(/券種ごとの条件と点数/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
     const summary = await screen.findByText(/券種ごとの条件と点数/);
-    // 畳んだ状態で置く (毎回読むものではない)
+    // 折り畳んだ状態で表示する (毎回読むものではないため)
     expect(summary.closest('details')).not.toHaveAttribute('open');
     expect(screen.getByRole('columnheader', { name: '買う条件' })).toBeInTheDocument();
     expect(screen.getByText(/モデル1位。オッズ/)).toBeInTheDocument();
-    // **券種ごとに 1 行で読み切れること。** 確信度の中身も点数の式も券種で変わる
-    // ので、別の場所に出すと対応を取りながら読む羽目になる
-    // 「確信度」は推奨買目の表にもある見出しなので、説明パネル内に限定して探す
+    // **券種ごとの説明が 1 行で完結すること。** 確信度の定義も点数の式も券種で異なり、
+    // 別の場所に表示すると、対応関係を確認しながら読むことになる。
+    // 「確信度」は推奨買目の表にもある見出しのため、説明パネル内に限定して探す
     const panel = within(summary.closest('details') as HTMLElement);
     expect(panel.getByRole('columnheader', { name: /確信度/ })).toBeInTheDocument();
     expect(panel.getByRole('columnheader', { name: /1 点 = 100 円/ })).toBeInTheDocument();
-    // **全券種を 1 行ずつ出す。** 下限も数え方も券種で違うので、まとめると
-    // 表の外に書くことになる
+    // 全券種を 1 行ずつ表示する。下限も数え方も券種で異なるため、まとめると
+    // 表の外に説明を書くことになる
     expect(panel.getByText('1着だった割合')).toBeInTheDocument();
     expect(panel.getByText('3着以内だった割合')).toBeInTheDocument();
     expect(panel.getByText('1-2着がこの2頭')).toBeInTheDocument();
     expect(panel.getByText('3着以内にこの2頭')).toBeInTheDocument();
     expect(panel.getByText('1-2-3着がこの順')).toBeInTheDocument();
-    // 連系は 5 券種を 1 行ずつ。下限は「買う条件」の列に入り、表の外に別行を出さない
+    // 連系は 5 券種を 1 行ずつ。下限は「買う条件」の列に表示し、表の外に別の行を設けない
     for (const bt of ['馬連', 'ワイド', '馬単', '三連複', '三連単']) {
       expect(panel.getByRole('cell', { name: bt })).toBeInTheDocument();
     }
@@ -601,7 +601,7 @@ describe('RaceDetail', () => {
   it('shows race name in レース名 MetaItem', async () => {
     renderRaceDetail();
     await screen.findByText('レース概要');
-    // レース名は PageHeader タイトルにも出るため、MetaItem の dt/dd で検証する
+    // レース名は PageHeader のタイトルにも表示されるため、MetaItem の dt/dd で検証する
     const dt = screen.getByText('レース名');
     expect(dt.nextElementSibling).toHaveTextContent('日本ダービー');
   });
@@ -620,7 +620,7 @@ describe('RaceDetail', () => {
 
     renderRaceDetail();
     await screen.findByText('レース概要');
-    // 「予想を見る」(ヘッダ + 空状態カードの 2 箇所) は出るが、自動では走らない
+    // 「予想を見る」(ヘッダ + 空状態カードの 2 箇所) は表示されるが、自動では取得しない
     const buttons = await screen.findAllByRole('button', { name: '予想を見る' });
     expect(buttons.length).toBeGreaterThan(0);
     expect(vi.mocked(runShutubaScraper)).not.toHaveBeenCalled();
@@ -632,7 +632,7 @@ describe('RaceDetail', () => {
     const user = userEvent.setup();
 
     renderRaceDetail();
-    // 出馬表が無いときは「予想を見る」が取得から先に走る (ヘッダ / 空状態の 2 箇所)
+    // 出馬表が無いときに「予想を見る」(ヘッダ / 空状態の 2 箇所) を押すと、先に出馬表を取得する
     const [btn] = await screen.findAllByRole('button', { name: '予想を見る' });
     await user.click(btn);
 
@@ -673,18 +673,18 @@ describe('RaceDetail', () => {
     });
   });
 
-  it('出走馬の行を開くと、そのレース日より前の過去走が出る', async () => {
+  it('出走馬の行を開くと、そのレース日より前の過去走が表示される', async () => {
     const user = userEvent.setup();
     renderRaceDetail();
     await screen.findByText('出走馬一覧');
 
-    // 開く前は過去走を取りに行かない (18 頭ぶん先に引くと重い)
+    // 開く前は過去走を取得しない (先に 18 頭分を取得すると処理が重くなるため)
     expect(vi.mocked(fetchHorseHistory)).not.toHaveBeenCalled();
 
     await user.click(screen.getByText('テスト馬A'));
 
     expect(await screen.findByText('前走レース')).toBeInTheDocument();
-    // **レース当日より前**だけを引く (当日の結果は根拠にできない)
+    // **レース当日より前**のみを取得する (当日の結果は予想の根拠にできないため)
     expect(vi.mocked(fetchHorseHistory)).toHaveBeenCalledWith(
       '2019100001',
       expect.objectContaining({ before: '2024-06-01' })
@@ -693,14 +693,14 @@ describe('RaceDetail', () => {
 });
 
 describe('RaceDetail — この日のレース', () => {
-  // この行が場をまたいで移動できる唯一の導線。前後移動は race_id の末尾を ±1
-  // するだけなので同じ開催の中しか動けず、京都へ渡るにはここしか無い。
+  // この行は場をまたいで移動できる唯一の導線。前後移動は race_id の末尾を ±1
+  // するのみで、同じ開催の中でしか移動できず、京都のレースへ移動する手段はほかに無い。
   //
-  // 直前まで vi.mock の factory に fetchRacesByDate が無く、queryFn が undefined を
-  // 呼んで picker が黙って null を返していた。32 件すべて緑のまま、この部品は
-  // 一度も描画されていなかった。
+  // 以前は vi.mock の factory に fetchRacesByDate が無く、queryFn が undefined を
+  // 呼び出し、picker はエラーを表示せずに null を返していた。テストは 32 件すべて
+  // 成功していたが、この部品は一度も描画されていなかった。
 
-  it('別の場のレースへのリンクを出す', async () => {
+  it('別の場のレースへのリンクを表示する', async () => {
     renderRaceDetail();
 
     const nav = await screen.findByRole('navigation', { name: 'この日のレース' });
@@ -711,7 +711,7 @@ describe('RaceDetail — この日のレース', () => {
     expect(kyoto).toHaveAttribute('href', '/races/202408020211?date=2024-06-01');
   });
 
-  it('いま開いているレースだけに印を付ける', async () => {
+  it('現在開いているレースにのみ印を付ける', async () => {
     renderRaceDetail();
 
     const nav = await screen.findByRole('navigation', { name: 'この日のレース' });
@@ -722,7 +722,7 @@ describe('RaceDetail — この日のレース', () => {
     expect(current[0]).toHaveAttribute('href', '/races/202406010101?date=2024-06-01');
   });
 
-  it('レース番号は先頭 0 を落として出す', async () => {
+  it('レース番号は先頭の 0 を省いて表示する', async () => {
     renderRaceDetail();
 
     const nav = await screen.findByRole('navigation', { name: 'この日のレース' });
@@ -730,7 +730,7 @@ describe('RaceDetail — この日のレース', () => {
     expect(within(nav).getByTitle('第91回日本ダービー(GI)')).toHaveTextContent('11');
   });
 
-  it('その日のレースが取れていない日は行ごと出さない', async () => {
+  it('その日のレースを取得できていなければ、行ごと表示しない', async () => {
     vi.mocked(fetchRacesByDate).mockResolvedValue({ races: [] });
     renderRaceDetail();
 

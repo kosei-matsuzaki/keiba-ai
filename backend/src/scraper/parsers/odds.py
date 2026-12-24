@@ -44,12 +44,12 @@ _GROUP_TO_BET_TYPE: dict[str, str] = {
     "8": "三連単",
 }
 
-# 着順を保持する（ordered）券種。それ以外は昇順ソートして "-" で繋ぐ。
+# 着順を保持する（ordered）券種。それ以外は昇順にソートし、"-" で連結する。
 _ORDERED_BET_TYPES = frozenset({"馬単", "三連単"})
 
 
 def _to_float(raw: str) -> float | None:
-    """"4,002.6" / "7.2" -> float。"---.-" 等の未確定/非数値は None。"""
+    """"4,002.6" / "7.2" -> float。"---.-" 等の未確定値や非数値は None。"""
     if raw is None:
         return None
     cleaned = raw.replace(",", "").strip()
@@ -60,9 +60,9 @@ def _to_float(raw: str) -> float | None:
 
 
 def _split_numbers(key: str) -> list[int] | None:
-    """"0102" -> [1, 2], "010203" -> [1, 2, 3]。2 桁ずつに割る。
+    """"0102" -> [1, 2], "010203" -> [1, 2, 3]。2 桁ずつに分割する。
 
-    桁数が奇数 / 非数値 / "00" を含む（無効馬番）場合は None。
+    桁数が奇数の場合、数値でない場合、"00"（無効な馬番）を含む場合は None。
     """
     if not key or len(key) % 2 != 0:
         return None
@@ -76,7 +76,7 @@ def _split_numbers(key: str) -> list[int] | None:
 
 
 def _format_combo(numbers: list[int], bet_type: str) -> str:
-    """正規化された combo 文字列を返す（券種ごとに区切り/順序が異なる）。"""
+    """正規化した combo 文字列を返す（区切り文字と順序は券種ごとに異なる）。"""
     if len(numbers) == 1:
         return str(numbers[0])
     if bet_type in _ORDERED_BET_TYPES:
@@ -87,17 +87,17 @@ def _format_combo(numbers: list[int], bet_type: str) -> str:
 def parse_live_win_odds(
     payload: dict,
 ) -> dict[int, tuple[float | None, int | None]]:
-    """Per-馬番 単勝オッズ + 人気 を type=1 odds payload から取り出す。
+    """type=1 の odds payload から、馬番ごとの単勝オッズと人気を取り出す。
 
-    :func:`parse_odds_payload` は確定オッズ専用 (``status=="result"``) で combo
-    文字列を odds.db 用に整形するが、こちらは **ライブ (発走前) スナップショット**
+    :func:`parse_odds_payload` は確定オッズ専用 (``status=="result"``) で、combo
+    文字列を odds.db 用に整形する。この関数は **ライブ (発走前) スナップショット**
     (``status=="middle"``) も受理し、出馬表 ingest が ``entries.odds_win`` /
-    ``popularity`` を埋めるための per-horse マップを返す。出馬表ページの静的 HTML は
-    オッズ/人気を JS で後挿入するため placeholder ("---.-"/"**") しか持たない。
+    ``popularity`` を補完するための馬番ごとの辞書を返す。出馬表ページではオッズと人気を
+    JS で後から挿入するため、静的 HTML にはプレースホルダ ("---.-"/"**") しかない。
 
     Returns:
-        ``{馬番: (単勝オッズ or None, 人気 or None)}``。status が result/middle
-        でない、または単勝グループが空なら空 dict。
+        ``{馬番: (単勝オッズ or None, 人気 or None)}``。status が result でも
+        middle でもない場合、または単勝グループが空の場合は空 dict。
     """
     if not isinstance(payload, dict) or payload.get("status") not in ("result", "middle"):
         return {}
@@ -142,17 +142,17 @@ def parse_odds_payload(
 
     Args:
         payload: ``json.loads`` 済みのレスポンス dict。
-        accept_live: True のとき発走前のライブ snapshot (``status=="middle"``) も
-            受理する。確定 backfill は False（確定値のみ odds.db に入れる）、当日の
-            ライブ取り込みは True（市場の現在オッズを取る）。
+        accept_live: True のとき発走前のライブスナップショット (``status=="middle"``) も
+            受理する。確定オッズの backfill では False（確定値のみ odds.db に登録する）、
+            当日のライブ取り込みでは True（市場の現在のオッズを取得する）を指定する。
 
     Returns:
         ``(official_datetime, odds)``:
-          - official_datetime: ``data.official_datetime`` 文字列（無ければ None）。
-            確定スナップショットか判定するのに使う。
+          - official_datetime: ``data.official_datetime`` 文字列（なければ None）。
+            確定スナップショットかどうかの判定に使用する。
           - odds: ``{bet_type: {combo: [v1, v2, popularity]}}``。
-            v1/v2 は float（range 券種は min/max、それ以外は v2=0.0）、
-            popularity は int。status が許容外 / odds が空なら ``{}``。
+            v1/v2 は float（オッズに幅のある券種は min/max、それ以外は v2=0.0）、
+            popularity は int。status が受理対象外か、odds が空なら ``{}``。
     """
     _accepted = {"result", "middle"} if accept_live else {"result"}
     if not isinstance(payload, dict) or payload.get("status") not in _accepted:
@@ -177,7 +177,7 @@ def parse_odds_payload(
                 continue
 
             v1 = _to_float(str(raw_val[0]))
-            if v1 is None:  # 未確定/欠損 odds は捨てる（呼び出し側で combo 不在扱い）
+            if v1 is None:  # 未確定/欠損の odds は除外する（呼び出し側では combo なしとして扱う）
                 continue
             v2 = _to_float(str(raw_val[1])) if len(raw_val) > 1 else 0.0
             try:

@@ -10,12 +10,12 @@ import { formatPercent, formatSignedYen, formatYen } from '@/lib/formatters';
 import type { PayoutEntry, RecommendationCandidate } from '@/types/api';
 
 /**
- * 答え合わせ — **推奨買目をそのまま全部買った場合**の収支。
+ * 答え合わせ。**推奨買目をすべてそのまま買った場合**の収支を表示する。
  *
- * 推奨買目のタブの 1 つとして出す。買い目と結果が別の場所にあると、
- * 「どの買い目がどうなったか」を目で往復しないと分からない。
+ * 推奨買目のタブの一つとして表示する。買い目と結果が別の場所にあると、
+ * 「どの買い目がどうなったか」を両方見比べないと分からない。
  *
- * 払戻は `payouts` (100 円あたり) の厳密マッチ。表記ゆれはバックエンドで
+ * 払戻は `payouts` (100 円あたり) との完全一致で求める。表記ゆれはバックエンドで
  * 正規化済み (`core.bet_types.normalize_combo`)。
  */
 interface BetTypeReview {
@@ -70,7 +70,7 @@ export function ResultReviewTab({ candidates, payouts }: ResultReviewTabProps) {
   if (!full) {
     return (
       <p className="py-6 text-sm text-muted-foreground">
-        まだ結果が出ていません。確定するとここに、この買い目をそのまま買った場合の収支が出ます。
+        まだ結果が出ていません。結果が確定すると、この買い目をそのまま買った場合の収支がここに表示されます。
       </p>
     );
   }

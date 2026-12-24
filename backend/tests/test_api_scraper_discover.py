@@ -30,7 +30,7 @@ def _make_race_list_sub_html(race_ids: list[str]) -> str:
 
 
 def _make_no_kaisai_html() -> str:
-    """開催なし日の race_list_sub.html (空の RaceList_Box) を模す。"""
+    """開催の無い日の race_list_sub.html (空の RaceList_Box) を再現する。"""
     return (
         '<div class="RaceList_Body RaceList_Top" id="RaceTopRace">'
         '<div class="RaceList_Box clearfix"></div></div>'
@@ -48,7 +48,7 @@ def _make_html_response(html: str) -> MagicMock:
 def _make_empty_body_response() -> MagicMock:
     """Build a mock response that is HTTP 200 but has an empty body.
 
-    netkeiba はメンテナンス等で 200 + 空ボディを返すことがある (2026-07 実績)。
+    netkeiba はメンテナンス等で 200 + 空ボディを返すことがある (2026-07 に確認)。
     """
     mock_resp = MagicMock()
     mock_resp.raise_for_status = MagicMock()
@@ -118,7 +118,7 @@ class TestDiscoverTodayRaceIds:
     def test_returns_502_with_clear_message_on_empty_body(
         self, api_client: TestClient
     ) -> None:
-        """200 + 空ボディ (メンテナンス等) は明確な detail 付きの 502 を返すこと。"""
+        """200 + 空ボディ (メンテナンス等) には、明確な detail 付きの 502 を返すこと。"""
         with (
             patch(
                 "scraper.discovery.RobotsCache.is_allowed",
@@ -135,7 +135,7 @@ class TestDiscoverTodayRaceIds:
         assert "空のレスポンス" in resp.json()["detail"]
 
     def test_returns_502_on_unrecognized_html(self, api_client: TestClient) -> None:
-        """race_id もRaceList 構造も無い HTML はパース失敗として 502 を返すこと。"""
+        """race_id も RaceList 構造も無い HTML は、解析の失敗として 502 を返すこと。"""
         mock_resp = _make_html_response("<html><body>maintenance</body></html>")
 
         with (
@@ -151,7 +151,7 @@ class TestDiscoverTodayRaceIds:
             resp = api_client.get("/api/scraper/discover_today_race_ids")
 
         assert resp.status_code == 502
-        assert "パース" in resp.json()["detail"]
+        assert "解析" in resp.json()["detail"]
 
     def test_accepts_date_query_param(self, api_client: TestClient) -> None:
         """date クエリパラメータを指定できること。"""
@@ -198,7 +198,7 @@ class TestDiscoverThisWeekendRaceIds:
         )
 
     def _clear_cache(self) -> None:
-        """Module-level discover cache をテスト間でリセットする。"""
+        """モジュールレベルの discover キャッシュをテスト間でリセットする。"""
         from scraper.discovery import _DISCOVER_CACHE
         _DISCOVER_CACHE.clear()
 
@@ -207,7 +207,7 @@ class TestDiscoverThisWeekendRaceIds:
 
     @staticmethod
     def _dispatch_by_date(responses: dict[str, str]):
-        """kaisai_date=YYYYMMDD で応答 HTML を出し分ける AsyncClient.get の side_effect。"""
+        """kaisai_date=YYYYMMDD で応答 HTML を切り替える AsyncClient.get の side_effect。"""
 
         async def _async_get(url: str, *args, **kwargs) -> MagicMock:
             for kaisai_date, html in responses.items():
@@ -220,7 +220,7 @@ class TestDiscoverThisWeekendRaceIds:
     def test_returns_weekend_jra_ids_from_both_days(
         self, api_client: TestClient
     ) -> None:
-        """土・日それぞれの race_list_sub から JRA race_id を union して返す。"""
+        """土・日それぞれの race_list_sub から JRA の race_id を取得し、和集合を返す。"""
         sat = date(2026, 5, 9)
         sun = date(2026, 5, 10)
 
@@ -332,7 +332,7 @@ class TestDiscoverThisWeekendRaceIds:
     def test_returns_502_with_clear_message_on_empty_body(
         self, api_client: TestClient
     ) -> None:
-        """race_list_sub が 200 + 空ボディを返した場合も明確な detail 付き 502。"""
+        """race_list_sub が 200 + 空ボディを返した場合も、明確な detail 付きの 502 を返す。"""
         sat = date(2026, 5, 9)
         sun = date(2026, 5, 10)
 
@@ -353,7 +353,7 @@ class TestDiscoverThisWeekendRaceIds:
         assert "空のレスポンス" in resp.json()["detail"]
 
     def test_caches_result_within_ttl(self, api_client: TestClient) -> None:
-        """初回取得後 TTL 内の 2 回目呼び出しは netkeiba を再 fetch しない。"""
+        """初回取得後、TTL 内の 2 回目の呼び出しでは netkeiba から再取得しない。"""
         sat = date(2026, 5, 9)
         sun = date(2026, 5, 10)
 
@@ -378,11 +378,11 @@ class TestDiscoverThisWeekendRaceIds:
         assert r1.status_code == 200
         assert r2.status_code == 200
         assert r1.json()["race_ids"] == r2.json()["race_ids"] == ["202605090501"]
-        # 2 回目はキャッシュヒットで httpx を 1 回も叩かない
+        # 2 回目はキャッシュヒットとなり、httpx を 1 回も呼び出さない
         assert calls_after_second == calls_after_first
 
     def test_refresh_query_param_bypasses_cache(self, api_client: TestClient) -> None:
-        """?refresh=true は in-process キャッシュを無視して再 fetch する。"""
+        """?refresh=true は in-process キャッシュを無視して再取得する。"""
         sat = date(2026, 5, 9)
         sun = date(2026, 5, 10)
 
@@ -406,5 +406,5 @@ class TestDiscoverThisWeekendRaceIds:
             )
             calls_after_refresh = get_mock.call_count
 
-        # refresh=true は再フェッチするので少なくとも 1 件以上増える
+        # refresh=true では再取得するため、呼び出し回数が 1 回以上増える
         assert calls_after_refresh > calls_after_first

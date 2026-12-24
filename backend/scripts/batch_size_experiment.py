@@ -1,9 +1,9 @@
 """A/B: does batch size (with sqrt-scaled lr) change OOS ROI / hit-rate?
 
 本番構成 (multi loss, 履歴GRU, odds-head, max_epochs 50, monitor=valid_tansho_roi) を
-固定し、batch_size のみ振る統制比較。フレーム/履歴は 1 回だけ構築し全 config で再利用。
-評価は train_nn の held-out test 窓 (train_end 後 valid→test) の実オッズ top-1 単勝 bets
-({odds, won, tansho_ret}) から ROI / 的中率 / 購入オッズ分布 / race-level bootstrap CI。
+固定し、batch_size のみを変える統制比較。フレームと履歴は 1 回だけ構築し、全 config で再利用する。
+評価では train_nn の held-out test 窓 (train_end 後 valid→test) の実オッズ top-1 単勝 bets
+({odds, won, tansho_ret}) から ROI / 的中率 / 購入オッズ分布 / race-level bootstrap CI を計算する。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.batch_size_experiment \
@@ -27,13 +27,13 @@ from ai.training.train_nn import train_nn
 
 
 def _summ(bets, n_boot=2000, seed=0):
-    """test_bets -> ROI / hit / pick-odds 分布 + race-level bootstrap CI。"""
+    """test_bets から ROI / hit / pick-odds 分布と race-level bootstrap CI を計算する。"""
     if not bets:
         return None
     rets = np.array([b["tansho_ret"] for b in bets], dtype=float)  # =odds if won else 0
     odds = np.array([b["odds"] for b in bets], dtype=float)
     won = np.array([1.0 if b["won"] else 0.0 for b in bets])
-    # オッズ欠損 (NaN) のベットは価格付け不能 → ROI 計算から除外 (nan-safe)。
+    # オッズ欠損 (NaN) のベットは払戻を計算できないため、ROI の計算から除外する (nan-safe)。
     valid = ~np.isnan(rets)
     rets = rets[valid]
     roi = float(rets.mean()) if len(rets) else float("nan")

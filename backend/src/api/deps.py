@@ -30,11 +30,11 @@ def get_session(
 
 
 def get_odds_engine(request: Request) -> Engine:
-    """odds.db の Engine。lifespan が設定済みならそれを使い、無ければ遅延生成する。
+    """odds.db の Engine。lifespan で設定済みならその Engine を返し、無ければ遅延生成する。
 
-    lifespan startup が（reload のタイミング等で）app.state.odds_engine を設定し
-    損ねても 500 にならないよう、ここで idempotent に生成して app.state へキャッシュ
-    する。create_app() を lifespan 無しで使うテスト経路にも耐える。
+    reload のタイミングなどで lifespan startup が app.state.odds_engine を設定
+    できなかった場合も 500 にならないよう、ここで冪等に生成して app.state にキャッシュする。
+    create_app() を lifespan 無しで使用するテストでも動作する。
     """
     state = request.app.state
     engine = getattr(state, "odds_engine", None)
@@ -66,7 +66,7 @@ def get_job_registry(request: Request) -> JobRegistry:
 
 
 def get_or_404[T](session: Session, model: type[T], pk: object, label: str | None = None) -> T:
-    """`session.get(model, pk)` の結果が None なら 404 を投げる。"""
+    """`session.get(model, pk)` の結果が None なら 404 を返す。"""
     obj = session.get(model, pk)
     if obj is None:
         name = label or model.__name__
@@ -75,7 +75,7 @@ def get_or_404[T](session: Session, model: type[T], pk: object, label: str | Non
 
 
 def build_inference_frame_or_404(session: Session, race_id: str) -> pd.DataFrame:
-    """`build_inference_frame` の API ラッパ。Race 不在 / entry 0 を 404 に変換する。"""
+    """`build_inference_frame` の API ラッパ。Race が無い場合と entry が 0 件の場合を 404 に変換する。"""
     try:
         frame = build_inference_frame(session, race_id)
     except ValueError as exc:

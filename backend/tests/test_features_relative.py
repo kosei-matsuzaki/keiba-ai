@@ -182,7 +182,7 @@ def test_empty_entries_returns_empty_dict():
 
 
 def test_pace_features_absent_without_early_positions(rel_engine):
-    """early_position_ratios 未指定なら projected_pace / pace_fit は出ない (B2 off)。"""
+    """early_position_ratios が未指定なら projected_pace / pace_fit は追加されない (B2 off)。"""
     entries = _get_entries(rel_engine)
     result = compute_within_race_features(entries)
     for feats in result.values():
@@ -200,7 +200,7 @@ def test_projected_pace_is_front_runner_share(rel_engine):
 
 
 def test_pace_fit_sign_front_vs_closer(rel_engine):
-    """先行馬 (脚質<mean) は pace_fit 負、追込馬 (脚質>mean) は正。"""
+    """pace_fit は、先行馬 (脚質<mean) では負、追込馬 (脚質>mean) では正になる。"""
     entries = _get_entries(rel_engine)
     styles = {"H001": 0.1, "H002": 0.5, "H003": 0.8, "H004": 0.2}
     result = compute_within_race_features(entries, early_position_ratios=styles)
@@ -211,7 +211,7 @@ def test_pace_fit_sign_front_vs_closer(rel_engine):
 
 
 def test_pace_fit_nan_for_missing_style(rel_engine):
-    """脚質が NaN の馬は pace_fit NaN だが projected_pace は field 共通値。"""
+    """脚質が NaN の馬は pace_fit が NaN になるが、projected_pace は全馬共通の値になる。"""
     entries = _get_entries(rel_engine)
     styles = {"H001": 0.1, "H002": 0.5, "H003": 0.8}  # H004 missing
     result = compute_within_race_features(entries, early_position_ratios=styles)

@@ -17,14 +17,14 @@ def make_engine(db_path: Path) -> Engine:
     """Create a SQLite engine with FK enforcement, WAL, and 30s busy_timeout.
 
     busy_timeout: 並行する書き込みジョブ (例: 長時間 ingest 中の simulation_runs
-    INSERT) で 「database is locked」 になりがちなので、待機を 5 → 30 秒に
-    伸ばして安定させる。
+    INSERT) で「database is locked」が発生しやすいため、待機時間を 5 秒から 30 秒に
+    延ばして安定させる。
 
-    pool sizing: bulk predictions など長時間 1 session を握るハンドラと、
-    auto-shutuba / auto-odds 自動発射などの BackgroundTask が並走すると
-    デフォルト (5+10) では枯渇するため余裕を持たせる。pool_pre_ping で
-    死活確認し、reload 後の腐ったコネクションを掴まないようにする。
-    SQLite + WAL は読み取り並行可能なのでサイズを上げても安全。
+    pool sizing: bulk predictions など 1 session を長時間占有するハンドラと、
+    自動実行される auto-shutuba / auto-odds などの BackgroundTask が並走すると、
+    デフォルト (5+10) では枯渇するため余裕を持たせる。また、pool_pre_ping で
+    死活確認し、reload 後に切断済みのコネクションを使用しないようにする。
+    SQLite + WAL では並行して読み取れるため、サイズを上げても安全。
     """
     url = f"sqlite:///{db_path}"
     engine = create_engine(

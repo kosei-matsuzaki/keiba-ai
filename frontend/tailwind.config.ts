@@ -4,21 +4,21 @@ export default {
   darkMode: ['class'],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
-    // fontSize は extend ではなく **丸ごと差し替え**。規定の 6 段
-    // (docs/ui-style.md「字の尺度」) 以外を書けなくするための仕掛けで、
-    // text-xl / text-2xl はクラスごと生成されなくなる。
-    // 6 段目の 26px は .text-kpi (globals.css) — 等幅・太さ・字間まで含む型なので
-    // サイズだけのユーティリティにはしない。
+    // fontSize は extend ではなく**全体を差し替えている**。規定の 6 段
+    // (docs/ui-style.md「字の尺度」) 以外を使用できないようにするためで、
+    // text-xl / text-2xl はクラス自体が生成されなくなる。
+    // 6 段目の 26px は .text-kpi (globals.css) で定義する。等幅・太さ・字間まで
+    // 含む型のため、サイズのみのユーティリティにはしない。
     // base (16px) は**節の見出し専用**。本文 (14) とページ見出し (18) の間に段が
-    // 無かったため、Settings は text-sm font-medium、Model は text-label-ja (11px) と
-    // 画面ごとに別の逃げ方をしていた。穴があると回避が増えるので段のほうを足した。
-    // borderRadius も extend ではなく差し替え。角丸は 2px の 1 値だけで、
+    // 無かったため、Settings は text-sm font-medium、Model は text-label-ja (11px) と、
+    // 画面ごとに異なる代用をしていた。段が欠けていると代用が増えるため、段を追加した。
+    // borderRadius も extend ではなく差し替えている。角丸は 2px の 1 値のみで、
     // ピル (バッジ) の rounded-full が唯一の例外 (docs/ui-style.md「角丸」)。
-    // extend に置くと Tailwind 既定の rounded-lg (8px) 等が生き残り、
-    // 名前だけ違う中間値が生えてくる。DEFAULT も 2px に寄せて、
-    // 素の `rounded` が別の値を指す抜け道を塞ぐ。
-    // shadcn 既定の引き算スケール (sm = radius - 4px) を使わないのは、
-    // --radius が 2px だと calc(2px - 4px) が負値になり指定ごと無効になるため。
+    // extend に定義すると Tailwind 既定の rounded-lg (8px) 等が残り、
+    // 名前だけが異なる中間の値も使用できてしまう。DEFAULT も 2px にそろえ、
+    // 接尾辞の無い `rounded` が別の値になることを防ぐ。
+    // shadcn 既定の引き算のスケール (sm = radius - 4px) を使用しないのは、
+    // --radius が 2px だと calc(2px - 4px) が負値になり、指定自体が無効になるため。
     borderRadius: {
       none: '0',
       DEFAULT: 'var(--radius)',
@@ -49,8 +49,8 @@ export default {
           DEFAULT: 'hsl(var(--muted))',
           foreground: 'hsl(var(--muted-foreground))',
         },
-        // --subtle-foreground は globals.css に定義済みだが Tailwind 側に
-        // 露出していなかったため text-subtle-foreground が効いていなかった。
+        // --subtle-foreground は globals.css に定義済みだったが、Tailwind 側に
+        // 登録していなかったため、text-subtle-foreground が無効になっていた。
         subtle: {
           foreground: 'hsl(var(--subtle-foreground))',
         },
@@ -94,9 +94,9 @@ export default {
         mono: ['var(--font-mono)'],
       },
       keyframes: {
-        // Skeleton 用の柔らかい fade — Tailwind デフォルトの animate-pulse は
-        // 0.5 → 1.0 → 0.5 で目立つので、0.6 → 1.0 → 0.6 に範囲を狭めて
-        // duration も少し長めに (1.8s) する。
+        // Skeleton 用の控えめなフェード。Tailwind 既定の animate-pulse は不透明度が
+        // 0.5 → 1.0 → 0.5 と変化して目立つため、0.6 → 1.0 → 0.6 に範囲を狭め、
+        // duration も少し長く (1.8s) している。
         'skeleton-shimmer': {
           '0%, 100%': { opacity: '1' },
           '50%': { opacity: '0.6' },

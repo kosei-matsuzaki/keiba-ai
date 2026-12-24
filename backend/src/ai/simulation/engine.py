@@ -6,7 +6,7 @@ aggregates ROI / hit-rate by bet_type / race_class / course.
 
 This is the engine behind the Ledger 「シミュレーション」 tab.
 
-買い方と入力は `simulate_active_model` の docstring。
+買い方と入力は `simulate_active_model` の docstring を参照。
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ log = get_logger(__name__)
 
 
 
-# 単勝 / 複勝 / 連系 すべての券種を simulation 対象とする
+# 単勝 / 複勝 / 連系のすべての券種を simulation の対象とする
 DEFAULT_BET_TYPES: list[str] = list(COMBINATION_BET_TYPES)
 
 
@@ -96,9 +96,9 @@ class GroupStats:
 class ProfitPoint:
     """損益推移グラフ用の 1 日分のスナップショット。
 
-    **0 から始まる累計損益**を持つ。元手の額はシミュレーションに要らない
-    (賭け金は 1 レースの予算と確信度だけで決まり、資金繰りに依存しない) ので、
-    見たいのは「プラスかマイナスか」だけである。
+    **0 から始まる累計損益**を持つ。賭け金は 1 レースの予算と確信度のみで決まり、
+    資金繰りに依存しない。そのためシミュレーションに元手の額は不要で、
+    確認したいのは「プラスかマイナスか」のみである。
     """
 
     date: str           # YYYY-MM-DD
@@ -132,15 +132,15 @@ class SimulationResult:
     by_race_class: list[GroupStats] = field(default_factory=list)
     by_course: list[GroupStats] = field(default_factory=list)
     profit_timeseries: list[ProfitPoint] = field(default_factory=list)
-    #: この run が**どの条件で走ったか**。設定を変えて回し直したとき、過去の run が
-    #: 何の条件だったか分からなくなるのを防ぐ (確率モデルの有無・確信度のしきい値・
+    #: この run を**どの条件で実行したか**。設定を変えて再実行したとき、過去の run の
+    #: 条件が分からなくなるのを防ぐ (確率モデルの有無・確信度のしきい値・
     #: 履歴の無いレースの除外・券種・1 点あたりの金額は、いずれも結果を大きく変える)。
     conditions: dict = field(default_factory=dict)
     #: 期間中の累計損益の最小値 (マイナスになりうる)。
     trough_profit: int = 0
-    #: 途中で止まらずに回すのに必要だった資金 (= −trough_profit、下限 0)。
-    #: 賭け金は資金繰りに依存しないので破産は起きないが、「どれだけ沈む時期が
-    #: あったか」は運用上の情報として残す。
+    #: 途中で資金を切らさず買い続けるために必要だった額 (= −trough_profit、下限 0)。
+    #: 賭け金は資金繰りに依存しないため破産は起きないが、「損失が最大でどこまで
+    #: 膨らんだか」は運用上の情報として残す。
     required_capital: int = 0
 
     def as_dict(self) -> dict:
@@ -177,9 +177,9 @@ class SimulationResult:
 # ---------------------------------------------------------------------------
 
 
-# 連系 (馬連 / ワイド / 馬単 / 三連複 / 三連単) の miss を最大何件 log する か。
-# KEIBA_DEBUG_SIM_MISSES=1 のときのみ有効。0% hit_rate の根本原因が
-# combo 表記不一致なのか pure miss なのかを切り分けるための診断ログ。
+# 連系 (馬連 / ワイド / 馬単 / 三連複 / 三連単) の miss を最大何件 log に出力するか。
+# KEIBA_DEBUG_SIM_MISSES=1 のときのみ有効。hit_rate が 0% になる根本原因が
+# combo の表記の不一致か、単なる不的中かを切り分けるための診断ログ。
 _DEBUG_MISSES_LIMIT = 20
 _debug_misses_emitted = 0
 
@@ -220,13 +220,13 @@ def _settle_candidates(
         payout = 0.0
 
         if cand.bet_type == "単勝":
-            # combo は post_position 文字列。winner と一致したら hit
+            # combo は post_position の文字列。winner と一致すれば hit
             if winner_pp is not None and cand.combo == str(winner_pp):
                 hit = True
                 odds = tan_odds.get(cand.combo, 0.0)
                 payout = cand.stake * odds
         elif cand.bet_type == "複勝":
-            # combo は post_position 文字列。top-3 にいたら hit
+            # combo は post_position の文字列。top-3 に含まれれば hit
             try:
                 pp = int(cand.combo)
             except (ValueError, TypeError):
@@ -242,9 +242,9 @@ def _settle_candidates(
                 hit = True
                 payout = cand.stake * confirmed
             elif debug_misses and _debug_misses_emitted < _DEBUG_MISSES_LIMIT:
-                # combo 表記の不一致 vs 純粋な miss を切り分ける診断 log。
-                # past_odds[bet_type] の登録 combo を最大 3 件並べて、cand.combo
-                # がそれと比較して妥当かどうかを目視できるようにする。
+                # combo の表記の不一致か、単なる不的中かを切り分ける診断 log。
+                # past_odds[bet_type] に登録された combo を最大 3 件出力し、
+                # cand.combo の表記が妥当かどうかを目視で比較できるようにする。
                 _debug_misses_emitted += 1
                 bet_keys = list(past_odds.get(cand.bet_type, {}).keys())
                 top3_pps = [finish_to_pp.get(p) for p in (1, 2, 3)]
@@ -287,22 +287,22 @@ def simulate_active_model(
     bundle: ModelBundle | None = None,
     bet_sink: list[dict] | None = None,
 ) -> SimulationResult:
-    """**RACE 画面の予想を全レースでやったらどうなるか**を測る。
+    """**RACE 画面の予想どおりに全レースを買った場合の結果**を評価する。
 
     買い方は推奨買目 API と同一 (`recommend_for_race`)。賭け金は資金繰りに
     依存させない:
 
-      - 入力は **1 レースに使う上限** (`race_budget`) だけ。初期資産・賭け金の
+      - 入力は **1 レースに使う上限** (`race_budget`) のみ。初期資産・賭け金の
         決め方・戦略プリセットは持たない
-      - 予算は上限であって使い切る目標ではない。実際に賭ける額は複勝の確信度と
-        連系の的中確率の下限が決める (レースごとに変わる)
+      - 予算は上限であり、使い切る目標ではない。実際に賭ける額は複勝の確信度と
+        連系の的中確率の下限で決まる (レースごとに変わる)
       - 資産ではなく **0 から始まる累計損益**を返す
 
-    以前は初期資産から複利で回していたが、払戻 1.0 未満の券種を数百レース買うと
-    資産が尽きて賭け金が下限に張り付き、**以降を実質評価しなくなる**。回収率は
-    Σpayout/Σstake = 賭け金の重み付き平均なので、破産すると「早い時期の大きい
-    賭け金」に偏った数字になる。実際にこれで「連系は点数が少なく測定不能」と
-    誤って結論していた (定額で測り直したら十分測れた)。
+    以前は初期資産から複利で運用していたが、回収率 1.0 未満の券種を数百レース買うと
+    資産が尽きて賭け金が下限のままになり、**以降のレースを実質的に評価しなくなる**。
+    回収率は Σpayout/Σstake (賭け金による重み付き平均) のため、破産すると「早い時期の
+    大きい賭け金」に偏った数字になる。実際に、これが原因で「連系は点数が少なく測定不能」
+    と誤って結論していた (定額で再計測すると十分に測定できた)。
 
     Args:
         session: SQLAlchemy session bound to the keiba DB.
@@ -312,18 +312,18 @@ def simulate_active_model(
         race_budget: 1 レースに使ってよい上限 (円)。**使い切る目標ではない。**
         enabled_bet_types: 対象券種。None なら全種。
         min_hit_prob_by_bet_type: 連系を買う的中確率の下限 (券種ごと)。
-            None なら既定値。**連系の点数はこれだけで決まる。**
+            None なら既定値。**連系の点数はこの下限のみで決まる。**
         probability_model_path: 確率専用モデル (proper scoring rule で学習) の
             ディレクトリ。指定すると (a) 本命の 3 着内率が place_min_confidence
             未満のレースでは**複勝を買わない**、(b) 買うレースでは確信度に応じて
-            複勝の点数を変える、(c) **連系の確率もそこから導出する**。
+            複勝の点数を変える、(c) **連系の確率もこのモデルから導出する**。
             買う馬は変えない (`ai/inference/confidence.py` に実測の根拠)。
-        place_min_confidence: 上のしきい値 (既定 0.60 = 3 着内率)。
+        place_min_confidence: 上記 (a) のしきい値 (既定 0.60 = 3 着内率)。
         win_min_odds: 単勝を買うオッズの下限。**呼び出し側が settings の値を
-            渡すこと。** 既定のまま呼ぶと RACE 画面より低い線で買うので、
-            シミュレーションだけが Settings に追従しない。
-        top_k_combinations: 券種ごとに候補へ残す通り数 (EV 順に打ち切る)。
-            RACE 画面と同じ値にしておく (`DEFAULT_TOP_K_COMBINATIONS`)。
+            渡すこと。** 既定のまま呼ぶと RACE 画面より低い下限で買うため、
+            シミュレーションにのみ Settings の値が反映されない。
+        top_k_combinations: 券種ごとに候補として残す組合せの上限 (EV の高い順に残す)。
+            RACE 画面と同じ値にする (`DEFAULT_TOP_K_COMBINATIONS`)。
 
     Returns:
         SimulationResult with summary, by_bet_type, by_race_class, by_course,
@@ -394,9 +394,9 @@ def simulate_active_model(
     result.n_races = len(race_ids)
     log.info("Simulating %d races...", result.n_races)
 
-    # 累計損益を 0 から積む。賭け金は残高に依存しないので破産は起きない
-    # (= 途中で評価が止まらない)。マイナスの最小値は「途中で止まらずに回すのに
-    # 必要だった資金」として残す。
+    # 累計損益を 0 から積算する。賭け金は残高に依存しないため破産は起きず、
+    # 評価が途中で止まらない。累計損益の最小値は「途中で資金を切らさず買い続ける
+    # ために必要だった額」として残す。
     n_skipped_place = 0
     trough_profit = 0
     current_profit = 0
@@ -404,9 +404,9 @@ def simulate_active_model(
     # 日次バケット: その日の累計 stake / payout / 最後の race 終了時の累計損益。
     daily_buckets: dict[str, dict[str, float | int]] = {}
 
-    # odds.db の実オッズで EV 選択を実測ベースにする。未 backfill のレースは
-    # load_race_odds が {} を返し、従来の Plackett-Luce 推定へフォールバックする
-    # （後方互換）。読み取り専用なので close は loop 後にまとめて行う。
+    # odds.db の実オッズを使用し、EV による選択を実測値に基づいて行う。未 backfill の
+    # レースは load_race_odds が {} を返し、従来の Plackett-Luce 推定へフォールバックする
+    # （後方互換）。読み取り専用のため、close は loop 後にまとめて行う。
     odds_engine = make_odds_engine()
     init_odds_db(odds_engine)
     odds_session = Session(bind=odds_engine)
@@ -428,8 +428,8 @@ def simulate_active_model(
         pp_map = dict(zip(race_frame["horse_id"].values, race_frame["post_position"].values, strict=True))
         preds["post_position"] = preds["horse_id"].map(pp_map)
 
-        # 確信度 (確率専用モデルが指定されているときだけ)。単勝は買う/買わないの
-        # 判定には使わず、点数だけを動かす。複勝は可否と厚みの両方に使う。
+        # 確信度 (確率専用モデルが指定されているときのみ)。単勝は買う/買わないの
+        # 判定には使用せず、点数のみを変える。複勝は買うかどうかと点数の両方に使用する。
         race_types = types
         place_conf: float | None = None
         win_conf: float | None = None
@@ -446,7 +446,7 @@ def simulate_active_model(
                 race_types = [b for b in types if b != "複勝"]
                 n_skipped_place += 1
             else:
-                # 買うと決めた後の厚み。確信度の高いレースに厚く賭ける。
+                # 買うと判定した後の点数に使用する。確信度の高いレースほど厚く賭ける。
                 place_conf = conf
 
         # Combination predictions + odds (with implied fill)
@@ -463,7 +463,7 @@ def simulate_active_model(
                 race_odds_sources=race_odds_sources,
             )
             if prob_bundle is not None:
-                # 連系だけ確率モデル由来に差し替える (単勝・複勝の候補は active のまま)
+                # 連系のみ確率モデル由来に差し替える (単勝・複勝の候補は active のまま)
                 combos_by_type = merge_combination_sources(
                     combos_by_type,
                     _combinations_from_base(
@@ -480,8 +480,8 @@ def simulate_active_model(
             log.warning("predict_race_with_combinations failed for %s: %s", race_id, exc)
             continue
 
-        # **点数は確信度から決める** (RACE 画面と同じ `points_for_confidence`)。
-        # 1 点 = 100 円。連系は 1 組合せ 1 点で、何点買うかは的中確率の下限が決める。
+        # **点数は確信度から決定する** (RACE 画面と同じ `points_for_confidence`)。
+        # 1 点 = 100 円。連系は 1 組合せ 1 点で、何点買うかは的中確率の下限で決まる。
         points = {
             "単勝": points_for_confidence("単勝", win_conf),
             "複勝": points_for_confidence("複勝", place_conf),
@@ -536,8 +536,8 @@ def simulate_active_model(
             rec.candidates, race_id, finish_to_pp, past_odds
         )
 
-        # 累計損益の更新。0 スタートなので、そのままプラス / マイナスを表す。
-        # NaN / Inf ガード: odds が壊れた値だと payout が NaN になり得るので 0 に丸める。
+        # 累計損益の更新。0 から始まるため、そのままプラス / マイナスを表す。
+        # NaN / Inf 対策: odds が不正な値だと payout が NaN になり得るため、0 とする。
         race_invested = sum(int(s["stake"]) for s in settlements)
         race_payout_raw = sum(float(s["payout"]) for s in settlements)
         race_payout = race_payout_raw if math.isfinite(race_payout_raw) else 0.0
@@ -545,7 +545,7 @@ def simulate_active_model(
         trough_profit = min(trough_profit, current_profit)
         peak_profit = max(peak_profit, current_profit)
 
-        # 日次バケット update (race の date 単位で集約)
+        # 日次バケットの更新 (race の date 単位で集約)
         race_date_str = (
             str(race_frame["date"].iloc[0])
             if "date" in race_frame.columns and not race_frame.empty
@@ -559,11 +559,11 @@ def simulate_active_model(
             bucket["invested"] = int(bucket["invested"]) + race_invested
             bucket["payout"] = float(bucket["payout"]) + race_payout
             bucket["n_bets"] = int(bucket["n_bets"]) + len(settlements)
-            # 同一日内の race は順次処理されるので、最後の race 後の損益が残る
+            # 同じ日の race は順次処理されるため、最後の race 後の損益が残る
             bucket["profit_at_end"] = current_profit
 
         for s in settlements:
-            # NaN を 0 として扱う (集計 / pydantic int 化で落ちないため)
+            # NaN を 0 として扱う (集計 / pydantic の int 変換でエラーになるのを防ぐため)
             s_payout = (
                 float(s["payout"])
                 if math.isfinite(float(s["payout"]))
@@ -616,7 +616,7 @@ def simulate_active_model(
         log.info(
             "skipped 複勝 in %d races (confidence < %.2f)", n_skipped_place, place_min_confidence
         )
-    # 累計損益の最小値 (= その額だけ沈んだ時期があった)。
+    # 累計損益の最小値 (マイナスなら、その額まで損失が膨らんだ時期があったことを示す)。
     result.trough_profit = trough_profit
     result.required_capital = max(0, -trough_profit)
     result.n_settled_races = n_settled
@@ -632,7 +632,7 @@ def simulate_active_model(
     result.by_course = sorted(
         course_groups.values(), key=lambda g: g.invested, reverse=True
     )
-    # 日次の損益推移を date 昇順で list 化 (グラフ用)
+    # 日次の損益推移を date の昇順で list にする (グラフ用)
     result.profit_timeseries = [
         ProfitPoint(
             date=d,

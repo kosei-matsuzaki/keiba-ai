@@ -6,13 +6,13 @@ import { cn } from '@/lib/cn';
 import type { BetType } from '@/types/api';
 
 /**
- * このレースだけの上書き。未設定の項目は Settings の既定値が使われる。
+ * このレースのみに適用する上書き設定。未設定の項目には Settings の既定値を使用する。
  *
- * 操作できるのは「このレースに使う上限」と「買う馬券」の 2 つだけ。
+ * 操作できるのは「このレースに使う上限」と「買う馬券」の 2 つのみ。
  *
  * **「狙い方」(上位何頭で買い目を組むか) は廃止した。** 買うかどうかは確信度の
- * 下限が決めるので、頭数を広げても線を超えない買い目が候補に増えるだけで、
- * 買い目そのものは変わらない。選べるのに何も起きない選択肢になっていた。
+ * 下限で決まるため、頭数を広げても下限に届かない候補が増えるだけで、
+ * 買い目そのものは変わらない。選んでも結果が変わらない選択肢になっていた。
  */
 export interface RecommendationOverrides {
   /** このレースに使う上限 (円)。 */
@@ -28,7 +28,7 @@ interface RecommendationParamsBarProps {
 export function RecommendationParamsBar({ value, onChange }: RecommendationParamsBarProps) {
   const { data: settings } = useSettings();
 
-  // 券種は設定で絞らない。既定は全券種で、ここでは「このレースだけ」外せる。
+  // 券種は設定では絞り込まない。既定は全券種で、ここではこのレースに限り外せる。
   const defaultBetTypes = ALL_BET_TYPES as readonly BetType[];
   const defaultBudget = settings?.race_budget ?? null;
 
@@ -39,7 +39,7 @@ export function RecommendationParamsBar({ value, onChange }: RecommendationParam
     const next = selected.includes(betType)
       ? selected.filter((t) => t !== betType)
       : [...selected, betType];
-    // 全部外すと候補が空になるので、最後の 1 つは外させない
+    // すべて外すと候補が空になるため、最後の 1 つは外せないようにする
     if (next.length === 0) return;
     onChange({ ...value, bet_types: next });
   }

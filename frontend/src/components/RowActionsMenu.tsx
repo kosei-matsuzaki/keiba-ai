@@ -6,18 +6,18 @@ import { useAnchoredPosition } from '@/hooks/useAnchoredPosition';
 import { cn } from '@/lib/cn';
 
 /**
- * 行の操作を三点リーダーに畳むメニュー。
+ * 行の操作を三点リーダーにまとめるメニュー。
  *
- * ボタンを 5 つ横に並べると、行の主役 (数字) より操作の方が目立ってしまう。
- * **操作は探せば見つかればよい**ので、普段は「⋯」1 つに畳む。
+ * ボタンを 5 つ横に並べると、行の中で最も重要な数値より操作の方が目立ってしまう。
+ * **操作は探せば見つかる程度でよい**ため、通常は「⋯」1 つにまとめておく。
  */
 export interface RowAction {
   label: string;
   onSelect: () => void;
   disabled?: boolean;
-  /** 選べない理由や補足。項目の下に小さく出す。 */
+  /** 選べない理由や補足。項目の下に小さく表示する。 */
   hint?: string;
-  /** 破壊的な操作 (削除) は色を変え、区切りの下に置く。 */
+  /** 破壊的な操作 (削除) は色を変え、区切り線の下に置く。 */
   tone?: 'default' | 'destructive';
 }
 
@@ -29,18 +29,18 @@ export function RowActionsMenu({
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  /** キーボードで動かしている項目。-1 = まだ触っていない。 */
+  /** キーボードで選択中の項目。-1 は未選択。 */
   const [active, setActive] = useState(-1);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const hintId = useId();
-  // 右端に寄せる。表の右端の列に出るので、左揃えだと画面外へ出る。
-  // 画面下寄りの行では上に出る (下に描くと見切れる)。
+  // 右端に揃える。表の右端の列に表示するため、左揃えだと画面外にはみ出す。
+  // 画面下寄りの行では上側に表示する (下側に描画すると見切れる)。
   const pos = useAnchoredPosition(triggerRef, menuRef, open, { align: 'end', gap: 4 });
 
   // 破壊的な操作は必ず最後にまとめる。並び順を呼び出し側に委ねると、
-  // 「削除」が真ん中に来た行と来ない行ができて手が滑る。
+  // 「削除」が途中に来る行と来ない行ができ、誤操作につながる。
   const ordered = [
     ...actions.filter((a) => a.tone !== 'destructive'),
     ...actions.filter((a) => a.tone === 'destructive'),
@@ -50,11 +50,11 @@ export function RowActionsMenu({
   function close(focusTrigger = true) {
     setOpen(false);
     setActive(-1);
-    // 閉じたあとフォーカスが body に落ちると、Tab の位置が先頭に戻る。
+    // 閉じたあとフォーカスが body に移ると、Tab の位置が先頭に戻る。
     if (focusTrigger) triggerRef.current?.focus();
   }
 
-  /** 使える項目だけを行き来する (無効な項目で止まると進めなくなる)。 */
+  /** 有効な項目の間だけを移動する (無効な項目で止まると進めなくなる)。 */
   function move(from: number, step: number) {
     const n = ordered.length;
     for (let i = 1; i <= n; i += 1) {
@@ -76,7 +76,7 @@ export function RowActionsMenu({
   }, [open]);
 
   // 矢印で選んだ項目に実際のフォーカスを移す。role="menu" の読み上げは
-  // 「n 個中 k 個目」を出すので、視覚的な強調だけでは足りない。
+  // 「n 個中 k 個目」を伝えるため、視覚的な強調だけでは足りない。
   //
   useEffect(() => {
     if (open && active >= 0) itemRefs.current[active]?.focus();
@@ -140,9 +140,9 @@ export function RowActionsMenu({
             role="menu"
             aria-label={label}
             onKeyDown={onMenuKeyDown}
-            // fixed + portal。表は横スクロールする枠の中にあるので、absolute だと
-            // 右端の行で切れる。画面下寄りの行では上に出る。寸法を測ってから
-            // 位置を決めるので、決まるまでは隠したまま描く。
+            // fixed + portal で表示する。表は横スクロールする枠の中にあるため、absolute だと
+            // 右端の行で切れる。画面下寄りの行では上側に表示する。寸法を計測してから
+            // 位置を決めるため、決まるまでは非表示のまま描画する。
             style={{ top: pos.top, left: pos.left, visibility: pos.ready ? undefined : 'hidden' }}
             className={cn(
               'fixed z-50 min-w-[12rem] overflow-hidden rounded-sm border border-border',
@@ -151,7 +151,7 @@ export function RowActionsMenu({
           >
             {ordered.map((a, i) => (
               <div key={a.label}>
-                {/* 破壊的な操作の手前にだけ区切りを 1 本。誤って押す距離を作る。 */}
+                {/* 破壊的な操作の手前にのみ区切り線を 1 本入れ、押し間違えないように間隔を空ける。 */}
                 {i === firstDestructive && i > 0 && (
                   <div role="separator" className="my-1 h-px bg-border" />
                 )}
@@ -161,7 +161,7 @@ export function RowActionsMenu({
                   role="menuitem"
                   tabIndex={-1}
                   disabled={a.disabled}
-                  // 名前は操作そのものだけ。hint まで名前に入れると
+                  // 読み上げ名は操作名のみにする。hint まで含めると
                   // 「Activate このモデルで買い目を決めるようにする」になる。
                   aria-label={a.label}
                   aria-describedby={a.hint ? `${hintId}-${i}` : undefined}
@@ -178,8 +178,8 @@ export function RowActionsMenu({
                   )}
                 >
                   <span className="text-sm">{a.label}</span>
-                  {/* 選べない理由は畳まずその場に出す。ここを `title` に入れていた
-                      ころは、押せない理由がホバーしないと分からなかった。 */}
+                  {/* 選べない理由は省略せず、その場に表示する。以前は `title` に入れていて、
+                      ホバーしないと押せない理由が分からなかった。 */}
                   {a.hint && (
                     <span
                       id={`${hintId}-${i}`}

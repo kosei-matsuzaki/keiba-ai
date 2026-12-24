@@ -10,7 +10,7 @@ import { Settings } from '../routes/Settings';
 
 // Mock entire API module so no real network calls are made
 vi.mock('../lib/api', () => ({
-  // カレンダー / 取込状況 / 取込パネルが使う
+  // カレンダー / 取り込み状況 / 取り込みパネルが使用する
   fetchDataCoverage: vi.fn().mockResolvedValue({
     first_date: '2015-01-04',
     last_date: '2026-08-22',
@@ -22,11 +22,11 @@ vi.mock('../lib/api', () => ({
   }),
   fetchRacesCalendar: vi.fn().mockResolvedValue({ days: [] }),
   fetchJob: vi.fn(),
-  // App シェルがマウント時に warm-up で fetchHealth() を fire-and-forget する
+  // App シェルはマウント時に、ウォームアップとして fetchHealth() を呼び出す (応答は待たない)
   fetchHealth: vi.fn().mockResolvedValue({ status: 'ok', version: 'test', db_path: '' }),
   fetchMetricsSummary: vi.fn().mockResolvedValue({}),
   fetchUpcomingRaces: vi.fn().mockResolvedValue({ races: [] }),
-  // UpcomingRaces (useThisWeekendRaces) が使う
+  // UpcomingRaces (useThisWeekendRaces) が使用する
   fetchThisWeekendRaces: vi.fn().mockResolvedValue({ races: [] }),
   fetchRacesByDate: vi.fn().mockResolvedValue({ races: [] }),
   fetchRaceDetail: vi.fn().mockRejectedValue(new Error('404')),
@@ -92,9 +92,9 @@ beforeEach(() => {
 });
 
 describe('Routing', () => {
-  it('最初に出るのは Race 画面 (/race)', async () => {
+  it('最初に表示されるのは Race 画面 (/race)', async () => {
     renderAt('/race');
-    // 見出しは選択中の日 (今週末が無ければ今日)。曜日つきの M/D 形式。
+    // 見出しは選択中の日 (今週末のレースがなければ今日)。曜日付きの M/D 形式。
     expect(await screen.findByText('Race')).toBeInTheDocument();
   });
 
@@ -108,8 +108,8 @@ describe('Routing', () => {
     expect(await screen.findByRole('heading', { name: 'レース詳細' })).toBeInTheDocument();
   });
 
-  it.each(['upcoming', 'past', 'ingest'])('旧 /%s は /race へ redirect する (ブックマーク互換)', async (path) => {
-    // 実際のルート定義を見る。ここだけテスト用の複製ではなく本物を確かめたい。
+  it.each(['upcoming', 'past', 'ingest'])('旧 /%s は /race へリダイレクトする (ブックマークとの互換性を保つ)', async (path) => {
+    // ここではテスト用に複製したルートではなく、実際のルート定義を検証する。
     const { router: appRouter } = await import('../router');
     const child = appRouter.routes[0].children?.find((r) => r.path === path);
     expect(child).toBeDefined();
@@ -125,14 +125,14 @@ describe('Routing', () => {
     ['/races', {}, '/race'],
     ['/races/202406010101?date=2024-06-01', { race_id: '202406010101' },
       '/race/202406010101?date=2024-06-01'],
-  ])('旧 %s は %s へ送る (?date= と race_id を落とさない)', async (from, params, to) => {
-    // 素の <Navigate to="/race"> はクエリを捨てるので、選んでいた日が消える。
+  ])('旧 %s は %s へリダイレクトする (?date= と race_id を保持する)', async (from, params, to) => {
+    // <Navigate to="/race"> だけではクエリが失われ、選択していた日が引き継がれない。
     const { racesToRaceLoader } = await import('../router');
     const res = racesToRaceLoader({ request: new Request(`http://localhost${from}`), params });
     expect((res as Response).headers.get('Location')).toBe(to);
   });
 
-  it('/ は /race へ送る (画面に呼び名を 2 つ作らない)', async () => {
+  it('/ は /race へリダイレクトする (同じ画面に 2 つの呼び名を付けない)', async () => {
     const { router: appRouter } = await import('../router');
     const index = appRouter.routes[0].children?.find((r) => r.index);
     const element = (index as { element?: unknown }).element as
@@ -142,7 +142,7 @@ describe('Routing', () => {
     expect(element?.props?.replace).toBe(true);
   });
 
-  it('/style は Topbar に出さない (毎日使う画面ではない)', async () => {
+  it('/style は Topbar に表示しない (日常的に使用する画面ではない)', async () => {
     const { router: appRouter } = await import('../router');
     expect(appRouter.routes[0].children?.some((r) => r.path === 'style')).toBe(true);
     renderAt('/race');
@@ -157,8 +157,8 @@ describe('Routing', () => {
 
   it('topbar contains all navigation links', async () => {
     renderAt('/');
-    // Topbar の 4 タブ。等幅の英字のみ。DASHBOARD は置かない —
-    // 最初に出る画面が RACE そのもので、別名を与えると呼び名が 2 つになる。
+    // Topbar の 4 タブ。ラベルは等幅の英字のみとする。DASHBOARD は設けない。
+    // 最初に表示される画面が RACE であり、別名を付けると呼び名が 2 つになるため。
     expect(await screen.findByRole('link', { name: 'RACE' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'LEDGER' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'MODEL' })).toBeInTheDocument();

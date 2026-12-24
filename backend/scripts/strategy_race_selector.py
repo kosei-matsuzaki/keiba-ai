@@ -1,21 +1,21 @@
-"""レースの「確証度」を複数ファクターから学習し、買うレースを選べるかを測る。
+"""レースの「確証度」を複数ファクターから学習し、買うレースを選別できるかを評価する。
 
-オッズ帯 (本命が 10〜25 倍) は「レース選別が効く」ことの証明にはなったが、単勝にしか
-効かず、帯の外を一律に捨てる粗いルールでもある。ここでは代わりに
+オッズ帯 (本命が 10〜25 倍) は「レース選別が有効である」ことの証明にはなったが、単勝に
+しか効果がなく、帯の外を一律に除外する粗いルールでもある。ここでは代わりに
 
     p_true = f(モデルの確率, オッズ, 市場との乖離, 確信度, レース条件, ...)
 
-を学習する。**これは要するに「市場の文脈を条件にした再較正」** で、今回オッズ水準が
-回収率を予測したこと自体が「モデルの確率が市場に対して系統的に歪んでいる」証拠なので、
-その歪みを直接学習させる。較正が直れば EV = p_true × odds が意味を取り戻し、
-帯のように 10 倍以下を全部捨てる必要もなくなる (連続なスコアで順位付けできる)。
+を学習する。**これは「市場の文脈を条件にした再較正」にあたる**。オッズ水準で回収率を
+予測できたこと自体が「モデルの確率が市場に対して系統的に歪んでいる」証拠であるため、
+その歪みを直接学習させる。較正が正しくなれば EV = p_true × odds が再び意味を持ち、
+帯のように 10 倍以下をすべて除外する必要もなくなる (連続値のスコアで順位付けできる)。
 
-2 通りを比べる:
-  A. 分類 → 本命の勝率 p_true を当て、EV_cal = p_true × オッズ でレースを並べる
-  B. 回帰 → 実現リターンの条件付き期待値 E[return | x] を直接当てて並べる
+次の 2 通りを比較する:
+  A. 分類 → 本命の勝率 p_true を予測し、EV_cal = p_true × オッズ でレースを並べる
+  B. 回帰 → 実現リターンの条件付き期待値 E[return | x] を直接予測して並べる
 
-**学習は dev (前半) のみ、報告は holdout (後半) のみ**。参照として
-「全レース買う」「オッズ帯 10〜25」「素の EV (p̂ × オッズ)」も同じ holdout で測る。
+**学習には dev (前半) のみ、報告には holdout (後半) のみを使用する**。参照として
+「全レース買う」「オッズ帯 10〜25」「較正前の EV (p̂ × オッズ)」も同じ holdout で評価する。
 
 Usage:
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.strategy_race_selector \
@@ -31,15 +31,15 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 
-# 結果側の列 (特徴量に混ぜてはいけない)
+# 結果を表す列 (特徴量に含めてはいけない)
 OUTCOME_COLS = [
     "top1_finish", "win_return", "place_return", "fav_win_return", "fav_place_return",
 ]
 ID_COLS = ["race_id", "date"]
 CAT_COLS = ["race_class", "course", "surface", "track_condition"]
 
-# 5,390 レースしかないので木は小さく保つ。深い木は「たまたま回収率の高い
-# レース群」を丸暗記できてしまい、holdout で消える。
+# 5,390 レースしかないため木は小さく保つ。深い木は「偶然回収率の高い
+# レース群」を暗記してしまい、その効果は holdout で消える。
 MODEL_KW = dict(
     max_depth=3,
     max_iter=200,
@@ -79,7 +79,7 @@ def _print_curve(title: str, rows: list[dict]) -> None:
 
 
 def _calibration_table(d: pd.DataFrame, p: np.ndarray, label: str) -> None:
-    """予測確率の十分位ごとに、実際の勝率と比べる (較正が直ったかの確認)。"""
+    """予測確率の十分位ごとに、実際の勝率と比較する (較正が改善したかの確認)。"""
     q = pd.qcut(pd.Series(p), 10, labels=False, duplicates="drop")
     print(f"  {label}")
     print("    帯   予測勝率  実際の勝率   n")
@@ -90,22 +90,22 @@ def _calibration_table(d: pd.DataFrame, p: np.ndarray, label: str) -> None:
 
 
 def _decisive_tests(dev, hold, xd, xh, cat_mask) -> None:
-    """決め手: **オッズ水準を超える情報があるか**。
+    """決定的な検証: **オッズ水準を超える情報があるか**。
 
-    A/B の見かけの効果はほぼオッズ項だった (シャッフル対照が同等以上)。
-    そこでオッズを固定した条件で、多ファクターのスコアが勝ち負けを分けられるかを見る。
+    A/B の見かけの効果は、ほぼオッズ項によるものだった (シャッフル対照が同等以上)。
+    そこで、オッズを固定した条件で、多ファクターのスコアが勝敗を分離できるかを確認する。
     """
     print("\n=== 決定的な検証: オッズを超える情報はあるか ===")
 
-    # (1) 素朴な「オッズ順」ベースライン
+    # (1) 単純な「オッズ順」ベースライン
     print("\n  [1] 単にオッズの高い順に買う (学習なし)")
     _print_curve("", _coverage_curve(hold, hold.top1_odds.to_numpy(float), "win_return"))
 
-    # (2) オッズ系を全部落とした特徴量で学習し、オッズと独立な signal があるかを見る
+    # (2) オッズ系をすべて除いた特徴量で学習し、オッズと独立な signal があるかを確認する
     odds_like = [c for c in xd.columns if any(
         k in c for k in ("odds", "implied", "popularity", "ev", "vs_market", "overround")
     )]
-    print(f"\n  [2] オッズ系 {len(odds_like)} 列を除いて学習 → その並びで買う")
+    print(f"\n  [2] オッズ系 {len(odds_like)} 列を除いて学習 → そのスコア順に買う")
     print(f"      除いた列: {', '.join(odds_like)}")
     reg = HistGradientBoostingRegressor(
         categorical_features=[m for c, m in zip(xd.columns, cat_mask, strict=True) if c not in odds_like],
@@ -116,9 +116,9 @@ def _decisive_tests(dev, hold, xd, xh, cat_mask) -> None:
     s_free = reg.predict(xh.drop(columns=odds_like))
     _print_curve("", _coverage_curve(hold, s_free, "win_return"))
 
-    # (3) オッズ帯の中だけで、学習スコアが上下を分けられるか
-    #     ここで差が出なければ「オッズが全部」で、多ファクター化の余地は無い。
-    print("\n  [3] 本命オッズ 10-25 の中だけで、学習スコアの上位半分 vs 下位半分")
+    # (3) オッズ帯の中に限定して、学習スコアで回収率の高低を分離できるか
+    #     ここで差が出なければ、効果はすべてオッズによるもので、多ファクター化の余地は無い。
+    print("\n  [3] 本命オッズ 10-25 に限定した、学習スコアの上位半分 vs 下位半分")
     band = hold[(hold.top1_odds >= 10) & (hold.top1_odds < 25)]
     xb = xh.loc[band.index]
     reg_all = HistGradientBoostingRegressor(categorical_features=cat_mask, **MODEL_KW)
@@ -131,7 +131,7 @@ def _decisive_tests(dev, hold, xd, xh, cat_mask) -> None:
         print(f"    {name:<14} 上位 n={len(hi):>4} 回収率 {hi.mean():.3f}  /  "
               f"下位 n={len(lo):>4} 回収率 {lo.mean():.3f}  (差 {hi.mean() - lo.mean():+.3f})")
 
-    # (4) 同じ手続きを目的変数シャッフルで踏み、(3) の差がどれだけ出うるかを見る
+    # (4) 目的変数をシャッフルして同じ手順を実行し、(3) の差が偶然どの程度生じうるかを確認する
     rng = np.random.default_rng(0)
     diffs = []
     for seed in range(20):
@@ -166,7 +166,7 @@ def main() -> None:
     band = hold[(hold.top1_odds >= 10) & (hold.top1_odds < 25)]
     print(f"  本命オッズ 10-25        n={len(band):>5}  単勝 {band.win_return.mean():.3f}  "
           f"複勝 {band.place_return.dropna().mean():.3f}")
-    print("  素の EV (p̂ × オッズ) で並べる:")
+    print("  較正前の EV (p̂ × オッズ) で並べる:")
     _print_curve("", _coverage_curve(hold, hold.top1_ev.to_numpy(float), "win_return"))
 
     print("\n=== A. 分類 → EV_cal = p_true × オッズ で並べる ===")
@@ -177,10 +177,10 @@ def main() -> None:
     _print_curve("単勝リターン:", _coverage_curve(hold, ev_cal, "win_return"))
     _print_curve("同じ並びでの複勝リターン:", _coverage_curve(hold, ev_cal, "place_return"))
     print()
-    _calibration_table(hold, hold.top1_win_prob.to_numpy(float), "較正前 (モデルの素の win_prob)")
+    _calibration_table(hold, hold.top1_win_prob.to_numpy(float), "較正前 (モデルの win_prob)")
     _calibration_table(hold, p_hold, "較正後 (市場の文脈を条件にした p_true)")
 
-    print("\n=== B. 回帰 → E[リターン | x] を直接当てて並べる ===")
+    print("\n=== B. 回帰 → E[リターン | x] を直接予測して並べる ===")
     for target, ret_col in (("win_return", "win_return"), ("place_return", "place_return")):
         m = dev[target].notna()
         reg = HistGradientBoostingRegressor(categorical_features=cat_mask, **MODEL_KW)
@@ -188,15 +188,15 @@ def main() -> None:
         _print_curve(f"{target} を予測して並べる:",
                      _coverage_curve(hold, reg.predict(xh), ret_col))
 
-    print("\n=== 対照: 目的変数をシャッフルして同じ手順を踏む (見かけの効果の量) ===")
+    print("\n=== 対照: 目的変数をシャッフルして同じ手順を実行 (見かけの効果の大きさ) ===")
     rng = np.random.default_rng(0)
     y = (dev.top1_finish == 1).astype(int).to_numpy()
     clf2 = HistGradientBoostingClassifier(categorical_features=cat_mask, **MODEL_KW)
     clf2.fit(xd, rng.permutation(y))
     _print_curve("", _coverage_curve(hold, clf2.predict_proba(xh)[:, 1] * hold.top1_odds.to_numpy(float),
                                      "win_return"))
-    print("  (目的変数を壊すと p はほぼ定数になり、EV_cal = p × オッズ は「オッズ順」に退化する。")
-    print("   この列が学習ありと同等以上なら、効いていたのは学習ではなくオッズ項である。)")
+    print("  (目的変数をシャッフルすると p はほぼ定数になり、EV_cal = p × オッズ は「オッズ順」に退化する。")
+    print("   この結果が学習ありと同等以上なら、効果の要因は学習ではなくオッズ項である。)")
 
     _decisive_tests(dev, hold, xd, xh, cat_mask)
 

@@ -1,7 +1,7 @@
 """Tests for scraper/parsers/payout.py.
 
-既存の parse_payout()（単数形）テストと、新規追加の parse_payouts()（複数形）テストを含む。
-既存テストは変更しない方針で、新規テスト関数を追加する。
+既存の parse_payout()（単数形）と、新たに追加した parse_payouts()（複数形）のテストを含む。
+既存テストは変更せず、新しいテスト関数を追加する方針とする。
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ RESULT_HTML = (FIXTURES / "race_result_202406010101.html").read_text(encoding="u
 ALL_PAYOUT_HTML = (FIXTURES / "race_result_all_payout_types.html").read_text(encoding="utf-8")
 
 
-# ── 既存 parse_payout() テスト（後方互換ロック） ─────────────────────────────
+# ── 既存の parse_payout() のテスト（後方互換性の確認） ───────────────────────────
 
 def test_parse_payout_win():
     """単勝払戻が正しく抽出される。"""
@@ -217,19 +217,19 @@ def test_parse_payouts_popularity_none_when_missing():
 
 
 def test_parse_payouts_comma_in_amount():
-    """払戻金にカンマが含まれていても正しくパースされる（既存 _to_int の流用確認）。"""
+    """払戻金にカンマが含まれていても正しくパースされる（既存の _to_int の流用を確認）。"""
     by_type = _rows_by_type(ALL_PAYOUT_HTML)
     # 三連単は 52,300 円
     srt = by_type["三連単"]
     assert srt[0].amount == 52300
 
 
-# ── malformed HTML: combo/amount 行数不一致テスト ────────────────────────────
+# ── 不正な HTML: combo/amount の行数が一致しないとき ──────────────────────────
 
 def test_parse_payouts_mismatch_combos_amounts_returns_empty_and_warns(caplog):
-    """複勝で combo 3 つ・amount 2 つの malformed HTML を渡したとき、
-    該当 bet_type の rows が返らず（空）、warning ログが出る。"""
-    # combo td に 3 行、amount td に 2 行を意図的に仕込む
+    """複勝の combo が 3 つ、amount が 2 つの不正な HTML を渡したとき、
+    該当 bet_type の rows は空になり、warning ログが出力される。"""
+    # combo の td 内を 3 行、amount の td 内を 2 行とし、意図的に行数をずらす
     html = """
     <html><body>
     <table class="pay_table_01">
@@ -251,5 +251,5 @@ def test_parse_payouts_mismatch_combos_amounts_returns_empty_and_warns(caplog):
 
     # 不一致の bet_type は skip されるため rows は空
     assert rows == []
-    # warning ログが出ていること
+    # warning ログが出力されていること
     assert any("Mismatch combos vs amounts" in record.message for record in caplog.records)

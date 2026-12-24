@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Races } from '../routes/Races';
 import type { UpcomingRacesResponse, BulkPredictionsResponse } from '../types/api';
 
-// カレンダー駆動の 1 画面（今週末 / Past のタブは廃止）。
+// カレンダーで日を選ぶ 1 画面構成（今週末 / Past のタブは廃止した）。
 vi.mock('../lib/api', () => ({
   fetchThisWeekendRaces: vi.fn(),
   fetchRacesByDate: vi.fn(),
@@ -137,7 +137,7 @@ describe('Races', () => {
     expect(screen.queryByRole('tab', { name: /今週末/ })).not.toBeInTheDocument();
   });
 
-  it('初期表示で今週末の開催日が選ばれる', async () => {
+  it('初期表示で今週末の開催日が選択される', async () => {
     renderRaces();
     await waitFor(() => {
       expect(vi.mocked(fetchRacesByDate)).toHaveBeenCalledWith(WEEKEND_DATE);
@@ -152,16 +152,16 @@ describe('Races', () => {
     });
   });
 
-  it('開催場ごとにレース表を出す', async () => {
+  it('開催場ごとにレース表を表示する', async () => {
     renderRaces();
     expect(await screen.findByText('東京')).toBeInTheDocument();
     expect(screen.getByText('阪神')).toBeInTheDocument();
   });
 
-  it('一覧では AI 予想を走らせない（レース詳細で手動実行する）', async () => {
+  it('一覧では AI 予想を実行しない（レース詳細で手動実行する）', async () => {
     renderRaces();
     await screen.findByText('日本ダービー');
-    // 1 レース十数秒かかるので一覧では回さない。ボタンも置かない。
+    // 1 レースに十数秒かかるため、一覧では実行せず、ボタンも表示しない。
     expect(vi.mocked(fetchBulkPredictions)).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /AI 予想/ })).not.toBeInTheDocument();
     expect(screen.queryByText('買い')).not.toBeInTheDocument();
@@ -174,7 +174,7 @@ describe('Races', () => {
     expect(await screen.findByTestId('race-detail')).toBeInTheDocument();
   });
 
-  it('取込は日付基準の操作にまとまっている', async () => {
+  it('取り込みは日付を基準とする操作にまとまっている', async () => {
     renderRaces();
     await screen.findByText('日本ダービー');
     // 旧「再取込」「今週末のレースを取得」は無い
@@ -187,7 +187,7 @@ describe('Races', () => {
     ).toBeInTheDocument();
   });
 
-  it('出馬表の取得は選択中の日の race_id を発見してから走る', async () => {
+  it('出馬表は、選択中の日の race_id を特定してから取得する', async () => {
     const user = userEvent.setup();
     renderRaces();
     await user.click(await screen.findByRole('button', { name: 'レース情報を更新' }));
@@ -202,24 +202,24 @@ describe('Races', () => {
     });
   });
 
-  it('未来の日には「結果を取り込む」を出さない', async () => {
+  it('未来の日には「結果を取り込む」を表示しない', async () => {
     renderRaces();
     await screen.findByText('日本ダービー');
     expect(screen.queryByRole('button', { name: '結果を取り込む' })).not.toBeInTheDocument();
   });
 
-  it('今週末が未取込なら、取り込む画面であるここに知らせを出す', async () => {
-    // 以前はモデル画面 (当時の `/`) に出していたが、そこから「レース一覧へ」を踏んで日を選んで
-    // 取り込む、と動線が長かった。知らせの下がそのまま取込操作になる場所に置く。
+  it('今週末のレースが取り込まれていなければ、取り込みを行うこの画面で知らせる', async () => {
+    // 以前はモデル画面 (当時の `/`) に表示していたが、「レース一覧へ」から移動し、日を選んで
+    // 取り込む流れで、動線が長かった。この画面なら、知らせからそのまま取り込み操作に進める。
     vi.mocked(fetchThisWeekendRaces).mockResolvedValue({ races: [] });
     renderRaces();
-    // 「今週末 / 未取得 / <日付> を開く」。取込状態の語 (未取得) は
-    // すぐ上の「この日のデータ」と揃えてある。
+    // 「今週末 / 未取得 / <日付> を開く」。取り込み状態の語 (未取得) は
+    // すぐ上の「この日のデータ」とそろえている。
     expect(await screen.findByText('今週末')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /を開く$/ })).toBeInTheDocument();
   });
 
-  it('今週末が取り込めていれば何も出さない', async () => {
+  it('今週末のレースを取り込み済みなら、知らせを表示しない', async () => {
     renderRaces();
     await screen.findByText(/開催/);
     expect(screen.queryByText('今週末')).not.toBeInTheDocument();

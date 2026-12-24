@@ -202,10 +202,10 @@ def test_kelly_deploy_nan_winner_odds_skips():
 
 
 class TestFlatEvLoss:
-    """定額配分 (assign_flat_stakes) と同じ決定を微分可能化した損失。"""
+    """定額配分 (assign_flat_stakes) と同じ判断を微分可能にした損失。"""
 
     def test_backing_the_winner_at_long_odds_beats_backing_the_loser(self):
-        # 勝ち馬 = index 0 (odds 5.0)。0 に確率を寄せた方が損失が小さい。
+        # 勝ち馬は index 0 (odds 5.0)。index 0 に確率を集中させた方が損失が小さい。
         positions = torch.tensor([[1.0, 2.0, 3.0]])
         odds = torch.tensor([[5.0, 3.0, 8.0]])
         mask = torch.ones(1, 3, dtype=torch.bool)
@@ -217,13 +217,13 @@ class TestFlatEvLoss:
         )
 
     def test_no_bet_is_the_zero_loss_floor(self):
-        """全馬の EV が閾値未満なら gate が閉じ、損益 0 = 損失 0 に漸近する。
+        """全馬の EV が閾値未満なら gate が閉じ、損益と損失はともに 0 に漸近する。
 
-        sigmoid gate は厳密に 0 にはならないので完全な 0 ではなく「ほぼ 0」。
-        「買わない」が損失 0 の床であること (= -EV 相場では棄権が最適) を示す。
+        sigmoid gate は厳密には 0 にならないため、損失は完全な 0 ではなく「ほぼ 0」になる。
+        「買わない」が損失 0 の基準になること (= -EV の相場では棄権が最適) を示す。
         """
         positions = torch.tensor([[1.0, 2.0, 3.0]])
-        # 一様スコア → p=1/3、odds 1.2 → EV=0.4 で閾値 1.1 を大きく下回る
+        # スコアが一様なため p=1/3。odds 1.2 では EV=0.4 となり、閾値 1.1 を大きく下回る
         odds = torch.tensor([[1.2, 1.2, 1.2]])
         mask = torch.ones(1, 3, dtype=torch.bool)
         scores = torch.zeros(1, 3)
@@ -239,17 +239,17 @@ class TestFlatEvLoss:
         assert torch.isfinite(scores.grad).all()
 
     def test_unknown_odds_are_never_staked(self):
-        """odds NaN の馬は gate 0 — 損失に寄与しない。"""
+        """odds が NaN の馬は gate が 0 になり、損失に寄与しない。"""
         positions = torch.tensor([[2.0, 1.0, 3.0]])
         mask = torch.ones(1, 3, dtype=torch.bool)
         scores = torch.tensor([[4.0, 0.0, 0.0]])
         with_nan = torch.tensor([[float("nan"), 3.0, 8.0]])
-        # NaN 馬に全確率を寄せても賭けられないので損益 0
+        # odds が NaN の馬に確率を集中させても賭けられないため、損益は 0
         assert abs(flat_ev_loss(scores, positions, with_nan, mask).item()) < 1e-6
 
     def test_max_bets_caps_total_stake(self):
-        """max_bets を絞ると賭ける総量が減り、負けレースの損失も縮む。"""
-        # 勝ち馬なし側に賭けが集中するケース: 全馬 +EV だが勝つのは 1 頭
+        """max_bets を小さくすると賭け金の総量が減り、負けレースの損失も小さくなる。"""
+        # 勝ち馬以外に賭けが集中するケース: 全馬 +EV だが勝つのは 1 頭
         positions = torch.tensor([[3.0, 2.0, 1.0]])
         odds = torch.tensor([[20.0, 20.0, 20.0]])
         mask = torch.ones(1, 3, dtype=torch.bool)
@@ -268,10 +268,10 @@ class TestFlatEvLoss:
 
 
 def test_log_growth_collapses_to_cross_entropy_without_cash():
-    """cash_fraction=1 だと odds が勾配から消え、勝ち馬 CE と一致する。
+    """cash_fraction=1 では odds が勾配から消え、勝ち馬の CE と一致する。
 
-    この性質が「cash_fraction は賭け金の Kelly ではなく、odds を勾配に残すための
-    装置」であることの根拠。うっかり 1.0 にすると ROI 志向損失ではなくなる。
+    この性質は cash_fraction が賭け金の Kelly ではなく、odds を勾配に残すための
+    係数であることの根拠になる。誤って 1.0 にすると ROI 志向の損失ではなくなる。
     """
     torch.manual_seed(0)
     scores = torch.randn(3, 6, requires_grad=True)
@@ -294,21 +294,21 @@ def test_log_growth_collapses_to_cross_entropy_without_cash():
     )
     assert torch.allclose(g_no_cash, g_ce, atol=1e-6)
 
-    # 本番設定 (0.25) では odds が効くので CE とは一致しない
+    # 本番設定 (0.25) では odds が勾配に残るため、CE とは一致しない
     g_prod = grad_of(lambda: log_growth_loss(scores, pos, odds, mask, cash_fraction=0.25))
     assert not torch.allclose(g_prod, g_ce, atol=1e-6)
 
 
 # ---------------------------------------------------------------------------
-# _races_with_priced_winner — 3 つの賭けリターン損失が共有する前処理
+# _races_with_priced_winner — 賭けのリターンに基づく 3 つの損失が共有する前処理
 # ---------------------------------------------------------------------------
 
 
 def test_races_with_priced_winner_skips_unusable_races():
-    """値が計算できないレースだけを落とし、それ以外は素通しする。
+    """値を計算できないレースのみを除外し、それ以外はすべて返す。
 
-    log_growth / kelly_deploy / flat_ev はこの 18 行を写して持っていた。1 つに
-    まとめた以上、落とす条件がここに揃っていることを固定しておく。
+    log_growth / kelly_deploy / flat_ev に重複していた 18 行を一つにまとめたため、
+    除外条件がこの関数にそろっていることをテストで固定する。
     """
     import torch
 
@@ -324,7 +324,7 @@ def test_races_with_priced_winner_skips_unusable_races():
     pos[1][pos[1] == 1] = 2.0      # 1 着がいない
     odds[2, 0] = float("nan")      # 勝ち馬のオッズが不明
     mask[3, 1:] = False            # 有効 1 頭 (softmax が意味を持たない)
-    # 4 番目だけが使える
+    # 添字 4 のレースのみが有効
 
     got = list(_races_with_priced_winner(scores, pos, odds, mask))
     assert len(got) == 1
@@ -332,11 +332,11 @@ def test_races_with_priced_winner_skips_unusable_races():
     assert int(w) == 0                        # 添字 0 が 1 着
     assert p.shape == (n,)
     assert torch.isclose(p.sum(), torch.tensor(1.0))   # softmax 済み
-    assert torch.equal(o, odds[4])            # オッズは生のまま渡す
+    assert torch.equal(o, odds[4])            # オッズは生の値のまま返す
 
 
 def test_races_with_priced_winner_keeps_only_masked_horses():
-    """mask で外れた馬は p にも o にも入らない (レース内で詰めてから softmax)。"""
+    """mask で除外した馬は p にも o にも含まれない (有効な馬のみを取り出してから softmax)。"""
     import torch
 
     from ai.model.loss import _races_with_priced_winner

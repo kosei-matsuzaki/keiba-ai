@@ -38,7 +38,7 @@ export function DeleteModelDialog({
         <DialogHeader>
           <DialogTitle>モデルを削除しますか?</DialogTitle>
           <DialogDescription>
-            モデル {displayLabel} を削除します。DB 行と
+            モデル {displayLabel} を削除します。データベースの行と
             <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">
               data/models/&lt;ts&gt;/
             </code>

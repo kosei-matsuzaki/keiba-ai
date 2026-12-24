@@ -1,9 +1,9 @@
 """netkeiba スクレイパー。
 
-import 時に TLS 環境ワークアラウンドを適用する。TLS 傍受を行うアンチウイルス
-(Norton 等) が仕込む ``SSLKEYLOGFILE`` はプロセスを abort させるため、
-例外として拾えず、HTTPS を張る entry point (API / 各 ingest CLI) のどれか 1 つで
-漏らすだけで落ちる。個々の呼び出し側ではなくここに集約している。
+import 時に TLS 環境のワークアラウンドを適用する。TLS 傍受を行うアンチウイルス
+(Norton 等) が設定する ``SSLKEYLOGFILE`` は、プロセスを abort させるため例外として
+捕捉できない。HTTPS 接続を行う entry point (API / 各 ingest CLI) の一つでも適用が漏れると
+プロセスが異常終了するため、個々の呼び出し側ではなくここに集約している。
 詳細は :mod:`core.tls` を参照。
 """
 

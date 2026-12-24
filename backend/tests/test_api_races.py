@@ -103,9 +103,9 @@ def test_race_detail_returns_all_payouts(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """答え合わせで推奨買目を突き合わせるため、全券種の払戻を返す。
+    """答え合わせで推奨買い目と照合するため、全券種の払戻を返す。
 
-    単勝だけ (races.payout_win) では複勝・連系の結果が画面に出せない。
+    単勝のみ (races.payout_win) では、複勝・連系の結果を画面に表示できない。
     """
     from core.paths import db_path
     from db.models.payout import Payout
@@ -136,7 +136,7 @@ def test_race_detail_payouts_empty_before_result(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """未確定 (払戻なし) では空リスト。画面は答え合わせを出さない。"""
+    """未確定 (払戻なし) では空リスト。画面には答え合わせを表示しない。"""
     from core.paths import db_path
     from db.session import make_engine, session_scope
 

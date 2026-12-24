@@ -1,4 +1,4 @@
-"""Payout ORM model —払戻詳細（bet_type ごと）。
+"""Payout ORM model — 払戻詳細（bet_type ごと）。
 
 race_id → races: CASCADE  (レース削除時に払戻記録も連動削除)
 """
@@ -34,6 +34,6 @@ class Payout(Base):
         Index("ix_payouts_race_id_bet_type", "race_id", "bet_type"),
     )
 
-    # SQLAlchemy unit-of-work が parent-first insert を解決できるよう scalar
-    # relationship を 1 本だけ張る (back_populates 等は意図的に省略)。
+    # SQLAlchemy の unit-of-work が parent-first insert を解決できるよう、scalar
+    # relationship を一つのみ定義する (back_populates 等は意図的に省略)。
     race: Mapped[Race] = relationship("Race", foreign_keys=[race_id])

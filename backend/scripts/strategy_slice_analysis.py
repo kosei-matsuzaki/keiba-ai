@@ -1,8 +1,8 @@
-"""strategy_signal_dump.py の CSV から「どのレースを買うと回収率が上がるか」を探す。
+"""strategy_signal_dump.py の CSV から「どのレースを買うと回収率が上がるか」を探索する。
 
-探索と検証を **時系列で分ける**。前半 (dev) で候補ルールを探し、後半 (holdout) で
-そのまま測り直す。同じ期間で探して同じ期間で報告すると、5,000 レースに対して
-数十通りの切り口を試した時点で「たまたま良かった帯」が必ず見つかるため。
+探索と検証の期間を **時系列で分ける**。前半 (dev) で候補ルールを探索し、後半 (holdout) で
+同じルールのまま再計測する。探索と報告に同じ期間を使用すると、5,000 レースに対して
+数十通りの切り口を試した時点で「偶然良かった帯」が必ず見つかるため。
 
 Usage:
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.strategy_slice_analysis \
@@ -55,7 +55,7 @@ def _fmt(s: dict) -> str:
 
 
 def _candidate_rules(dev: pd.DataFrame) -> dict[str, Callable[[pd.DataFrame], pd.Series]]:
-    """賭ける前に判定できる単変数ルール。閾値は dev の分位点から作る。"""
+    """賭ける前に判定できる単変数ルール。閾値は dev の分位点から決める。"""
     rules: dict[str, Callable[[pd.DataFrame], pd.Series]] = {}
 
     for lo, hi in [(1.0, 2.0), (2.0, 3.0), (3.0, 5.0), (5.0, 10.0), (10.0, 1e9)]:
@@ -98,7 +98,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--csv", type=Path, required=True)
     ap.add_argument("--min-races", type=int, default=400,
-                    help="この件数を下回るルールは候補にしない (推定が定まらないため)")
+                    help="この件数を下回るルールは候補から除外する (推定が安定しないため)")
     ap.add_argument("--top", type=int, default=8)
     args = ap.parse_args()
 

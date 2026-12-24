@@ -95,7 +95,7 @@ def test_refill_skips_missing_race_row(db_session, tmp_path, monkeypatch):
 
 
 def test_refill_overwrites_existing_wrong_class(db_session, tmp_path, monkeypatch):
-    """既存の race_class='OP'（誤検出バグ由来）を正しい値で上書きする。"""
+    """既存の race_class='OP'（誤検出バグによる値）を正しい値で上書きする。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     race_id = "202412220601"
     raw = tmp_path / "raw"
@@ -108,7 +108,7 @@ def test_refill_overwrites_existing_wrong_class(db_session, tmp_path, monkeypatc
         course="中山",
         surface="芝",
         distance=2500,
-        race_class="OP",  # 誤検出バグ由来
+        race_class="OP",  # 誤検出バグによる値
         name=None,
     ).on_conflict_do_nothing(index_elements=["race_id"])
     db_session.execute(stmt)

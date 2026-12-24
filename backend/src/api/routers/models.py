@@ -83,7 +83,7 @@ def activate_model(
 ) -> ModelMeta:
     run = get_or_404(session, ModelRun, model_id, label="Model")
 
-    # id ベースで activate (パス比較は WSL/Windows でセパレータ差により壊れる)
+    # id を指定して activate する (パス比較は WSL/Windows の区切り文字の違いで一致しない)
     set_active_by_id(model_id, session)
     # Refresh after flush so is_active reflects the change
     session.refresh(run)
@@ -97,7 +97,7 @@ def update_model(
     session: Annotated[Session, Depends(get_session)],
     store: Annotated[SettingsStore, Depends(get_settings_store)],
 ) -> ModelMeta:
-    """モデルの名称を更新する。空文字を渡すと名称をクリア (NULL) する。"""
+    """モデルの名称を更新する。空文字を渡すと名称を消去する (NULL にする)。"""
     run = get_or_404(session, ModelRun, model_id, label="Model")
     if body.name is not None:
         run.notes = body.name.strip() or None
@@ -110,10 +110,10 @@ def update_model(
 def compact_model_ids(
     session: Annotated[Session, Depends(get_session)],
 ) -> None:
-    """ModelRun.id を created_at 昇順で 1..N に詰めて飛び番を解消する。
+    """ModelRun.id を created_at 昇順で 1..N に振り直し、欠番を解消する。
 
-    削除時は自動で renumber されるが、過去の削除で残った飛び番を一括解消したい
-    ときに手動で叩く。FK 参照されていないので安全。
+    削除時には自動で振り直すが、過去の削除で残った欠番を一括で解消したいときに
+    手動で実行する。FK で参照されていないため、安全に実行できる。
     """
     renumber_model_ids(session)
 
@@ -124,29 +124,29 @@ def delete_model(
     session: Annotated[Session, Depends(get_session)],
     store: Annotated[SettingsStore, Depends(get_settings_store)],
 ) -> None:
-    """モデルを削除する。使用中のモデルは削除不可。
+    """モデルを削除する。使用中のモデルは削除できない。
 
-    使用中には 2 種類ある:
+    使用中とみなすのは次の 2 種類:
       * **active** (`model_runs.is_active`) — どの馬・買い目を選ぶかを決める
       * **確率モデル** (`settings.probability_model_path`) — 複勝の確信度と
-        連系の確率を出す
+        連系の確率を計算する
 
-    確率モデルを消せてしまうと、設定は存在しないパスを指したまま残り、推論側は
-    警告ログを出して**黙って旧挙動に戻る**。画面上は何も起きていないように見える
-    のに複勝の絞り込みと連系の確率が無効化されるので、ここで止める。
+    確率モデルを削除すると、設定は存在しないパスを指したまま残り、推論側は警告ログを
+    出力するだけで**確率モデルを使わない旧動作に戻る**。画面では異常に気づけない
+    まま、複勝の絞り込みと連系の確率が無効になるため、ここで拒否する。
     """
     run = get_or_404(session, ModelRun, model_id, label="Model")
     if bool(run.is_active):
         raise HTTPException(
             status_code=409,
-            detail="Active モデルは削除できません。先に別モデルを activate してください。",
+            detail="Active モデルは削除できません。先に別のモデルを activate してください。",
         )
     if is_probability_model(run.model_path, store.load()):
         raise HTTPException(
             status_code=409,
             detail=(
                 "確率モデルとして使用中のため削除できません。"
-                "先に Settings で別のモデルを選ぶか、未設定にしてください。"
+                "先にモデル画面で別のモデルを選ぶか、未設定にしてください。"
             ),
         )
     delete_model_files(run.model_path)
@@ -164,20 +164,20 @@ async def evaluate_model(
     start: str | None = None,
     end: str | None = None,
 ) -> JobAccepted:
-    """このモデルを**実運用と同じ賭けルール**で測り直し、metrics_json に書き戻す。
+    """このモデルを**実運用と同じ賭けルール**で再計測し、metrics_json に保存する。
 
-    学習ループが書く指標は「top-1 に賭け続けた場合」で、アプリの買い方とは
-    別物 (複勝的中率は 0.885 と 0.503 で別の量になる)。`log_loss` に至っては
-    学習側に存在しない。画面で「未算出」と出ているものはここで埋まる。
+    学習ループが記録する指標は「top-1 に賭け続けた場合」の値で、アプリの買い方とは
+    異なる (複勝的中率は 0.885 と 0.503 で、別の指標になる)。`log_loss` は学習側に
+    存在しない。画面に「未算出」と表示される指標は、この評価で算出する。
 
-    確率モデルと確信度のしきい値は **settings から解決する** — CLI と同じにして
-    おかないと、画面に出る数字が実運用と食い違う (複勝の対象レース数が変わる)。
+    確率モデルと確信度のしきい値は **settings から解決する**。CLI と同じ値に
+    しないと、画面の数値が実運用と食い違う (複勝の対象レース数が変わる)。
 
-    **窓を渡さないので、evaluate 側の既定 (モデルが見ていない期間) が効く。**
-    以前は DB 全期間になり、学習データ込みの in-sample な値がそのまま画面に出て
-    いた (確率モデルが単勝 0.945 と表示されていたが、正しくは 0.821)。
+    **窓を渡さないため、evaluate 側の既定 (モデルが見ていない期間) を使用する。**
+    以前は DB 全期間が窓になり、学習データを含む in-sample の値がそのまま画面に
+    表示されていた (確率モデルの単勝は 0.945 と表示されていたが、正しくは 0.821)。
 
-    5,000 レース規模で 10 分前後かかるのでバックグラウンドジョブにする。
+    5,000 レース規模で 10 分前後かかるため、バックグラウンドジョブとして実行する。
     """
     run = get_or_404(session, ModelRun, model_id, label="Model")
     model_path = Path(run.model_path)

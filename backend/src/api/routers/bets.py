@@ -1,7 +1,7 @@
 """Bet record endpoints: CRUD for /api/bets and aggregation endpoints.
 
-期間フィルタ（from/to）は settled_at（確定日）ベースで動作する。
-pending（未確定）bet は settled_at が NULL のため期間フィルタ後の集計から除外される。
+期間フィルタ（from/to）は settled_at（確定日）を基準とする。
+未確定（pending）の bet は settled_at が NULL のため、期間を指定した集計から除外される。
 """
 
 from __future__ import annotations
@@ -82,11 +82,11 @@ def get_bet_summary(
     bet_type: str | None = Query(default=None),
     source: str | None = Query(default=None),
 ) -> BetSummary:
-    """累計損益サマリ。settled_at（確定日）期間・券種・ソースでフィルタ可能。
+    """累計損益サマリ。settled_at（確定日）の期間・券種・ソースでフィルタできる。
 
-    - from/to は settled_at ベース。未確定（pending）bet は期間フィルタ後に除外される。
-    - range_from / range_to は settled 期間を示す。
-    - pending_bets は指定期間内に created されたが未確定の bet 数を返す（summary 整合のため）。
+    - from/to は settled_at を基準とする。期間を指定すると未確定（pending）の bet は除外される。
+    - range_from / range_to は確定日の期間を示す。
+    - pending_bets は指定期間内に作成され、まだ確定していない bet 数を返す（summary の整合のため）。
     """
     stmt = bet_analytics.apply_bet_filters(select(BetRecord), from_, to, bet_type, source)
     records = session.scalars(stmt).all()
@@ -109,14 +109,14 @@ def get_bet_timeseries(
     bet_type: str | None = Query(default=None),
     source: str | None = Query(default=None),
 ) -> BetTimeseries:
-    """時系列損益データ。bucket で集約粒度を指定。
+    """時系列の損益データ。bucket で集約の粒度を指定する。
 
-    - settled_at（確定日）ベースで集計。settled_at IS NULL の bet は除外。
-    - from/to 指定時は期間内の全 bucket を 0 で初期化し、空日を含む連続データを返す。
-    - cumulative_profit は前 bucket の累計を持ち越す。
+    - settled_at（確定日）を基準に集計し、settled_at IS NULL の bet は除外する。
+    - from/to 指定時は期間内の全 bucket を 0 で初期化し、bet のない日も含む連続データを返す。
+    - cumulative_profit は前の bucket の累計を引き継ぐ。
     """
     stmt = bet_analytics.apply_bet_filters(select(BetRecord), from_, to, bet_type, source)
-    # settled_at でソート（NULL は除外済みなので安全）
+    # settled_at でソートする（NULL は除外するため、並び順に影響しない）
     stmt = stmt.where(BetRecord.settled_at.is_not(None))
     stmt = stmt.order_by(BetRecord.settled_at.asc())
     records = session.scalars(stmt).all()
@@ -139,7 +139,7 @@ def get_bet_breakdown(
     bet_type: str | None = Query(default=None),
     source: str | None = Query(default=None),
 ) -> BetBreakdown:
-    """グルーピング別の損益ブレイクダウン。settled_at（確定日）ベースでフィルタ。"""
+    """グループ別の損益の内訳。期間は settled_at（確定日）でフィルタする。"""
     stmt = bet_analytics.apply_bet_filters(select(BetRecord), from_, to, bet_type, source)
     records = session.scalars(stmt).all()
 
@@ -175,12 +175,12 @@ def export_bets_csv(
     source: str | None = Query(default=None),
     limit: int = Query(default=10_000, ge=1, le=_MAX_CSV_ROWS),
 ) -> StreamingResponse:
-    """現在フィルタ条件の bet_records を BOM 付き UTF-8 CSV で返す。
+    """指定したフィルタ条件に合う bet_records を BOM 付き UTF-8 の CSV で返す。
 
-    - 期間は settled_at（確定日）でフィルタ。
-    - 期間範囲は最大 366 日。超過時は 400 を返す。
-    - from/to 両方未指定の場合は直近 1 年分を返す。
-    - limit パラメータ（デフォルト 10000、最大 50000）で件数を制限。
+    - 期間は settled_at（確定日）でフィルタする。
+    - 期間は最大 366 日。超過した場合は 400 を返す。
+    - from/to がどちらも未指定の場合は直近 1 年分を返す。
+    - limit パラメータ（デフォルト 10000、最大 50000）で件数を制限する。
     """
     # Resolve default date range (last 1 year) when both from/to are absent
     effective_from = from_
@@ -240,9 +240,9 @@ def export_bets_csv(
 def _capture_conditions(session: Session, store: SettingsStore) -> str | None:
     """登録時点の「買い目を左右する条件」を JSON にする。
 
-    クライアントに送らせず**サーバ側で写す**。推奨買目を見てから記録するまでに
-    設定が変わっていれば理論上ズレるが、クライアントの申告を信じるより確実で、
-    実運用では両者は数秒差。
+    クライアントからは受け取らず、**サーバ側で記録する**。推奨買い目を見てから記録する
+    までに設定が変わると理論上は食い違うが、クライアントから送られた値を使うより確実で、
+    実運用では両者の時間差は数秒である。
     """
     try:
         settings = store.load()
@@ -256,15 +256,15 @@ def _capture_conditions(session: Session, store: SettingsStore) -> str | None:
                     float(settings.get("place_min_hit_prob", 0.60)) if prob else None
                 ),
                 "win_min_odds": float(settings.get("win_min_odds", 1.1)),
-                # 連系を買う的中確率の下限。買い目の点数はここで決まる。
+                # 連系を買う的中確率の下限。連系の点数はこの値で決まる。
                 "combo_min_hit_prob": settings.get("combo_min_hit_prob") or {},
                 "race_budget": int(settings.get("race_budget", 5_000)),
             },
             ensure_ascii=False,
         )
     except Exception:  # noqa: BLE001
-        # 条件を取れなくても購入記録そのものは残す (記録できないより良い)
-        logger.warning("bet の実行条件を記録できなかった", exc_info=True)
+        # 条件を取得できない場合も、購入記録は保存する (記録自体が残らないことを避ける)
+        logger.warning("bet の実行条件を記録できませんでした", exc_info=True)
         return None
 
 
@@ -275,10 +275,10 @@ def create_bet(
     session: Annotated[Session, Depends(get_session)],
     store: Annotated[SettingsStore, Depends(get_settings_store)],
 ) -> BetRecordOut:
-    """bet_record を登録し、即時突合せを試みる。
+    """bet_record を登録し、その場で結果との照合を試みる。
 
     races テーブルに該当 race_id が存在しない場合は 404 を返す。
-    payouts またはfallback フィールドが揃っていれば登録と同時に確定する。
+    payouts または fallback フィールドがそろっていれば、登録と同時に確定する。
     """
     get_or_404(session, Race, body.race_id, label="Race")
 
@@ -294,9 +294,9 @@ def create_bet(
         conditions_json=_capture_conditions(session, store),
     )
     session.add(record)
-    session.flush()  # id を確定させてから突合せ
+    session.flush()  # id を確定させてから照合する
 
-    # 即時突合せ試行 (結果データが既にあれば確定される)
+    # その場で結果との照合を試みる (結果データが既にあれば確定する)
     settle_bet(session, record)
     session.commit()
     session.refresh(record)
@@ -311,14 +311,14 @@ def create_bets_bulk(
 ) -> BetRecordList:
     """買い方（流し / ボックス / フォーメーション）を展開した複数点をまとめて登録する。
 
-    各点 (combo, stake) を独立した bet_record として保存し、それぞれ即時突合せを試みる。
-    1 トランザクションで処理するので、途中失敗時は全件ロールバックされる。
-    races テーブルに該当 race_id が無ければ 404。
+    各点 (combo, stake) を独立した bet_record として保存し、それぞれ結果との照合を試みる。
+    1 トランザクションで処理するため、途中で失敗した場合は全件ロールバックされる。
+    races テーブルに該当 race_id が無ければ 404 を返す。
     """
     get_or_404(session, Race, body.race_id, label="Race")
 
     now = _now_iso()
-    # 1 回だけ写して全点で共有する (同じ推奨から出た買い目なので条件は同一)
+    # 1 回だけ取得して全点で共有する (同じ推奨に基づく買い目のため、条件は同一)
     conditions = _capture_conditions(session, store)
     records = [
         BetRecord(
@@ -334,7 +334,7 @@ def create_bets_bulk(
         for item in body.combos
     ]
     session.add_all(records)
-    session.flush()  # id を確定させてから突合せ
+    session.flush()  # id を確定させてから照合する
 
     for record in records:
         settle_bet(session, record)
@@ -352,7 +352,7 @@ def bulk_delete_bets(
 ) -> dict[str, int]:
     """指定した id 群の bet_record をまとめて削除する（買い方単位の削除に使う）。
 
-    個人台帳なので確定済みも削除可。存在しない id は無視する。
+    個人の購入台帳のため、確定済みの記録も削除できる。存在しない id は無視する。
     """
     res = session.execute(delete(BetRecord).where(BetRecord.id.in_(body.ids)))
     session.commit()
@@ -368,21 +368,21 @@ def list_bets(
     source: str | None = Query(default=None),
     settled: bool | None = Query(default=None),
 ) -> BetRecordList:
-    """bet_records 一覧取得。各種フィルタに対応。"""
+    """bet_records の一覧を取得する。各種フィルタに対応する。"""
     stmt = select(BetRecord)
 
     if race_id is not None:
         stmt = stmt.where(BetRecord.race_id == race_id)
-    # **期間は確定日で見る。**集計 (summary / breakdown / timeseries) が
-    # settled_at で絞っているので、ここだけ created_at で絞ると同じ画面の同じ
+    # **期間は確定日で絞り込む。**集計 (summary / breakdown / timeseries) が
+    # settled_at で絞り込むため、一覧だけ created_at を使うと、同じ画面の同じ
     # 日付フィルタで件数が食い違う (サマリ 118 件・明細 0 件になっていた)。
-    # 未確定の買い目は settled_at を持たないので、記録した日で拾う。
+    # 未確定の買い目は settled_at を持たないため、記録した日で絞り込む。
     when = sa_func.coalesce(BetRecord.settled_at, BetRecord.created_at)
     if from_ is not None:
         stmt = stmt.where(when >= from_)
     if to is not None:
-        # `to` は日付だけで来る。`2026-09-07T04:21` は文字列比較で `2026-09-07`
-        # より大きいので、末尾を足さないと**その日のぶんが必ず落ちる**。
+        # `to` は日付のみで渡される。`2026-09-07T04:21` は文字列比較で `2026-09-07`
+        # より大きいため、時刻を補わないと**その日の記録が必ず除外される**。
         stmt = stmt.where(when <= f"{to}T23:59:59")
     if source is not None:
         stmt = stmt.where(BetRecord.source == source)
@@ -411,7 +411,7 @@ def update_bet(
     body: BetRecordUpdate,
     session: Annotated[Session, Depends(get_session)],
 ) -> BetRecordOut:
-    """notes のみ更新可。settled な bet の更新は 409 を返す。"""
+    """notes のみ更新できる。確定済みの bet を更新しようとすると 409 を返す。"""
     record = get_or_404(session, BetRecord, bet_id, label="BetRecord")
     if record.settled_at is not None:
         raise HTTPException(
@@ -431,9 +431,9 @@ def delete_bet(
 ) -> None:
     """bet_record を削除する。
 
-    個人の購入台帳なので、誤登録の訂正のため確定済み (settled) の記録も削除できる。
-    手動登録は過去レースだと登録と同時に自動確定するため、確定済みを消せないと
-    訂正手段が無くなる。
+    個人の購入台帳のため、誤登録を訂正できるよう、確定済み (settled) の記録も削除できる。
+    過去レースの手動登録では登録と同時に自動で確定するため、確定済みの記録を削除できないと
+    訂正する手段が無くなる。
     """
     record = get_or_404(session, BetRecord, bet_id, label="BetRecord")
     session.delete(record)

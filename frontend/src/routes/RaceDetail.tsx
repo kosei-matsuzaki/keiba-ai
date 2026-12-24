@@ -23,8 +23,8 @@ import { toast } from '@/lib/toast';
 import type { RaceInfoCoverage } from '@/types/api';
 
 /**
- * レース番号。章番号 (§NN) の代わりにこの題材固有の番号を見出しに置く。
- * 琥珀 = オッズ・金額・レース番号に使うアクセント。
+ * レース番号。章番号 (§NN) の代わりに、競馬に固有の番号を見出しに表示する。
+ * 琥珀 = オッズ・金額・レース番号に使用するアクセント。
  */
 function RaceNumber({ raceId }: { raceId: string }) {
   const n = raceNumber(raceId);
@@ -50,13 +50,13 @@ function RaceDetailSkeleton() {
 /**
  * 出走馬に過去走がほとんど無いレース (新馬戦など) の注意書き。
  *
- * モデルは per-race 履歴 GRU と直近着順・上がり・脚質を主要な入力にしているので、
- * 全員が初出走だとそれが全滅し、枠順・馬体重・騎手・血統・オッズだけの予想になる。
- * 同じ画面・同じスコアでも入力の質が別物なので、黙って出さずに明示する。
+ * モデルは per-race 履歴 GRU と直近着順・上がり・脚質を主要な入力としているため、
+ * 全馬が初出走だとこれらがすべて欠け、枠順・馬体重・騎手・血統・オッズだけの予想になる。
+ * 画面もスコアも同じ形だが入力の質が大きく異なるため、注記なしでは表示しない。
  *
  * 実測 (test 19ヶ月・432 レース) では的中率はむしろ高い (単勝 29.2% / 複勝 63.7%) が、
- * 人気馬に寄るぶんオッズが低く、回収率は単勝 0.866 と全体 (0.933) を下回る。
- * 「当たりやすいが儲かりにくい」ので、的中率だけ見て信用しすぎないための注記でもある。
+ * 人気馬に偏る分オッズが低く、回収率は単勝 0.866 と全体 (0.933) を下回る。
+ * 「当たりやすいが儲かりにくい」ため、的中率だけを見て過信しないための注記でもある。
  */
 function LowInformationNotice({ coverage }: { coverage: RaceInfoCoverage }) {
   return (
@@ -69,11 +69,11 @@ function LowInformationNotice({ coverage }: { coverage: RaceInfoCoverage }) {
           </p>
           <p
             className="text-xs text-muted-foreground"
-            title="AI が重く使う「前走までの着順・上がり・脚質」がほとんど無く、枠順・馬体重・騎手・血統・オッズだけで予想しています。"
+            title="AI が重視する「前走までの着順・上がり・脚質」がほとんど無く、枠順・馬体重・騎手・血統・オッズだけで予想しています。"
           >
             出走 {coverage.n_runners} 頭のうち{' '}
             <strong>{coverage.n_debut} 頭に過去走がありません</strong>
-            （平均 {coverage.mean_starts} 走）。参考程度に。
+            （平均 {coverage.mean_starts} 走）。参考程度にご覧ください。
           </p>
         </div>
       </CardContent>
@@ -81,14 +81,14 @@ function LowInformationNotice({ coverage }: { coverage: RaceInfoCoverage }) {
   );
 }
 
-/** 「12:04」形式。オッズの鮮度と最終実行時刻に使う。 */
+/** 「12:04」形式。オッズの鮮度と最終実行時刻に使用する。 */
 function formatClock(d: Date): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /**
- * 実行中の進捗。段階名を出す 1 本のバーにまとめる。
- * ジョブはインメモリ管理なので、バックエンド再起動で追跡できなくなることも伝える。
+ * 実行中の進捗。段階名を表示する 1 本のバーにまとめる。
+ * ジョブはインメモリ管理のため、バックエンドの再起動で追跡できなくなることも伝える。
  */
 function RunProgress({ stage }: { stage: 'entries' | 'predict' }) {
   const label = stage === 'entries' ? 'レース情報を取り込み中…' : '予想を計算中…';
@@ -107,7 +107,7 @@ function RunProgress({ stage }: { stage: 'entries' | 'predict' }) {
   );
 }
 
-/** 表の形をしたスケルトン。塊で出すと表示された瞬間にレイアウトが跳ねる。 */
+/** 表と同じ形のスケルトン。一つの塊にすると、表に切り替わった瞬間にレイアウトがずれる。 */
 function TableSkeleton({ rows }: { rows: number }) {
   return (
     <div className="w-full">
@@ -142,27 +142,27 @@ function MetaItem({ label, value, mono }: MetaItemProps) {
 }
 
 /**
- * 1 レースの画面。出走馬・AI の根拠・推奨買目・答え合わせをこの 1 枚に集める。
+ * 1 レースの画面。出走馬・AI の根拠・推奨買目・答え合わせをこの画面に集約する。
  *
- * 買うかどうかを決めているのは推奨買目のカードで、表は根拠を見るためのもの。
- * 表の行に BUY バッジは出さない (買うのは常にモデル 1 位の 1 頭なので、
- * 列を 1 つ使って「1 位かどうか」を二重に示すだけになる)。
+ * 買うかどうかを決めているのは推奨買目のカードで、表は根拠を確認するためのもの。
+ * 表の行に BUY バッジは表示しない (買うのは常にモデル 1 位の 1 頭なので、
+ * 列を一つ使って「1 位かどうか」を二重に示すだけになる)。
  */
 export function RaceDetail() {
   const { race_id = '' } = useParams<{ race_id: string }>();
   const [searchParams] = useSearchParams();
   const dateParam = searchParams.get('date');
 
-  // AI 予想 (予想スコア + 推奨買い目) は画面を開いた瞬間ではなく、ボタンを
-  // 押して初めて走らせる (重い推論を自動実行しない / ユーザー要望)。
+  // AI 予想 (予想スコア + 推奨買い目) は画面を開いた時点ではなく、ボタンを
+  // 押したときに初めて実行する (重い推論を自動実行しない / ユーザー要望)。
   const [aiRequested, setAiRequested] = useState(false);
-  // 出馬表の取得完了を待って予想まで自動で進めるためのフラグ
+  // 出馬表の取得完了後、予想まで自動で進めるためのフラグ
   const [autoPredict, setAutoPredict] = useState(false);
   const [lastRunAt, setLastRunAt] = useState<Date | null>(null);
-  // 出馬表を再取得した時刻 = オッズの鮮度。API に odds_fetched_at が無いので
-  // この画面で取得した時刻を持つ (再訪時は分からないため null になる)。
+  // 出馬表を再取得した時刻 = オッズの鮮度。API に odds_fetched_at が無いため、
+  // この画面で取得した時刻を保持する (再訪時は分からないため null になる)。
   const [oddsFetchedAt, setOddsFetchedAt] = useState<Date | null>(null);
-  // このレースだけの条件 (券種・予算)。空 = Settings の既定値をそのまま使う。
+  // このレースのみの条件 (券種・予算)。空 = Settings の既定値をそのまま使用する。
   const [overrides, setOverrides] = useState<RecommendationOverrides>({});
 
   const raceQuery = useRaceDetail(race_id);
@@ -180,7 +180,7 @@ export function RaceDetail() {
   const race = raceQuery.data;
   const entryCount = race?.entries.length ?? 0;
 
-  // 出馬表が入った時点で、待っていた予想を続けて実行する (B-1 ①)
+  // 出馬表が取り込まれた時点で、待機中の予想を続けて実行する (B-1 ①)
   useEffect(() => {
     if (!autoPredict || entryCount === 0) return;
     setAutoPredict(false);
@@ -260,20 +260,20 @@ export function RaceDetail() {
 
   const hasEntries = race.entries.length > 0;
 
-  // **タブが立つのは買い目を描けるときだけ。** RecommendationsCard は取得中・
-  // 失敗・0 件では EmptyState を出すので、そのときに出走馬一覧を渡すと消える。
+  // **タブを表示するのは買い目を描画できるときのみ。** RecommendationsCard は取得中・
+  // 失敗・0 件では EmptyState を表示するため、そのときに出走馬一覧を渡しても表示されない。
   const recHasTabs =
     aiRequested &&
     !recQuery.isPending &&
     !recQuery.isError &&
     (recQuery.data?.candidates.length ?? 0) > 0;
 
-  // 出走馬一覧の中身。タブにも単独カードにも同じものを出す。
+  // 出走馬一覧の中身。タブにも単独カードにも同じものを表示する。
   const entryTable = !aiRequested ? (
     // AI 予想 未実行: 実績データのみ (予想列は空欄)。
     <>
       <p className="mb-3 text-sm text-muted-foreground">
-        「予想を見る」で確率と買い目を出します。
+        「予想を見る」を押すと、確率と買い目を表示します。
       </p>
       <EntryPredictionTable entries={race.entries} predictions={null} raceDate={race.date} />
     </>
@@ -298,7 +298,7 @@ export function RaceDetail() {
 
   const isScrapingShutuba = runShutubaMutation.isPending || runShutubaMutation.isPolling;
   const isPredicting = aiRequested && (predQuery.isFetching || recQuery.isFetching);
-  // 出馬表の取得 → 予想 の一連を 1 ボタンで通す。いまどの段階かを 1 本で見せる。
+  // 出馬表の取得 → 予想 の一連を 1 ボタンで実行する。現在の段階は 1 本のバーで示す。
   const stage: 'idle' | 'entries' | 'predict' = isScrapingShutuba
     ? 'entries'
     : isPredicting
@@ -324,8 +324,8 @@ export function RaceDetail() {
   }
 
   /**
-   * 「予想を見る」= 出馬表が無ければ取得 → 完了を待って予想、まで連鎖させる。
-   * 2 回目以降は「予想を更新」。同じ文言のまま挙動を変えない。
+   * 「予想を見る」= 出馬表が無ければ取得 → 完了を待って予想、までを続けて実行する。
+   * 2 回目以降は「予想を更新」。文言を変えずに挙動だけを変えることはしない。
    */
   function handleShowPrediction() {
     if (!hasEntries) {
@@ -346,9 +346,9 @@ export function RaceDetail() {
     <div className="flex flex-col gap-8 p-6">
       <BackLink to={backLink} />
 
-      {/* レース間の移動はここに 1 本化してある。前後ボタンを別に持っていたが、
-          この行に隣のレースが並んでいる以上、同じ操作の入口が 2 つあるだけだった
-          (しかも前後は race_id の末尾を ±1 するので同じ開催の中しか動けない)。 */}
+      {/* レース間の移動はこの行に一本化している。以前は前後ボタンも設けていたが、
+          この行に隣のレースが並んでいる以上、同じ操作の手段が 2 つあるだけだった
+          (しかも前後ボタンは race_id の末尾を ±1 するため、同じ開催の中でしか移動できない)。 */}
       <DayRacePicker date={race.date} currentRaceId={race.race_id} />
 
       <PageHeader
@@ -358,7 +358,7 @@ export function RaceDetail() {
         description={`${race.date}・${race.surface}${race.distance}m・${race.race_id}`}
       >
         {/* ボタンは 1 行に揃え、注記は下の固定高の行にまとめる。
-            ボタンごとに下へ注記を付けると、注記が出た瞬間に高さが変わって
+            ボタンごとに下へ注記を付けると、注記が表示された瞬間に高さが変わり、
             ボタンの位置がずれてしまう。 */}
         <div className="flex flex-col items-end gap-1">
           <div className="flex items-center gap-2">
@@ -368,7 +368,7 @@ export function RaceDetail() {
                 size="sm"
                 disabled={busy}
                 onClick={() => handleRunShutuba(false)}
-                title="出馬表を取り直して単勝オッズ・人気・馬体重・馬場状態を最新化します（発走が近いほど確定値に近づく。馬体重は発走 1 時間前ごろに公表）"
+                title="出馬表を再取得し、単勝オッズ・人気・馬体重・馬場状態を最新の値に更新します（発走が近いほど確定値に近づきます。馬体重は発走 1 時間前ごろに公表されます）"
               >
                 <RefreshCw className="mr-1.5 h-4 w-4" />
                 レース情報を更新
@@ -387,10 +387,10 @@ export function RaceDetail() {
         </div>
       </PageHeader>
 
-      {/* 進捗は 1 本にまとめ、いまどの段階かを言葉で出す (B-1 ①) */}
+      {/* 進捗は 1 本のバーにまとめ、現在の段階を文字で示す (B-1 ①) */}
       {busy && <RunProgress stage={stage} />}
 
-      {/* Race overview — ラベルと値の塊なので面で囲う (罫線を足さない) */}
+      {/* Race overview — ラベルと値のまとまりなので面で囲う (罫線は加えない) */}
       <Card className="block-surface">
         <CardHeader>
           <SectionHeading>レース概要</SectionHeading>
@@ -407,8 +407,8 @@ export function RaceDetail() {
             <MetaItem label="馬場状態" value={race.track_condition ?? '·'} />
             <MetaItem label="クラス" value={race.race_class ?? '·'} />
             <MetaItem label="出走頭数" value={race.n_runners?.toString() ?? '·'} />
-            {/* 払戻はレース後にしか確定しない。未確定なら行ごと隠す
-                (「単勝払戻 —」が並ぶと動いていないアプリに見えるため)。 */}
+            {/* 払戻はレース後にしか確定しない。未確定なら行ごと非表示にする
+                (「単勝払戻 —」が並ぶと、動作していないアプリに見えるため)。 */}
             {race.payout_win != null && (
               <MetaItem label="単勝払戻" value={formatYen(race.payout_win)} />
             )}
@@ -425,7 +425,7 @@ export function RaceDetail() {
           <CardContent>
             <EmptyState
               message="レース情報がまだ取り込まれていません"
-              description="下のボタンでレース情報の取り込みから予想までまとめて実行します。"
+              description="下のボタンで、レース情報の取り込みから予想までをまとめて実行します。"
             >
               <Button onClick={handleShowPrediction} disabled={busy}>
                 <Sparkles className="mr-1.5 h-4 w-4" />
@@ -441,7 +441,7 @@ export function RaceDetail() {
           <LowInformationNotice coverage={infoCoverage} />
         )}
 
-      {/* 推奨買目も表より上に置く */}
+      {/* 推奨買目も表より上に表示する */}
       {hasEntries && aiRequested && (
         <RecommendationsCard
           entriesTab={hasEntries ? entryTable : undefined}
@@ -457,8 +457,8 @@ export function RaceDetail() {
         />
       )}
 
-      {/* 買い目が取れないときは、出走馬一覧を単独で出す。タブは
-          RecommendationsCard が買い目を描けるときだけ立つため。 */}
+      {/* 買い目を取得できないときは、出走馬一覧を単独で表示する。タブは
+          RecommendationsCard が買い目を描画できるときのみ表示されるため。 */}
       {hasEntries && !recHasTabs && (
         <Card className="pt-6">
           <CardHeader>

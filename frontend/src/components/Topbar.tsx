@@ -9,23 +9,23 @@ import { cn } from '@/lib/cn';
 interface NavItem {
   to: string;
   label: string;
-  /** RaceDetail (/races/:id) も Race tab を active にする */
+  /** RaceDetail (/races/:id) でも Race タブを active にする */
   activeMatch?: (pathname: string) => boolean;
 }
 
-// 並びは週次の流れ順 (レースを見る → 収支を突き合わせる → モデルを測り直す → 設定)。
-// 「DASHBOARD」は置かない — 最初に出る画面が RACE そのものなので、
-// 別名を与えると同じ画面に 2 つの呼び名ができる。
+// 並びは週次の作業順 (レースを見る → 収支を照合する → モデルを再計測する → 設定)。
+// 「DASHBOARD」は設けない。最初に表示される画面が RACE であり、
+// 別名を付けると同じ画面に 2 つの呼び名ができるため。
 const navItems: NavItem[] = [
   {
     to: '/race',
     label: 'RACE',
-    // '/races' も startsWith('/race') に入る (旧ブックマークの一瞬の滞在)。
+    // '/races' も startsWith('/race') に該当する (旧ブックマークから開いた直後の一瞬)。
     activeMatch: (p) =>
       p === '/' || p.startsWith('/race') || p.startsWith('/upcoming') || p.startsWith('/past'),
   },
   { to: '/ledger', label: 'LEDGER' },
-  // モデル詳細 (/models/:id) からもここが active に見えるようにする。
+  // モデル詳細 (/models/:id) でもここを active にする。
   { to: '/models', label: 'MODEL', activeMatch: (p) => p.startsWith('/models') },
   {
     to: '/settings',
@@ -35,7 +35,7 @@ const navItems: NavItem[] = [
 ];
 
 /**
- * ナビは等幅の英字だけにする (アイコンも番号も外す)。
+ * ナビは等幅の英字のみにする (アイコンも番号も付けない)。
  * 選択中は面ではなく色 (primary) で示す。
  */
 export function Topbar() {

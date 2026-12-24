@@ -5,7 +5,7 @@ Revises: 0004
 Create Date: 2026-05-05
 
 races テーブルに name 列（レース名: "有馬記念" / "3歳未勝利" 等）を追加する。
-既存行は NULL のままとし、refill_race_meta CLI で遡及的に埋める。
+既存行は NULL のままとし、refill_race_meta CLI で遡及的に補完する。
 """
 
 from __future__ import annotations

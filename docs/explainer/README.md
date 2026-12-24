@@ -1,47 +1,50 @@
 # 解説動画 (manim)
 
-モデルの計算過程を 3Blue1Brown 風に可視化した動画と、その manim ソース。
-散文のドキュメントとは性質が違う（コードとビルド生成物）ので、`docs/` 直下から
-ここに分けてある。
+モデルの計算過程を 3Blue1Brown 風に可視化した動画と、その manim ソースを収録している。
+コードとビルド生成物であり、文章のドキュメントとは性質が異なるため、`docs/` 直下とは
+分けて管理している。
 
 | ファイル | 中身 |
 | --- | --- |
-| [model-explainer.py](model-explainer.py) | manim のシーン定義 (`ModelMath`)。8 幕の中身は同クラスの docstring |
-| `model-explainer.mp4` | 上を 1080p30 で書き出したもの (12 MB・2分34秒)。リポジトリ直下の [README.md](../../README.md) からリンクしている |
+| [model-explainer.py](model-explainer.py) | manim のシーン定義 (`ModelMath`)。8 幕の内容は同クラスの docstring に記載している |
+| `model-explainer.mp4` | `ModelMath` を 1080p30 で書き出した動画 (12 MB・2分34秒)。リポジトリ直下の [README.md](../../README.md) からリンクしている |
 
-ポスター画像は `docs/images/model-explainer-poster.png`（能力エンコーダの場面を
-書き出しから 1 枚抜いたもの）。
+ポスター画像は `docs/images/model-explainer-poster.png` で、書き出した動画の能力エンコーダの
+場面から 1 フレームを抜き出したものである。
 
 ## 書き出し
 
-外部ファイルを読まないので、どのディレクトリからでも実行できる。
+外部ファイルを読み込まないため、どのディレクトリからでも実行できる。
 
 ```bash
 manim -ql docs/explainer/model-explainer.py ModelMath                      # プレビュー
 manim -r 1920,1080 --fps 30 docs/explainer/model-explainer.py ModelMath    # 1080p30 本番
 ```
 
-必要なのは `manim` とその依存に加えて **LaTeX**。数式だけでなく**字幕もラベルも
-すべて LaTeX で組んでいる** (`jt()`) ので、LaTeX が無い環境では 1 枚も出ない
-(`latex failed but did not produce a log file` で止まる)。`[nn]` extra (torch / lightning) は要らない。
+書き出しには `manim` とその依存パッケージに加えて **LaTeX** が必要である。数式だけでなく、
+字幕とラベルもすべて LaTeX で組版している (`jt()`)。そのため、LaTeX が無い環境では
+1 フレームも書き出せず、`latex failed but did not produce a log file` というエラーで停止する。
+`[nn]` extra (torch / lightning) は必要ない。
 
-**manim の `Text` (Pango) は使わない。** 1 つの文の中で書体が入れ替わり
-(単語ごとに serif と等幅が混ざる)、字間も揃わないため
-([manim#2844](https://github.com/ManimCommunity/manim/issues/2844))。`jt()` が
-LaTeX の特殊文字を逃がすので呼ぶ側は素の文字列を渡してよく、バッククォートで
-囲んだ部分 (`` `odds_win` ``) だけ等幅になる。
+**manim の `Text` (Pango) は使用しない。** 一つの文の中で単語ごとに serif と等幅の書体が
+混在し、字間もそろわないためである
+([manim#2844](https://github.com/ManimCommunity/manim/issues/2844))。LaTeX の特殊文字は
+`jt()` がエスケープするため、呼び出し側は通常の文字列をそのまま渡してよい。
+バッククォートで囲んだ部分 (`` `odds_win` ``) のみ等幅になる。
 
-手を入れたら、書き出す前に**中身が枠に収まっているか**を見る。各 act は組み終えてから
-`fit()` で 1 つの枠に入れる作りなので、要素を足すと**エラーにならずに縮む**。
+シーンを変更したら、本番の書き出しの前に、プレビューの動画で内容が枠に収まっているかを
+確認する。各幕はすべての要素を配置したあとに `fit()` で一つの枠に収める設計になっている。
+そのため、要素を追加すると**エラーにならずに全体が縮小される**。
 
 ```bash
 ffmpeg -i media/videos/model-explainer/480p15/ModelMath.mp4 -vf 'fps=1/3,scale=640:-1' /tmp/f/%03d.png
 ffmpeg -start_number 1 -i /tmp/f/%03d.png -vf tile=4x6 -frames:v 1 /tmp/sheet.png
 ```
 
-尺を削るときは `--dry_run` で幕ごとの秒数を出してから決める（各 act が終わるたびに
-`[timing]` を出す）。**勘で切ると機構の説明から先に痩せる** — 実際に厚かったのは説明では
-なく、同じ絵を 1 頭ずつ・1 ステップずつ再生していた時間だった。
+動画を短縮するときは、`--dry_run` で幕ごとの秒数を計測してから、削る箇所を決める。
+秒数は各幕が終わるたびに `[timing]` の行に出力される。勘で削ると、仕組みの説明が先に
+削られてしまう。実際に時間を占めていたのは説明ではなく、同じ図を 1 頭ずつ・1 ステップずつ
+再生する部分だった。
 
 ```bash
 manim -ql --dry_run docs/explainer/model-explainer.py ModelMath 2>&1 | tr '\r' '\n' | grep timing

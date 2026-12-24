@@ -99,7 +99,7 @@ def test_schedule_orders_by_time_and_fetches_all_types_only_at_full_offset() -> 
 
 
 def test_schedule_drops_captures_already_late() -> None:
-    # 09:55 開始: -5m (09:55) は猶予内、-10m (09:50) は 5 分遅れなので落とす。
+    # 09:55 開始: -5m (09:55) は猶予内、-10m (09:50) は 5 分遅れのため除外する。
     now = datetime(2026, 12, 19, 9, 55, 30, tzinfo=JST)
     sched = build_schedule({RID: POST}, (30, 10, 5, 3), 5, now, 60)
     assert [c.offset_min for c in sched] == [5, 3]
@@ -116,7 +116,7 @@ async def test_capture_appends_snapshots_without_touching_race_odds(engine) -> N
     )
     assert counters == {"captured": 2, "empty": 0, "errors": 0}
     assert clock.now >= datetime(2026, 12, 19, 9, 55, tzinfo=JST)
-    assert max(clock.slept) <= 5.0  # 停止フラグを見る間隔
+    assert max(clock.slept) <= 5.0  # 停止フラグを確認する間隔
 
     with odds_session_scope(engine) as s:
         snapshots_written = load_odds_snapshots(s, RID, "単勝")

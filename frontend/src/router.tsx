@@ -9,11 +9,11 @@ import { StyleGuide } from './routes/StyleGuide';
 import { Ledger } from './routes/Ledger';
 
 /**
- * 旧 `/races*` を `/race*` へ送る。
+ * 旧 `/races*` を `/race*` へリダイレクトする。
  *
- * `?date=` を落とすと**選んでいた日が消える**ので search を持ち越す
- * (素の `<Navigate>` はクエリを捨てる)。loader にしてあるのは、描画前に返せば
- * 画面が一瞬出ないため。
+ * `?date=` がないと**選択していた日が失われる**ため、search を引き継ぐ
+ * (`<Navigate>` に遷移先だけを渡すとクエリが失われる)。loader で実装しているのは、
+ * 描画前にリダイレクトし、画面が一瞬表示されるのを防ぐため。
  */
 export function racesToRaceLoader({
   request,
@@ -31,9 +31,9 @@ export const router = createBrowserRouter([
     path: '/',
     element: <App />,
     children: [
-      // 最初に出るのはレース。この道具を開く理由は「その日のレースを見る」で、
-      // モデルの成績を見に来るのは学習し直したときだけなので `/models` に置く。
-      // `/` を画面にせず `/race` へ送るのは、**画面に呼び名を 2 つ作らないため**。
+      // 最初に表示するのはレース画面。このアプリを開く目的は「その日のレースを見る」ことで、
+      // モデルの成績を見るのは再学習したときだけなので、`/models` に分けている。
+      // `/` に画面を割り当てず `/race` へ送るのは、**1 つの画面に URL を 2 つ持たせないため**。
       { index: true, element: <Navigate to="/race" replace /> },
       { path: 'race', element: <Races /> },
       { path: 'race/:race_id', element: <RaceDetail /> },
@@ -43,14 +43,14 @@ export const router = createBrowserRouter([
       { path: 'upcoming', element: <Navigate to="/race" replace /> },
       { path: 'past', element: <Navigate to="/race" replace /> },
       { path: 'ingest', element: <Navigate to="/race" replace /> },
-      // モデルの成績・一覧・学習・役割の割り当ての 1 画面
+      // モデルの成績・一覧・学習・役割の割り当てをまとめた 1 画面
       { path: 'models', element: <Models /> },
       { path: 'models/:model_id', element: <ModelDetail /> },
       // Settings: 全レース共通の予想パラメータ + スクレイパー動作設定
       { path: 'settings', element: <Settings /> },
       { path: 'ledger', element: <Ledger /> },
-      // 見た目の規定を実物で確かめる 1 画面。Topbar には出さない
-      // (毎日使う画面ではない)。docs/ui-style.md から指す。
+      // デザインルールを実物で確認する画面。毎日使う画面ではないため
+      // Topbar には表示せず、docs/ui-style.md から案内する。
       { path: 'style', element: <StyleGuide /> },
     ],
   },

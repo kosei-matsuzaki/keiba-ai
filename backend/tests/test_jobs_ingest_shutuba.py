@@ -3,7 +3,7 @@
 冪等性テスト:
   - finish_position が確定した entry の odds_win は上書きしない
   - finish_position が NULL の entry の odds_win / popularity は最新値で上書きする
-  - stop_flag が立っている場合は ScraperStopped を送出する
+  - stop_flag が有効な場合は ScraperStopped を送出する
 """
 
 from __future__ import annotations
@@ -194,7 +194,7 @@ async def test_ingest_shutuba_fills_live_odds(db_session, tmp_path, monkeypatch)
     """shutuba HTML のオッズ/人気がライブ odds API の値で上書きされること。
 
     実運用では shutuba HTML のオッズ/人気は JS placeholder のため、ライブ odds API
-    から取得した単勝オッズ・人気で entries を埋める。ここでは馬番1の HTML 値
+    から取得した単勝オッズ・人気で entries を更新する。ここでは馬番1の HTML 値
     (3.1 / 1番人気) が API のライブ値 (5.5 / 3番人気) で上書きされることを確認する。
     """
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
@@ -229,7 +229,7 @@ async def test_idempotency_does_not_overwrite_confirmed_finish_position(
 
     シナリオ:
       1. 結果 ingest 済み entry (finish_position=1, odds_win=3.1) が DB に存在する
-      2. shutuba ingest で odds_win=99.9 (変動後) が来ても odds_win は変わらない
+      2. shutuba ingest で odds_win=99.9 (変動後) を受け取っても odds_win は変わらない
     """
     import httpx
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
@@ -260,7 +260,7 @@ async def test_idempotency_does_not_overwrite_confirmed_finish_position(
     ))
     db_session.commit()
 
-    # 2. shutuba ingest 実行（同レースの odds が 99.9 に変動した想定 HTML）
+    # 2. shutuba ingest を実行（同じレースの odds が 99.9 に変動した想定の HTML）
     settings = Settings(rate_min_seconds=0.0, rate_max_seconds=0.0)
     rate = AsyncRateLimiter(settings)
     robots = RobotsCache("TestAgent")
@@ -288,7 +288,7 @@ async def test_idempotency_updates_odds_for_pending_entry(
 
     シナリオ:
       1. 出馬表から初回 ingest (odds_win=99.9)
-      2. 再度 shutuba ingest — フィクスチャの odds_win=3.1 で上書きされる
+      2. 再度 shutuba ingest を実行し、フィクスチャの odds_win=3.1 で上書きされる
     """
     import httpx
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
@@ -320,9 +320,9 @@ async def test_idempotency_updates_odds_for_pending_entry(
     db_session.commit()
 
     # 2. shutuba ingest 実行 (フィクスチャ: odds_win=3.1, popularity=1)
-    # 既存の seed と同じ race_id (202406010111) を直接指定して ingest する。
+    # 手順 1 で登録した race_id (202406010111) を直接指定して ingest する。
     # _build_fake_fetch は shutuba URL に対して常に同じ HTML を返すため、
-    # race_ids=[RACE_ID] でその race_id 用の shutuba HTML を取らせる。
+    # race_ids=[RACE_ID] を指定し、その race_id の shutuba HTML として取得させる。
     settings = Settings(rate_min_seconds=0.0, rate_max_seconds=0.0)
     rate = AsyncRateLimiter(settings)
     robots = RobotsCache("TestAgent")
@@ -330,7 +330,7 @@ async def test_idempotency_updates_odds_for_pending_entry(
     client = NetkeibaClient(rate, robots, http, settings)
     client.fetch = _build_fake_fetch(CARD_CALENDAR_HTML, SHUTUBA_HTML)  # type: ignore[method-assign]
 
-    # date_str はフィクスチャ HTML に日付が無いとき fallback として使われる。
+    # date_str はフィクスチャ HTML に日付が無いとき fallback として使用される。
     await run_ingest_shutuba("2024-06-01", client, db_session, race_ids=[RACE_ID])
 
     # 3. odds_win と popularity が最新値に更新されていること
@@ -376,7 +376,7 @@ async def test_confirmed_entry_post_position_not_overwritten(
 
     シナリオ:
       1. finish_position=1, post_position=3 の確定済み entry が DB に存在する
-      2. shutuba ingest で post_position=1 (フィクスチャ値) が来ても
+      2. shutuba ingest で post_position=1 (フィクスチャ値) を受け取っても
          post_position は 3 のまま変わらない
     """
     import httpx
@@ -421,7 +421,7 @@ async def test_confirmed_entry_post_position_not_overwritten(
     entry = db_session.execute(
         select(Entry).where(Entry.race_id == RACE_ID, Entry.horse_id == HORSE_ID)
     ).scalar_one()
-    assert entry.finish_position == 1, "finish_position が消えた"
+    assert entry.finish_position == 1, "finish_position が失われた"
     assert entry.post_position == ORIGINAL_POST_POS, (
         f"finish_position 確定済み entry の post_position が上書きされた: {entry.post_position}"
     )
@@ -433,13 +433,13 @@ async def test_confirmed_entry_post_position_not_overwritten(
     )
 
 
-# ── --race-ids パステスト ─────────────────────────────────────────────────────
+# ── --race-ids 指定時のテスト ──────────────────────────────────────────────────
 
 
 def _build_fake_fetch_no_calendar(shutuba_html: str):
     """calendar fetch が呼ばれたら AssertionError を発生させるモック。
 
-    --race-ids 指定時は calendar fetch が skip されることを確認するために使う。
+    --race-ids 指定時は calendar fetch が skip されることを確認するために使用する。
     """
     async def fake_fetch(
         url: str,
@@ -464,7 +464,7 @@ async def test_race_ids_skips_calendar_fetch(db_session, tmp_path, monkeypatch):
     robots = RobotsCache("TestAgent")
     http = httpx.AsyncClient()
     client = NetkeibaClient(rate, robots, http, settings)
-    # calendar URL を叩くと AssertionError -> calendar が呼ばれないことを検証
+    # calendar URL へのアクセスを AssertionError とし、calendar fetch が行われないことを検証する
     client.fetch = _build_fake_fetch_no_calendar(SHUTUBA_HTML)  # type: ignore[method-assign]
 
     RACE_ID = "202406010111"
@@ -520,7 +520,7 @@ async def test_race_ids_inserts_entries(db_session, tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_race_ids_multiple(db_session, tmp_path, monkeypatch):
-    """--race-ids に複数の race_id を指定した場合に全て ingest されること。"""
+    """--race-ids に複数の race_id を指定した場合にすべて ingest されること。"""
     import httpx
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
 
@@ -582,12 +582,12 @@ async def test_race_ids_with_limit(db_session, tmp_path, monkeypatch):
 async def test_html_date_not_overwritten_by_today(
     db_session, tmp_path, monkeypatch
 ):
-    """HTML から抽出した race.date が today で上書きされないこと（date 上書きバグ回帰テスト）。
+    """HTML から抽出した race.date が今日の日付で上書きされないこと（date 上書きバグの回帰テスト）。
 
     シナリオ:
       - shutuba HTML は内部で 2024-12-22 という日付を返す
       - date_str (fallback) として今日の日付を渡す
-      - DB に保存された race.date が 2024-12-22 であること（今日で上書きされない）
+      - DB に保存された race.date が 2024-12-22 であること（今日の日付で上書きされない）
     """
     import datetime
 
@@ -598,14 +598,14 @@ async def test_html_date_not_overwritten_by_today(
     HTML_DATE = "2024-12-22"
     today_str = datetime.date.today().isoformat()
 
-    # HTML から HTML_DATE が返るよう ParsedShutuba.date を差し込む
+    # HTML の日付が HTML_DATE になるよう ParsedShutuba.date を差し替える
     from scraper.parsers.shutuba import ParsedShutuba
 
     original_parse = None
 
     def _patched_parse(html: str, race_id: str) -> ParsedShutuba:
         result = original_parse(html, race_id)
-        result.date = HTML_DATE  # HTML が 2024-12-22 を返す想定
+        result.date = HTML_DATE  # HTML の日付が 2024-12-22 である想定
         return result
 
     import jobs.ingest_shutuba as _shutuba_mod
@@ -619,7 +619,7 @@ async def test_html_date_not_overwritten_by_today(
     client = NetkeibaClient(rate, robots, http, settings)
     client.fetch = _build_fake_fetch_no_calendar(SHUTUBA_HTML)  # type: ignore[method-assign]
 
-    # today_str を fallback として渡す（旧バグではこれで上書きされていた）
+    # today_str を fallback として渡す（修正前はこの値で上書きされていた）
     await run_ingest_shutuba(today_str, client, db_session, race_ids=[RACE_ID])
 
     row = db_session.execute(
@@ -635,11 +635,11 @@ async def test_html_date_not_overwritten_by_today(
 async def test_existing_wrong_date_is_corrected_by_html_date(
     db_session, tmp_path, monkeypatch
 ):
-    """既存 race の bad date (PR #159 以前の取込日誤登録) が、HTML の正しい
+    """既存 race の誤った date (PR #159 以前に登録された取り込み日) が、HTML の正しい
     date で上書きされること（再 ingest による自動修正）。
 
     シナリオ:
-      - DB に予め race row を date="2026-05-06" (取込日 = 誤値) で作る
+      - DB にあらかじめ date="2026-05-06" (取り込み日 = 誤った値) の race 行を登録する
       - shutuba HTML は実際の date="2026-05-09" を持つ
       - run_ingest_shutuba 実行後、DB の date が "2026-05-09" に上書きされる
     """
@@ -647,16 +647,16 @@ async def test_existing_wrong_date_is_corrected_by_html_date(
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
 
     RACE_ID = "202605020501"
-    BAD_DATE = "2026-05-06"   # 既に DB に入っている誤値（PR #159 以前のバグ由来）
+    BAD_DATE = "2026-05-06"   # 既に DB に登録されている誤った値（PR #159 以前のバグ由来）
     HTML_DATE = "2026-05-09"  # shutuba HTML が返す正しい日付
 
-    # 1. DB に bad row を植え込む
+    # 1. DB に誤った date の行を登録する
     db_session.add(Race(
         race_id=RACE_ID, date=BAD_DATE, course="東京", surface="芝", distance=2000,
     ))
     db_session.commit()
 
-    # 2. shutuba parse が HTML_DATE を返すよう patch
+    # 2. shutuba parse が HTML_DATE を返すよう patch する
     import jobs.ingest_shutuba as _shutuba_mod
     from scraper.parsers.shutuba import ParsedShutuba
 
@@ -676,7 +676,7 @@ async def test_existing_wrong_date_is_corrected_by_html_date(
     client = NetkeibaClient(rate, robots, http, settings)
     client.fetch = _build_fake_fetch_no_calendar(SHUTUBA_HTML)  # type: ignore[method-assign]
 
-    # 3. 再 ingest（date_str は渡さず、HTML date を最優先させる）
+    # 3. 再 ingest（date_str は渡さず、HTML の date を最優先させる）
     await run_ingest_shutuba(None, client, db_session, race_ids=[RACE_ID])
 
     row = db_session.execute(
@@ -684,7 +684,7 @@ async def test_existing_wrong_date_is_corrected_by_html_date(
     ).scalar_one_or_none()
     assert row is not None
     assert row.date == HTML_DATE, (
-        f"既存の bad date {BAD_DATE!r} が HTML date {HTML_DATE!r} で上書きされていない: "
+        f"既存の誤った date {BAD_DATE!r} が HTML の date {HTML_DATE!r} で上書きされていない: "
         f"{row.date!r}"
     )
 
@@ -696,8 +696,8 @@ async def test_idempotency_same_date_multiple_runs(
     """同一日付の shutuba ingest を複数回実行しても冪等であること（Suggestion #4）。
 
     シナリオ:
-      1. shutuba ingest を 1 回目実行 → races/entries が INSERT される
-      2. 同じ日付で 2 回目実行 → race/entry 数が変わらない、finish_position は NULL のまま
+      1. shutuba ingest の 1 回目の実行で races/entries が INSERT される
+      2. 同じ日付で 2 回目を実行しても race/entry 数は変わらず、finish_position は NULL のまま
     """
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
 
@@ -710,20 +710,20 @@ async def test_idempotency_same_date_multiple_runs(
     entries_after_second = db_session.execute(select(Entry)).scalars().all()
 
     assert len(races_after_second) == len(races_after_first), (
-        "2 回目 ingest で race 行数が変わった"
+        "2 回目の ingest で race 行数が変わった"
     )
     assert len(entries_after_second) == len(entries_after_first), (
-        "2 回目 ingest で entry 行数が変わった"
+        "2 回目の ingest で entry 行数が変わった"
     )
     for e in entries_after_second:
         assert e.finish_position is None, (
-            f"冪等実行後に finish_position が NULL でなくなった: {e}"
+            f"2 回目の ingest で finish_position が NULL でなくなった: {e}"
         )
 
 
 @pytest.mark.asyncio
 async def test_live_odds_snapshot_carries_post_time(db_session, tmp_path, monkeypatch):
-    """出馬表から取った発走時刻が、ライブオッズの snapshot に付くこと。"""
+    """出馬表から取得した発走時刻が、ライブオッズの snapshot に記録されること。"""
     import httpx
 
     from db.odds_db import init_odds_db, load_odds_snapshots, make_odds_engine, odds_session_scope

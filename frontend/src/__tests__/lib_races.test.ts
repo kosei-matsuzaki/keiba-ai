@@ -17,35 +17,35 @@ function race(race_id: string, course: string): RaceSummary {
 }
 
 describe('raceNumber', () => {
-  it('末尾 2 桁を数として返す', () => {
+  it('末尾 2 桁を数値として返す', () => {
     expect(raceNumber('202406010101')).toBe(1);
     expect(raceNumber('202406010112')).toBe(12);
   });
 
-  it('番号として読めない ID は null', () => {
-    // 呼び出し側が NaNR / 0R を画面に出さずに済むように
+  it('番号として読み取れない ID は null を返す', () => {
+    // 呼び出し側が NaNR / 0R を画面に表示せずに済むようにするため
     expect(raceNumber('RACE-XX')).toBeNull();
     expect(raceNumber('202406010100')).toBeNull();
-    // 末尾 2 桁が数字なら受ける。テスト用の短い ID (CAL0501) もここを通る
+    // 末尾 2 桁が数字なら受け付ける。テスト用の短い ID (CAL0501) も該当する
     expect(raceNumber('CAL0501')).toBe(1);
   });
 });
 
 describe('splitGrade', () => {
-  it('格は名前の末尾から取り、名前からは落とす', () => {
+  it('格は名前の末尾から取得し、名前からは取り除く', () => {
     expect(splitGrade('第56回アルゼンチン共和国杯(GII)', 'G2')).toEqual({
       grade: 'GII',
       label: '第56回アルゼンチン共和国杯',
     });
   });
 
-  it('障害の重賞は race_class ではなく名前が正しい', () => {
-    // race_class は平地と同じ "G1"。DB に JG* という race_class は 1 件も無い
+  it('障害の重賞の格は race_class ではなく名前の表記が正しい', () => {
+    // race_class は平地と同じ "G1"。データベースに JG* という race_class は 1 件も無い
     expect(splitGrade('第22回中山グランドジャンプ(JGI)', 'G1').grade).toBe('JGI');
   });
 
-  it('末尾が取れないときは race_class で代替する', () => {
-    // 「重賞」7 件は名前も (重賞) 止まりで格が読めない
+  it('末尾から格を取得できないときは race_class で代替する', () => {
+    // 「重賞」の 7 件は名前の末尾も (重賞) で、格を判別できない
     expect(splitGrade('第3回葵ステークス(重賞)', '重賞')).toEqual({
       grade: '重賞',
       label: '第3回葵ステークス(重賞)',
@@ -54,7 +54,7 @@ describe('splitGrade', () => {
 });
 
 describe('isGraded', () => {
-  it('名前由来と race_class 由来の両方の語彙を受ける', () => {
+  it('名前由来と race_class 由来の両方の表記を受け付ける', () => {
     expect(isGraded('JGIII')).toBe(true);
     expect(isGraded('GI')).toBe(true);
     expect(isGraded('G3')).toBe(true);
@@ -69,13 +69,13 @@ describe('isGraded', () => {
 });
 
 describe('gradeClass', () => {
-  it('G1 級だけアクセント', () => {
+  it('G1 級のみアクセント色にする', () => {
     expect(gradeClass('G1')).toBe('text-primary');
     expect(gradeClass('GI')).toBe('text-primary');
     expect(gradeClass('JGI')).toBe('text-primary');
   });
 
-  it('G2 以下は淡い', () => {
+  it('G2 以下は淡い色にする', () => {
     expect(gradeClass('G2')).toBe('text-subtle-foreground');
     expect(gradeClass('JGII')).toBe('text-subtle-foreground');
     expect(gradeClass(null)).toBe('text-subtle-foreground');
@@ -83,7 +83,7 @@ describe('gradeClass', () => {
 });
 
 describe('groupByCourse', () => {
-  it('並べ替えない — /api/races/by_date が race_id 昇順を返す', () => {
+  it('並べ替えない（/api/races/by_date が race_id の昇順で返すため）', () => {
     const sections = groupByCourse([
       race('202405010101', '東京'),
       race('202405010111', '東京'),

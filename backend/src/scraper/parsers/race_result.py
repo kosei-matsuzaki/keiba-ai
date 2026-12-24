@@ -3,17 +3,17 @@
 Target URL:
   https://db.netkeiba.com/race/<race_id>/
 
-実 HTML 構造（2026 時点で確認済）:
+実 HTML 構造（2026 年時点で確認済み）:
   - 出走馬テーブル: <table class="race_table_01 nk_tb_common">
-  - <thead> は無く、最初の <tr> の <th> が列ヘッダ
+  - <thead> はなく、最初の <tr> の <th> が列ヘッダ
   - premium 列（タイム指数 / 調教タイム / 厩舎コメント / 備考）が DOM に存在
-    （display:none 含む）。固定インデックスではなくヘッダ名 → 列番号の辞書で参照
-  - <diary_snap_cut> という非標準タグが <td> を囲む箇所があるが BS4 は
-    descendants 検索なので透過に拾える
+    （display:none を含む）。固定インデックスではなく、ヘッダ名から列番号を得る辞書で参照
+  - <diary_snap_cut> という非標準タグが <td> を囲む箇所があるが、BS4 は
+    子孫要素をすべて検索するため、囲まれた <td> もそのまま取得できる
   - jockey/trainer のリンク URL は /jockey/result/recent/<id>/ 形式
   - course は race_id の 5-6 桁目（JRA トラックコード）から導出可能
 
-レースヘッダ（コース・距離・天候・馬場）は class 名が変動しやすいので、
+レースヘッダ（コース・距離・天候・馬場）は class 名が変わりやすいため、
 ページ全体のテキストから正規表現で抽出する。
 """
 
@@ -47,17 +47,17 @@ logger = get_logger(__name__)
 
 _TIME_RE = re.compile(r"(\d+):(\d+)\.(\d+)")
 
-# 馬場状態は「馬場 : 良」(旧フィクスチャ形式) または surface に続く形式（新）のどちらか
+# 馬場状態は「馬場 : 良」(旧フィクスチャ形式) または surface に続く形式（新）のどちらか。
 # 新形式は芝→「芝 : 良」、ダート→「ダート : 良」、障害→「障 : 良」のように
-# surface 表記が異なる（"ダ" 1 文字ではなく "ダート" のフルスペル）。
-# 順序重要: 長い "ダート" を "ダ" より先に書かないと "ダ" だけマッチして失敗する
+# surface の表記が異なる（"ダ" の 1 文字ではなく "ダート" と表記する）。
+# 順序が重要: 長い "ダート" を "ダ" より先に書かないと、"ダ" のみにマッチして失敗する
 _TRACK_OLD_RE = re.compile(r"馬場\s*[:：]\s*([^\s/]+)")
 _TRACK_NEW_RE = re.compile(r"(?:ダート|芝|ダ|障)\s*[:：]\s*([^\s/]+)")
 
-# レースクラス検出 — class="RaceData02" (旧形式) 用。
-# word boundary で "TOP" の "OP" 部分への誤マッチを防ぐ。
-# `L` は単独文字なので word boundary を付けて "1600L" 等の偶発マッチを防ぐ。
-# Roman numeral 変種 GIII/GII/GI を長い順に並べて、貪欲に長いものから捕る。
+# レースクラスの検出用。class="RaceData02" (旧形式) を対象とする。
+# 単語境界 (\b) により、"TOP" の "OP" 部分への誤マッチを防ぐ。
+# `L` は 1 文字のため、単語境界を付けて "1600L" 等への誤マッチを防ぐ。
+# ローマ数字の表記 GIII/GII/GI は長い順に並べ、長いものを優先してマッチさせる。
 _GRADE_RE_LEGACY = re.compile(
     r"(GⅢ|GIII|G3|GⅡ|GII|G2|GⅠ|GI(?![IV])|G1|Listed|\bL\b|\bOP\b|重賞)"
 )
@@ -118,9 +118,9 @@ def _parse_time_to_seconds(text: str) -> float | None:
 def _parse_header(soup: BeautifulSoup, result: ParsedRaceResult, race_id: str) -> None:
     """Extract race metadata from race_id and page structure.
 
-    優先的に class="data_intro" (db.netkeiba 現行形式) を参照し、
-    存在しなければ旧 class="RaceData02" / "RaceName" 形式にフォールバックする。
-    ページ全体テキストへの race_class フォールバックは廃止（"TOP" 誤マッチ防止）。
+    class="data_intro" (db.netkeiba の現行形式) を優先して参照し、
+    存在しなければ旧形式の class="RaceData02" / "RaceName" にフォールバックする。
+    race_class をページ全体のテキストから探すフォールバックは廃止した（"TOP" への誤マッチ防止）。
     """
     # Course は race_id の 5-6 桁目（JRA トラックコード）から導出
     if len(race_id) >= 6:
@@ -137,17 +137,17 @@ def _parse_header(soup: BeautifulSoup, result: ParsedRaceResult, race_id: str) -
     if weather_m:
         result.weather = weather_m.group(1)
 
-    # 旧形式（馬場:良）優先、無ければ新形式（芝 : 良）
+    # 旧形式（馬場:良）を優先し、なければ新形式（芝 : 良）
     track_m = _TRACK_OLD_RE.search(page_text) or _TRACK_NEW_RE.search(page_text)
     if track_m:
         result.track_condition = track_m.group(1)
 
     # ── レース名 & race_class ────────────────────────────────────────────────
-    # 現行 db.netkeiba 形式: class="data_intro" 内の <h1> と class="smalltxt" を使う。
-    # 旧形式 (フィクスチャ等): class="RaceData02" / "RaceName" を使う。
+    # db.netkeiba の現行形式: class="data_intro" 内の <h1> と class="smalltxt" を使用する。
+    # 旧形式 (フィクスチャ等): class="RaceData02" / "RaceName" を使用する。
     data_intro = soup.find(class_="data_intro")
     if data_intro:
-        # レース名: <h1> の text（HTMLコメントは get_text で自動除外）
+        # レース名: <h1> のテキスト（HTML コメントは get_text で自動的に除外される）
         h1 = data_intro.find("h1")
         if h1:
             result.name = h1.get_text(strip=True) or None
@@ -167,7 +167,7 @@ def _parse_header(soup: BeautifulSoup, result: ParsedRaceResult, race_id: str) -
 
         result.race_class = race_class
     else:
-        # 旧形式フォールバック: RaceData02 の span 群 → RaceName
+        # 旧形式へのフォールバック: RaceData02 の span 群 → RaceName
         race_data_02 = soup.find(class_="RaceData02")
         candidates: list[str] = []
         if race_data_02:
@@ -188,8 +188,8 @@ def _parse_header(soup: BeautifulSoup, result: ParsedRaceResult, race_id: str) -
 def _parse_entries(soup: BeautifulSoup, race_id: str, *, quiet: bool = False) -> list[ParsedEntry]:
     table = soup.find("table", class_=re.compile(r"race_table_01|RaceTable"))
     if table is None:
-        # quiet=True は「結果ページ未掲載（db.netkeiba 未アーカイブ等）の想定内ケース」用。
-        # 直近レースの結果は archive 反映が遅れるため、毎回 ERROR を出さない。
+        # quiet=True は、結果ページの未掲載（db.netkeiba への未反映等）を想定する場合に指定する。
+        # 直近のレース結果は掲載が遅れるため、そのたびに ERROR ログを出力しないようにする。
         if not quiet:
             logger.error("Race result table not found — netkeiba page structure may have changed")
         raise ParseError("Race result table not found")
@@ -247,11 +247,11 @@ def _parse_entry_row(
         entry.trainer_id = extract_id_from_href(trainer_link["href"], "trainer")
         entry.trainer_name = name_from_link(trainer_link)
 
-    # 上り3F（<span>38.5</span> 等、innerTextをfloat変換）
+    # 上り3F（<span>38.5</span> 等のテキストを float に変換）
     agari_raw = cell.text("上り")
     entry.agari_3f = to_float(agari_raw)
 
-    # 通過（"2-2" 等の生文字列）
+    # 通過（"2-2" 等の文字列をそのまま保存）
     passing_raw = cell.text("通過").strip()
     entry.passing = passing_raw or None
 
@@ -262,8 +262,8 @@ def parse_race_result(html: str, race_id: str, *, quiet: bool = False) -> Parsed
     """Parse a race result page into ParsedRaceResult.
 
     Args:
-        quiet: True にすると結果テーブル欠落時に ERROR ログを出さない（未掲載が想定内
-            のケース用。例外 ParseError は引き続き送出する）。
+        quiet: True の場合、結果テーブルがなくても ERROR ログを出力しない（未掲載が
+            想定される場合に指定する。例外 ParseError は quiet=True でも送出する）。
 
     Raises:
         ParseError: If the results table is missing entirely.

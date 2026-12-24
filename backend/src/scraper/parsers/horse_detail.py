@@ -13,7 +13,7 @@ logger = get_logger(__name__)
 
 _DATE_RE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
 _SEX_AGE_RE = re.compile(r"(牡|牝|セ)\d+歳")
-# <title> の先頭語（全角スペース・カッコ・半角スペースの前まで）
+# <title> の先頭の語（全角スペース・半角スペース・括弧の手前まで）
 _NAME_RE = re.compile(r"^([^\s(（）]+)")
 
 

@@ -1,16 +1,16 @@
-"""data/raw の HTML キャッシュを走査して、retro-fill の対象レースを選ぶ。
+"""data/raw の HTML キャッシュを走査して、retro-fill の対象レースを選択する。
 
-refill_payouts と refill_race_meta が同じ走査を別々に持っていて、**同じバグを
-2 つ抱えていた**ので 1 本にした。
+以前は refill_payouts と refill_race_meta が同じ走査を別々に実装しており、**両方に
+同じバグがあった**ため、このモジュールに統合した。
 
-バグは「race_id を日付として parse する」こと。netkeiba の race_id は
+バグの内容は、race_id を日付として parse していたことである。netkeiba の race_id は
 年(4) + 競馬場(2) + 回(2) + 日(2) + R(2) の構造化文字列で、`race_id[4:6]` は
-月ではなく **競馬場コード** である (CLAUDE.md)。競馬場は 01〜10、回次は 1〜6 なので
-`datetime.date()` は例外を出さず、**静かに違う日付になる**。結果として --start /
---end を付けるとほとんどのレースが範囲外に落ちていた。
+月ではなく **競馬場コード** である (CLAUDE.md)。競馬場は 01〜10、回次は 1〜6 のため
+`datetime.date()` で例外が発生せず、**誤った日付として解釈される**。その結果、--start /
+--end を付けるとほとんどのレースが範囲外と判定されていた。
 
-期間は必ず `races.date` で判定する。ここが唯一の走査経路なので、同じ間違いが
-もう一度別の場所に生えることはない。
+期間は必ず `races.date` で判定する。走査の実装をこのモジュールに限定し、同じ誤りが
+別の場所で再発することを防いでいる。
 """
 
 from __future__ import annotations
@@ -28,15 +28,15 @@ from db.models.race import Race
 # キャッシュのファイル名は <race_id>.html (12 桁数字)。
 RACE_ID_RE = re.compile(r"^(\d{12})\.html$")
 
-# SQLite の bind 変数上限 (古いビルドで 999) に触らない大きさ。
+# SQLite の bind 変数の上限 (古いビルドでは 999) を超えない件数。
 _ID_CHUNK = 500
 
 
 def collect_cache_files(raw: Path) -> list[tuple[str, Path]]:
     """data/raw/<yyyy>/<mm>/<race_id>.html を列挙して (race_id, path) を返す。
 
-    日付では絞らない。絞るのは `select_cached_races` の仕事で、判定には
-    races.date を使う (モジュール冒頭の注意を参照)。
+    日付では絞り込まない。絞り込みは `select_cached_races` が races.date を
+    使用して行う (モジュール冒頭の説明を参照)。
     """
     result: list[tuple[str, Path]] = []
     if not raw.exists():
@@ -56,9 +56,9 @@ def collect_cache_files(raw: Path) -> list[tuple[str, Path]]:
 
 
 def race_dates(session: Session, race_ids: list[str]) -> dict[str, str]:
-    """race_id -> races.date。races に行が無い race_id はキーを持たない。
+    """race_id -> races.date。races に行が無い race_id は含まない。
 
-    1 件ずつ SELECT すると数万ファイルで効かないので、まとめて引く。
+    1 件ずつ SELECT すると数万ファイルでは時間がかかるため、まとめて取得する。
     """
     out: dict[str, str] = {}
     for i in range(0, len(race_ids), _ID_CHUNK):
@@ -79,10 +79,10 @@ def select_cached_races(
     end: datetime.date | None = None,
     limit: int | None = None,
 ) -> tuple[list[tuple[str, Path]], int]:
-    """処理対象の (race_id, path) と、races 行が無くて落とした件数を返す。
+    """処理対象の (race_id, path) と、races に行が無いため除外した件数を返す。
 
-    順序は「races にある → 期間で絞る → limit」。limit を先に掛けると、範囲外の
-    ファイルで枠を使い切って 1 件も処理されないことがある。
+    races にあるレースを期間で絞り込み、最後に limit を適用する。limit を先に適用すると、
+    範囲外のファイルだけで上限に達し、1 件も処理されないことがある。
     """
     files = collect_cache_files(raw)
     dates = race_dates(session, [race_id for race_id, _ in files])
@@ -106,10 +106,10 @@ def select_cached_races(
 
 
 def add_range_args(parser: argparse.ArgumentParser) -> None:
-    """--start / --end / --limit を足す。2 つの refill ジョブで同じもの。
+    """--start / --end / --limit を追加する。2 つの refill ジョブで共用する。
 
-    以前は片方のヘルプに "Filters by race_id date prefix" と書いてあり、しかも
-    実装もそう動いていた (それがこのモジュール冒頭のバグ)。文言も 1 箇所にする。
+    以前は片方のヘルプに "Filters by race_id date prefix" と書かれており、実装も
+    そのとおりに動作していた (モジュール冒頭のバグ)。ヘルプの文言もここで一元管理する。
     """
     parser.add_argument(
         "--start", default=None, metavar="YYYY-MM-DD",

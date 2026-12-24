@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 
 import { ModelSimulationPanel } from '../components/ModelSimulationPanel';
 
-// シミュレーションは **RACE 画面の予想を全レースでやったらどうなるか** を測るもの。
+// シミュレーションでは **RACE 画面の予想を全レースに適用した場合の結果** を計測する。
 // 初期資産・賭け金の決め方・戦略・狙い方・履歴の無いレースの除外は 2026-09-01 に全廃した。
 vi.mock('../lib/api', () => ({
   startSimulationJob: vi.fn(),
@@ -41,10 +41,10 @@ beforeEach(() => {
 });
 
 describe('ModelSimulationPanel', () => {
-  it('入力は 1 レースに使う上限だけ', async () => {
+  it('入力は「1 レースに使う上限」のみ', async () => {
     renderPanel();
     expect(await screen.findByLabelText('1 レースに使う上限 (円)')).toBeInTheDocument();
-    // 資金運用の再現ではないので、これらは無い
+    // 資金運用の再現ではないため、これらの入力欄はない
     expect(screen.queryByText('初期資産 (円)')).not.toBeInTheDocument();
     expect(screen.queryByText('賭け金の決め方')).not.toBeInTheDocument();
     expect(screen.queryByText('狙い方')).not.toBeInTheDocument();
@@ -53,9 +53,9 @@ describe('ModelSimulationPanel', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('入力は 1 つの塊にまとめる（期間 / 上限 / 券種）', async () => {
-    // 縦積みだと「まだ入力欄があるのでは」と読ませてしまう。条件は 4 つの
-    // フィールドで完結していることを固定する。
+  it('入力欄は一つのまとまりにする（期間 / 上限 / 券種）', async () => {
+    // 縦に並べると、ほかにも入力欄があるように見えてしまう。条件が 4 つの
+    // フィールドで完結していることを検証する。
     renderPanel();
     await screen.findByLabelText('1 レースに使う上限 (円)');
     expect(screen.getByRole('heading', { name: '条件' })).toBeInTheDocument();
@@ -64,7 +64,7 @@ describe('ModelSimulationPanel', () => {
     expect(screen.getByText('買う馬券')).toBeInTheDocument();
   });
 
-  it('実行すると 1 レースの上限だけを送る', async () => {
+  it('実行すると 1 レースの上限のみを送信する', async () => {
     const user = userEvent.setup();
     renderPanel();
     await screen.findByLabelText('1 レースに使う上限 (円)');
@@ -104,7 +104,7 @@ const RESULT = {
   trough_profit: -20000,
   required_capital: 20000,
   summary: GROUP('all', 2345, 234500, 222500),
-  // 投資の多い順に並ぶことを見たいので、あえて昇順で渡す
+  // 投資額の多い順に並ぶことを確認するため、あえて昇順で渡す
   by_bet_type: [GROUP('三連単', 10, 1000, 500), GROUP('単勝', 1200, 120000, 130000)],
   by_race_class: [GROUP('G1', 40, 4000, 3000)],
   by_course: [GROUP('東京', 300, 30000, 28000)],
@@ -135,32 +135,32 @@ describe('ModelSimulationPanel の結果', () => {
   async function loadRun() {
     const user = userEvent.setup();
     renderPanel();
-    // 保存済みの実行は <tr onClick> なので row を押す
+    // 保存済みの実行は <tr onClick> のため、row をクリックする
     await user.click(await screen.findByRole('row', { name: /2024-11-01/ }));
     return user;
   }
 
-  it('収支は 5 枚のカードで、収支台帳と同じ並びにする', async () => {
+  it('収支は 5 枚のカードで、収支台帳と同じ順に表示する', async () => {
     await loadRun();
-    // 収支は 1 つを答えに選べない (投資と払戻は対、回収率と的中率も対で読む)。
-    // **収支台帳と同じ並び・同じ言い回し**にして、「この買い方を続けたら」と
-    // 「実際に続けたら」を見比べられるようにする。
+    // 収支は代表となる値を一つに絞れない (投資と払戻、回収率と的中率をそれぞれ対で読む)。
+    // **収支台帳と同じ並び・同じ言い回し**にして、「この買い方を続けた場合」と
+    // 「実際に続けた結果」を比較できるようにする。
     //
-    // 以前は「同じ数字を 2 度出さない」として合計を内訳の見出し行だけに畳んで
-    // いたが、台帳と揃えるほうを取った。**投資・払戻は内訳の合計行にも出る。**
+    // 以前は同じ数値を重複して表示しない方針とし、合計を内訳の見出し行にのみ表示して
+    // いたが、台帳とそろえることを優先した。**投資・払戻は内訳の合計行にも表示される。**
     await screen.findByText('累計投資');
     for (const label of ['累計払戻', '累計損益']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
-    // 回収率 / 的中率 は内訳の表ヘッダにも出るので複数一致を許容
+    // 回収率 / 的中率 は内訳の表のヘッダにも表示されるため、複数一致を許容する
     for (const label of ['回収率', '的中率']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
-    // 内訳は切り口ごとのタブ
+    // 内訳は切り口ごとにタブで表示する
     expect(screen.getByRole('tab', { name: '馬券種別' })).toBeInTheDocument();
   });
 
-  it('実行条件は項目名と値の対で出す（「・」で繋がない）', async () => {
+  it('実行条件は項目名と値の対で表示する（「・」で連結しない）', async () => {
     vi.mocked(getSimulationRun).mockResolvedValue({
       ...RESULT,
       conditions: {
@@ -172,30 +172,30 @@ describe('ModelSimulationPanel の結果', () => {
       },
     } as never);
     await loadRun();
-    // 「期間」は入力フォームにもあるので、結果カードの中に限定して探す
-    // (h2 → SectionHeading のラッパ → CardHeader → Card で 3 つ上がる)
+    // 「期間」は入力フォームにもあるため、結果カードの中に限定して探す
+    // (h2 → SectionHeading のラッパ → CardHeader → Card の順に 3 階層上がる)
     const heading = await screen.findByRole('heading', { name: '結果' });
     const card = within(
       heading.parentElement?.parentElement?.parentElement as HTMLElement
     );
-    // 項目名が読める。以前は 5 項目を「・」で 1 行に繋いでいて区切りが分からなかった
+    // 項目名を判別できる。以前は 5 項目を「・」で 1 行に連結しており、区切りが分からなかった
     for (const label of ['期間', 'レース数', '1 レースの上限', '確率モデル', '券種']) {
       expect(card.getByText(label)).toBeInTheDocument();
     }
-    // 券種は粒に分ける (区切り文字で連結しない)
+    // 券種は 1 件ずつ分けて表示する (区切り文字で連結しない)
     for (const bt of ['単勝', '複勝', '馬連']) {
       expect(card.getByText(bt)).toBeInTheDocument();
     }
     expect(card.queryByText(/単勝 . 複勝/)).not.toBeInTheDocument();
   });
 
-  it('内訳は投資の多い順に並び、収支と切り口の見出しを出す', async () => {
+  it('内訳は投資額の多い順に並べ、収支と切り口の見出しを表示する', async () => {
     await loadRun();
     await screen.findByText('内訳');
-    // 1 列目の見出しは「ラベル」ではなく何で切ったか
+    // 1 列目の見出しは「ラベル」ではなく、集計の切り口の名前にする
     expect(screen.getByRole('columnheader', { name: '券種' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: '収支' })).toBeInTheDocument();
-    // 投資の多い順 = 単勝 (120,000) が 三連単 (1,000) より先
+    // 投資額の多い順のため、単勝 (120,000) が三連単 (1,000) より先に並ぶ
     const rows = screen.getAllByRole('row').map((r) => r.textContent ?? '');
     const tansho = rows.findIndex((t) => t.startsWith('単勝'));
     const sanrentan = rows.findIndex((t) => t.startsWith('三連単'));

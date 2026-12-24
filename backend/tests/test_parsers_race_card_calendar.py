@@ -21,7 +21,7 @@ def card_calendar_html() -> str:
 
 
 def test_extracts_central_race_ids(card_calendar_html: str) -> None:
-    """フィクスチャの中央レース (東京2本 + 京都2本) が抽出されること。"""
+    """フィクスチャの中央レース (東京2本と京都2本) が抽出されること。"""
     race_ids = parse_race_ids_from_card_calendar(card_calendar_html)
     assert race_ids == [
         "202605010101",
@@ -63,7 +63,7 @@ def test_raises_parse_error_on_empty_html() -> None:
 
 
 def test_raises_parse_error_when_only_nar() -> None:
-    """中央が 1 件もない HTML は ParseError。"""
+    """中央のレースが 1 件もない HTML では ParseError が発生する。"""
     html = """
     <html><body>
       <a href="/race/shutuba.html?race_id=202644010101">大井 1R</a>
@@ -75,7 +75,7 @@ def test_raises_parse_error_when_only_nar() -> None:
 
 
 def test_allow_empty_returns_empty_for_no_kaisai_page() -> None:
-    """開催なし日の race_list_sub.html (空の RaceList_Box) は allow_empty=True で []。"""
+    """開催のない日の race_list_sub.html (空の RaceList_Box) は、allow_empty=True なら [] を返す。"""
     html = (
         '<div class="RaceList_Body RaceList_Top" id="RaceTopRace">'
         '<div class="RaceList_Box clearfix"></div></div>'
@@ -84,7 +84,7 @@ def test_allow_empty_returns_empty_for_no_kaisai_page() -> None:
 
 
 def test_allow_empty_returns_empty_when_only_nar() -> None:
-    """NAR のみの HTML も allow_empty=True なら [] (構造は正常と判断)。"""
+    """NAR のみの HTML も allow_empty=True なら [] を返す (構造は正常と判断する)。"""
     html = """
     <html><body>
       <a href="/race/shutuba.html?race_id=202644010101">大井 1R</a>
@@ -94,7 +94,7 @@ def test_allow_empty_returns_empty_when_only_nar() -> None:
 
 
 def test_allow_empty_still_raises_on_unrecognized_html() -> None:
-    """race_id も RaceList 系コンテナも無い HTML は allow_empty=True でも ParseError。"""
+    """race_id も RaceList 系コンテナもない HTML では、allow_empty=True でも ParseError が発生する。"""
     with pytest.raises(ParseError):
         parse_race_ids_from_card_calendar(
             "<html><body><p>maintenance</p></body></html>", allow_empty=True
@@ -102,7 +102,7 @@ def test_allow_empty_still_raises_on_unrecognized_html() -> None:
 
 
 def test_central_only_filter_inline() -> None:
-    """インライン HTML で JRA 中央のみフィルタが効くこと。"""
+    """インライン HTML で、JRA 中央のレースのみに絞り込まれること。"""
     html = """
     <html><body>
       <a href="/race/shutuba.html?race_id=202605010101">東京 1R</a>
@@ -124,7 +124,7 @@ def test_post_times_from_race_day_list() -> None:
 
 
 def test_post_times_skip_rows_without_time() -> None:
-    """出馬表確定前の一覧は時刻欄が空。その行は落とす。"""
+    """出馬表の確定前は一覧の時刻欄が空のため、その行を除外する。"""
     html = """
     <ul><li class="RaceList_DataItem">
       <a href="../race/shutuba.html?race_id=202606050501&rf=race_list">

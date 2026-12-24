@@ -1,24 +1,24 @@
-"""複勝の推定オッズ・推定確率が実績とどれだけズレているかを測る。
+"""複勝の推定オッズ・推定確率と実績の乖離を計測する。
 
-backtest の複勝は 5,404 レースで 43,479 点 (8.1 点/レース) 発火して回収率 0.654 と、
-1 番人気ベタ買いの複勝 0.850 にすら負けている。EV = 複勝確率 × 推定複勝オッズ の
-**両側**が過大評価されうるので、どちらがどれだけ効いているかを分けて測る。
+backtest の複勝は 5,404 レースで 43,479 点 (8.1 点/レース) を買い、回収率は 0.654 と、
+1 番人気を一律に買う複勝の 0.850 も下回っている。EV = 複勝確率 × 推定複勝オッズ の
+**両方の項**が過大評価されうるため、それぞれの影響の大きさを分けて計測する。
 
 出力する診断:
 
   A. モデル複勝確率の較正
-     予測確率で bin 分けし、実際の 3 着内率と比べる。1.0 より大きい比 = 過大評価。
+     予測確率で bin 分けし、実際の 3 着内率と比較する。1.0 より大きい比 = 過大評価。
 
   B. 推定複勝オッズの較正 (`_estimate_place_odds`)
-     3 着内に入った馬について、推定オッズ vs 実際の払戻 (payout_place/100)。
+     3 着内に入った馬について、推定オッズと実際の払戻 (payout_place/100) を比較する。
      Harville (PL) 法はオッズ由来の複勝確率を**本命側で過大評価**することが知られており、
-     そうなると推定オッズは本命側で**過小**、穴側で**過大**に出るはず。
+     その場合、推定オッズは本命側で**過小**、穴側で**過大**になるはずである。
 
   C. 市場の複勝確率の較正
-     推定に使っている「オッズ→PL→3着内確率」自体を実績と比べる (B の原因切り分け)。
+     推定に使用している「オッズ→PL→3着内確率」自体を実績と比較する (B の原因の切り分け)。
 
   D. EV 帯ごとの実現回収率
-     EV>1.05 で買うという現行ルールが、どの EV 帯で損をしているか。
+     EV>1.05 で買う現行ルールの損失が、どの EV 帯で生じているか。
 
 Usage:
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.place_odds_diagnosis \\
@@ -43,7 +43,7 @@ from features.builder import build_training_frame
 
 
 def _bin_report(df: pd.DataFrame, col: str, edges: list[float], label: str) -> list[dict]:
-    """col で bin 分けし、予測平均 vs 実測 3 着内率を返す。"""
+    """col で bin 分けし、予測の平均と実測の 3 着内率を返す。"""
     out = []
     for lo, hi in zip(edges[:-1], edges[1:], strict=True):
         m = df[(df[col] >= lo) & (df[col] < hi)]
@@ -135,7 +135,7 @@ def main() -> None:
     result["A_model_place_prob_calibration"] = _bin_report(d, "place_prob", edges, "prob")
     result["C_market_place_prob_calibration"] = _bin_report(d, "market_place_prob", edges, "prob")
 
-    # B. 3 着内に入った馬での推定オッズ vs 実払戻
+    # B. 3 着内に入った馬の推定オッズと実払戻の比較
     placed = d[d["placed"] > 0].dropna(subset=["actual_place_odds"])
     b: list[dict] = []
     for lo, hi in [(1.0, 1.3), (1.3, 1.6), (1.6, 2.2), (2.2, 3.5), (3.5, 6.0), (6.0, 1e9)]:

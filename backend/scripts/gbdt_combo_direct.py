@@ -1,18 +1,18 @@
-"""連系を組合せ単位で直接学習する。PL 変換で失っている分を取り返せるか。
+"""連系を組合せ単位で直接学習し、PL 変換で失われる精度を取り戻せるかを検証する。
 
-`gbdt_exotic_check.py` で、勝率は市場と互角なのに PL で作った連系は負けることが
-分かった（馬連 +0.023 → 三連単 +0.129）。損しているのは勝率ではなく変換のほう。
+`gbdt_exotic_check.py` で、勝率は市場と互角であるのに、PL で算出した連系は市場を下回る
+ことが分かった（NLL の差は馬連で +0.023、三連単で +0.129）。原因は勝率ではなく変換にある。
 PL は「2 着は勝ち馬を除いた再レース」と仮定するが、実際の着順には脚質・展開の
-依存がある。ならば組合せを直接学習すれば取り返せるはず、というのがこの検証。
+依存がある。そのため、組合せを直接学習すれば取り戻せるはず、というのがこの検証の仮説である。
 
-対象は**ペア系まで**。平均 14 頭で 1 レースあたり 馬連 91 / 馬単 182 / 三連複 364 /
-三連単 2,184 行になり、三連単は 30,000 レースで 6,500 万行になって現実的でない。
+対象はペア系までとする。平均 14 頭で 1 レースあたり 馬連 91 / 馬単 182 / 三連複 364 /
+三連単 2,184 行になり、三連単は 30,000 レースで 6,500 万行に達するため対応が難しい。
 
-**PL 確率を特徴量に入れる。** そうすればモデルは PL からの「ずれ」だけを学べばよく、
-ゼロから組合せの確率を覚え直さずに済む。
+PL 確率を特徴量に含める。これにより、モデルは PL からのずれのみを学習すればよく、
+組合せの確率をゼロから学習せずに済む。
 
-リーク対策: 馬ごとのモデルと組合せモデルを**別の期間**で学習する。同じ期間だと
-組合せモデルが「馬モデルが過学習した予測」を入力に取ることになる。
+リーク対策: 馬ごとのモデルと組合せモデルを**別の期間**で学習する。同じ期間では、
+組合せモデルが「馬ごとのモデルが過学習した予測」を入力に取ることになる。
 
     期間 A (最古)  → 馬ごとの GBDT (勝率 / 3 着内率) を学習
     期間 B         → A のモデルで予測し、その出力を特徴量に組合せモデルを学習
@@ -41,7 +41,7 @@ from features.builder import CATEGORICAL_FEATURES, FEATURE_COLUMNS, build_traini
 log = get_logger(__name__)
 _EPS = 1e-12
 
-# 券種 -> (順序を見るか, 当たりが何通りあるか)
+# 券種 -> (順序を区別するか, 当たりの通り数)
 _PAIRS = {"馬連": (False, 1), "馬単": (True, 1), "ワイド": (False, 3)}
 
 
@@ -60,7 +60,7 @@ def _norm(frame: pd.DataFrame, raw: np.ndarray, total: float) -> np.ndarray:
 
 
 def _pl_pair(pi: float, pj: float, ordered: bool) -> float:
-    """PL で「i,j が 1-2 着」。順不同なら両順を足す。"""
+    """PL で「i,j が 1-2 着」になる確率。順不同なら両方の順序の和とする。"""
     a = pi * pj / max(1 - pi, _EPS)
     if ordered:
         return a
@@ -154,8 +154,8 @@ def _nll(p: np.ndarray, y: np.ndarray) -> float:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--horse-end", default="2021-12-31", help="期間 A の終わり")
-    ap.add_argument("--combo-end", default="2024-04-30", help="期間 B の終わり")
+    ap.add_argument("--horse-end", default="2021-12-31", help="期間 A の終了日")
+    ap.add_argument("--combo-end", default="2024-04-30", help="期間 B の終了日")
     ap.add_argument("--valid-end", default="2024-10-31")
     ap.add_argument("--test-races", type=int, default=2500)
     args = ap.parse_args()
@@ -233,11 +233,11 @@ def main() -> int:
               f"{_nll(p_pl[ok], y[ok]):>9.4f} {_nll(p_mkt[ok], y[ok]):>9.4f}")
         gain = booster.feature_importance("gain")
         top = sorted(zip(_COMBO_FEATS, gain, strict=True), key=lambda x: -x[1])[:4]
-        log.info("  %s の効いた特徴: %s", bet_type,
+        log.info("  %s で寄与の大きい特徴量: %s", bet_type,
                  ", ".join(f"{k}({v / gain.sum():.0%})" for k, v in top))
 
-    print("\n直接 GBDT が PL より小さければ「変換で損をしていた」が裏付けられる。"
-          "\n市場より小さくなって初めて、その券種にエッジがある。")
+    print("\n直接 GBDT が PL より小さければ、変換で精度が失われていたことが裏付けられる。"
+          "\n市場より小さくなって初めて、その券種にエッジがあるといえる。")
     return 0
 
 

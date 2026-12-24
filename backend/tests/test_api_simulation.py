@@ -12,8 +12,8 @@ from api.routers import simulation as simulation_router
 def test_simulation_rejects_window_too_long(api_client: TestClient):
     """期間が 186 日 (≒ 6 か月) を超えると 400 を返す。
 
-    1 年規模だと逐次 predict + settle で数分かかり HTTP timeout する想定なので、
-    バックエンドで早めに弾く。
+    1 年規模では逐次の predict と settle に数分かかり、HTTP timeout になる想定のため、
+    バックエンドで早い段階で拒否する。
     """
     response = api_client.get(
         "/api/simulation/active_model",
@@ -55,9 +55,9 @@ def test_simulation_rejects_end_before_start(api_client: TestClient):
 
 
 def test_simulation_window_within_cap_proceeds(api_client: TestClient):
-    """6 か月以内なら window check をパスし、active model 不在で 503 を返す。
+    """6 か月以内なら window check を通過し、active model がないため 503 を返す。
 
-    (window check が active-model check より前に走ることの確認)
+    (window check が active-model check より前に実行されることの確認)
     """
     response = api_client.get(
         "/api/simulation/active_model",
@@ -67,7 +67,7 @@ def test_simulation_window_within_cap_proceeds(api_client: TestClient):
             "race_budget": 5_000,
         },
     )
-    # 期間 OK だが active model がないので 503
+    # 期間は上限内だが、active model がないため 503
     assert response.status_code == 503
     assert "アクティブなモデル" in response.json()["detail"]
 
@@ -76,7 +76,7 @@ def test_simulation_window_within_cap_proceeds(api_client: TestClient):
 
 
 def test_simulation_start_rejects_window_too_long(api_client: TestClient):
-    """background job 版でも 1 年超は弾く。"""
+    """background job 版でも、1 年を超える期間は拒否する。"""
     response = api_client.post(
         "/api/simulation/start",
         params={
@@ -90,7 +90,7 @@ def test_simulation_start_rejects_window_too_long(api_client: TestClient):
 
 
 def test_simulation_start_returns_503_without_active_model(api_client: TestClient):
-    """active model 不在で 503。"""
+    """active model がない場合は 503 を返す。"""
     response = api_client.post(
         "/api/simulation/start",
         params={
@@ -113,7 +113,7 @@ def test_simulation_start_rejects_budget_below_one_point(api_client: TestClient)
 
 
 def test_simulation_start_accepts_full_year_window(api_client: TestClient):
-    """sync 版は 6 か月止まりだが、background 版は 1 年まで OK (active model 不在で 503 になる)。"""
+    """sync 版は 6 か月までだが、background 版は 1 年まで受け付ける (active model がないため 503 になる)。"""
     response = api_client.post(
         "/api/simulation/start",
         params={
@@ -122,7 +122,7 @@ def test_simulation_start_accepts_full_year_window(api_client: TestClient):
             "race_budget": 5_000,
         },
     )
-    # 期間 OK で先に進む → active model がないので 503
+    # 期間は上限内のため次の処理に進み、active model がないため 503
     assert response.status_code == 503
 
 
@@ -130,7 +130,7 @@ def test_simulation_start_accepts_full_year_window(api_client: TestClient):
 
 
 def test_simulation_sync_unknown_model_id_404(api_client: TestClient):
-    """存在しない model_id を指定すると 404 (active fallback ではない)。"""
+    """存在しない model_id を指定すると 404 を返す (active には fallback しない)。"""
     response = api_client.get(
         "/api/simulation/active_model",
         params={
@@ -161,10 +161,10 @@ def test_simulation_start_unknown_model_id_404(api_client: TestClient):
 def test_both_routes_pass_the_settings_derived_bet_params():
     """同期・ジョブの両方が settings 由来の買い方を engine に渡すこと。
 
-    2 つの経路は 93% 同じ形をしていて、片方だけ引数が落ちても誰も気づかない。
-    実際に win_min_odds が両方で落ちていて、Settings で単勝オッズ下限を変えても
-    シミュレーションだけ engine 側の既定 1.1 で走っていた (着順精度は変わらない
-    ので、テストからも結果からも見えなかった)。
+    2 つの経路はコードの 93% が同じ形で、片方のみ引数が欠けても誰も気づかない。
+    実際に win_min_odds が両方で欠けており、Settings で単勝オッズ下限を変更しても、
+    シミュレーションのみ engine の既定値 1.1 で実行されていた (着順精度は変わらない
+    ため、テストからも結果からも検知できなかった)。
     """
     for fn in (simulation_router.run_simulation, simulation_router.start_simulation_job):
         src = inspect.getsource(fn)

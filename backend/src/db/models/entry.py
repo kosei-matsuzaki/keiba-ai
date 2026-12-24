@@ -2,7 +2,7 @@
 
 FK CASCADE policy (明示):
   - race_id → races: CASCADE  (レース削除時に出走記録を連動削除)
-  - horse_id → horses: RESTRICT  (馬の履歴を保持。entries を先に消さないと馬を削除できない)
+  - horse_id → horses: RESTRICT  (馬の履歴を保持。entries を先に削除しないと馬を削除できない)
   - jockey_id → jockeys: SET NULL  (騎手引退でもエントリは残す)
   - trainer_id → trainers: SET NULL  (調教師も同様)
 """
@@ -67,7 +67,7 @@ class Entry(Base):
 
     # Scalar relationships — declared so SQLAlchemy's unit-of-work can resolve
     # parent-first INSERT order automatically (FK metadata alone is not enough).
-    # back_populates 等を張らないことで他コードへの影響を最小化している。
+    # back_populates 等は定義せず、他のコードへの影響を最小限に抑えている。
     race: Mapped[Race] = relationship("Race", foreign_keys=[race_id])
     horse: Mapped[Horse] = relationship("Horse", foreign_keys=[horse_id])
     jockey: Mapped[Jockey | None] = relationship("Jockey", foreign_keys=[jockey_id])

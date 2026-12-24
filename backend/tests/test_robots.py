@@ -70,7 +70,7 @@ def test_fetch_failure_denies_requests():
 
 
 def test_fetch_failure_is_retried_after_failure_ttl(monkeypatch):
-    """失敗キャッシュは短い TTL で再試行され、成功後は許可される。"""
+    """取得の失敗は短い TTL の経過後に再試行され、成功後は許可される。"""
     from scraper import robots as robots_mod
 
     cache = _make_cache_with_mock_fetch(_ROBOTS_TXT)
@@ -78,10 +78,10 @@ def test_fetch_failure_is_retried_after_failure_ttl(monkeypatch):
     cache._load = lambda url: None  # type: ignore[method-assign]
     assert cache.is_allowed("https://db.netkeiba.com/race/1/") is False
 
-    # 失敗 TTL 経過前はキャッシュされた失敗を使う（再取得しない）
+    # 失敗 TTL の経過前はキャッシュされた失敗の結果を使用する（再取得しない）
     assert cache.is_allowed("https://db.netkeiba.com/race/1/") is False
 
-    # 失敗 TTL を経過させると再取得し、今度は成功して許可される
+    # 失敗 TTL が経過すると再取得し、今回は成功するため許可される
     real_time = robots_mod.time.time
     monkeypatch.setattr(
         robots_mod.time, "time",

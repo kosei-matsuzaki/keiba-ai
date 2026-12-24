@@ -6,12 +6,12 @@
     predict_race_with_shap(bundle, frame, top_n=...)
 
 bundle は registry.load_model_full() が返す NN ModelBundle。win_prob /
-place_prob への変換と各 馬券種の EV 計算 (馬連 / ワイド / 馬単 / 三連複 /
+place_prob への変換と各馬券種の EV 計算 (馬連 / ワイド / 馬単 / 三連複 /
 三連単) を行う。place_prob の実装は KEIBA_PLACE_PROB_METHOD で選択:
   plackett_luce  (default) — Plackett-Luce Monte Carlo, per-horse probabilities
   heuristic                — legacy top_k_cumulative_prob approximation
 
-SHAP による特徴量寄与は廃止済み。predict_race_with_shap は互換のため残置し、
+SHAP による特徴量寄与は廃止済み。predict_race_with_shap は互換性のため残しており、
 常に top_features=[] を返す。
 """
 
@@ -40,11 +40,11 @@ if TYPE_CHECKING:
 
 _PLACE_PROB_METHOD = os.environ.get("KEIBA_PLACE_PROB_METHOD", "plackett_luce")
 
-#: 券種ごとに何通りまで候補に残すか (EV の高い順に打ち切る)。
+#: 券種ごとに候補として残す組合せの上限 (EV の高い順に残す)。
 #:
-#: **RACE 画面とシミュレーションで同じ値を使う。** 三連単は最大 4,896 通りあり、
-#: ここが違うと `generate_box` / `generate_formation` に渡るプールが両者で別物に
-#: なって、シミュレーションが本番と違う買い目を測る。
+#: **RACE 画面とシミュレーションで同じ値を使用する。** 三連単は最大 4,896 通りあり、
+#: この値が異なると `generate_box` / `generate_formation` に渡す候補が両者で変わり、
+#: シミュレーションが本番と異なる買い目を評価することになる。
 DEFAULT_TOP_K_COMBINATIONS = 50
 
 
@@ -127,7 +127,7 @@ def predict_race(
         session: optional DB session.  Required for models that use the
                 per-race history encoder (bundle.nn_history_feat_dim > 0) — the
                 past-race sequences are built leak-safe from the DB at inference.
-                None で履歴モデルを呼ぶと履歴寄与なし (ability-only) に degrade。
+                履歴モデルに None を渡すと、履歴の寄与なし (ability-only) に degrade する。
 
     Returns:
         DataFrame with columns: horse_id, score, win_prob, place_prob.
@@ -137,10 +137,10 @@ def predict_race(
 
 
 def _build_inference_history_tensors(bundle, frame, session, torch):
-    """推論レースの per-race 履歴を [1,n,L,H] + lengths [1,n] テンソルに。
+    """推論レースの per-race 履歴を [1,n,L,H] と lengths [1,n] のテンソルに変換する。
 
-    leak-safe (race date より過去のみ)。学習時と同じ正規化器 (bundle.nn_history_norm)
-    で標準化。過去走 0 件の馬は length=0 (zero 行)。
+    leak-safe (race date より過去のみを参照)。学習時と同じ正規化器 (bundle.nn_history_norm)
+    で標準化する。過去走が 0 件の馬は length=0 (zero 行) とする。
     """
     from datetime import date as _date
 
@@ -149,7 +149,8 @@ def _build_inference_history_tensors(bundle, frame, session, torch):
     horse_ids = [str(h) for h in frame["horse_id"].tolist()]
     before = _date.fromisoformat(str(frame["date"].iloc[0]))
     max_len = bundle.nn_history_max_len or 15
-    # B1: speed_fig を含むモデルは train-fit par テーブルを渡してトークンを再構築。
+    # B1: speed_fig を含むモデルでは、学習データで fit した par テーブルを渡して
+    # トークンを再構築する。
     seqs = build_inference_history(
         session, horse_ids, before, max_len,
         speed_model=bundle.nn_speed_model,
@@ -190,7 +191,7 @@ def _predict_race_nn(
     converts scores to win_prob (softmax) and place_prob (Plackett-Luce MC),
     and returns a DataFrame with columns horse_id, score, win_prob, place_prob.
 
-    torch は遅延 import — torch が入っていない環境では呼ばれない想定。
+    torch は遅延 import する。torch が入っていない環境では呼ばれない想定。
     """
     import torch  # noqa: PLC0415 — intentional lazy import
 
@@ -225,15 +226,15 @@ def _predict_race_nn(
 
     mask = torch.ones(1, n_horses, dtype=torch.bool)  # all valid
 
-    # odds-at-scoring head: odds は head へ (encoder には入らない)。encoded は
-    # transform 済みなので標準化済みオッズ。odds 列なし (exclude-odds) は None。
+    # odds-at-scoring head: odds は head に入力する (encoder には入力しない)。encoded は
+    # transform 済みのため、オッズも標準化済み。odds 列なし (exclude-odds) は None。
     odds_t = None
     odds_cols = bundle.nn_odds_feature_cols or []
     if odds_cols:
         odds_np = encoded[odds_cols].values.astype("float32")
         odds_t = torch.tensor(odds_np, dtype=torch.float32).unsqueeze(0)  # [1, n, odds_dim]
 
-    # per-race 履歴エンコーダ: 推論時に過去走系列を leak-safe に構築 (要 session)。
+    # per-race 履歴エンコーダ: 推論時に過去走系列を leak-safe に構築する (要 session)。
     history_seq_t = history_lengths_t = None
     if bundle.nn_history_feat_dim > 0 and session is not None and "date" in frame.columns:
         history_seq_t, history_lengths_t = _build_inference_history_tensors(
@@ -243,7 +244,7 @@ def _predict_race_nn(
     model = bundle.nn_model
     assert model is not None, "nn_model is None in NN bundle"
 
-    # forward は履歴/odds が None でも graceful (履歴は zero、odds は zero or なし)。
+    # forward は履歴/odds が None でも動作する (履歴は zero、odds は zero またはなし)。
     with torch.no_grad():
         scores_t = model(
             hf, rf, mask,
@@ -293,7 +294,7 @@ def predict_race_with_combinations(
     Args:
         bundle:    ModelBundle loaded via registry.load_model_full().
         frame:     Feature DataFrame for one race.
-        session:   履歴エンコーダ (nn_history_feat_dim>0) 用。None なら履歴 zero。
+        session:   履歴エンコーダ (nn_history_feat_dim>0) 用。None なら履歴は zero になる。
         n_samples: Number of Plackett-Luce Monte Carlo samples.
         rng:       Optional Generator for reproducibility.
         top_k_combinations: Truncate each bet type list to top-K by EV.
@@ -325,8 +326,8 @@ def predict_race_with_shap(
 ) -> pd.DataFrame:
     """Predict + (NN) empty top_features.
 
-    SHAP による特徴量寄与は廃止済み。top_features には空リストを入れて返す
-    (UI 側で「説明なし」表示にできる)。``top_n`` はシグネチャ互換のため残すが未使用。
+    SHAP による特徴量寄与は廃止済み。top_features は空リストで返す
+    (UI で「説明なし」と表示できる)。``top_n`` はシグネチャ互換のため残すが使用しない。
 
     ``session`` は履歴エンコーダ用で :func:`predict_race` にそのまま渡す。
 
@@ -342,18 +343,18 @@ def merge_combination_sources(
     from_bet_model: dict[str, list],
     from_probability_model: dict[str, list],
 ) -> dict[str, list]:
-    """単勝・複勝は **買うモデル (active)** の候補、連系は確率モデルの候補を使う。
+    """単勝・複勝は **買うモデル (active)** の候補、連系は確率モデルの候補を使用する。
 
-    **なぜ要るか**: `_combinations_from_base` は渡された base_df から連系だけでなく
-    単勝・複勝の候補も作る。連系確率を確率モデルから出すつもりで base_df を丸ごと
+    **この関数が必要な理由**: `_combinations_from_base` は渡された base_df から連系だけで
+    なく単勝・複勝の候補も生成する。連系確率を確率モデルから算出する目的で base_df 全体を
     差し替えると、`recommend_for_race` が選ぶ**本命まで確率モデルのものに変わる**。
-    確率モデルは勝ち馬をよく当てるが人気馬に寄るため回収率は落ちる
-    (単勝 0.824 / active 0.933、複勝 0.881 / active 0.893)。買う馬は active のまま
-    にしないと、黙って悪い方に切り替わる。
+    確率モデルは勝ち馬の的中率が高いが、人気馬に偏るため回収率は低下する
+    (単勝 0.824 / active 0.933、複勝 0.881 / active 0.893)。買う馬を active のままに
+    しないと、回収率の低い選択に気づかないうちに切り替わる。
 
-    連系だけ確率モデルにするのは、連系確率が `compute_all_combination_probs(scores)`
-    で解析的 PL から導出されており、スコアが PL の強度パラメータであることを
-    前提にしているため (active は回収率で学習しておりその保証が無い)。
+    連系のみ確率モデルを使用するのは、連系確率が `compute_all_combination_probs(scores)`
+    で解析的 PL から導出され、スコアが PL の強度パラメータであることを
+    前提としているため (active は回収率で学習しており、その保証が無い)。
     """
     merged = dict(from_probability_model)
     for bet_type in ("単勝", "複勝"):

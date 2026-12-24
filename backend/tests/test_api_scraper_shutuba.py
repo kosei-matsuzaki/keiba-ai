@@ -37,7 +37,7 @@ def test_run_shutuba_validates_date_format(api_client: TestClient) -> None:
 
 
 def test_run_shutuba_without_limit(api_client: TestClient) -> None:
-    """limit なしでも受け付けること（date パス）。"""
+    """limit なしでも受け付けること（date を指定する経路）。"""
     stop_flag.clear_stopped()
 
     async def _noop(*args, **kwargs) -> dict:
@@ -52,7 +52,7 @@ def test_run_shutuba_without_limit(api_client: TestClient) -> None:
 
 
 def test_run_shutuba_race_ids_path(api_client: TestClient) -> None:
-    """race_ids 指定時も 202 を返し、calendar fetch を skip すること。"""
+    """race_ids 指定時も 202 を返し、calendar の取得を省略すること。"""
     stop_flag.clear_stopped()
 
     called_with: dict = {}
@@ -75,7 +75,7 @@ def test_run_shutuba_race_ids_path(api_client: TestClient) -> None:
 
 
 def test_run_shutuba_race_ids_and_date_race_ids_wins(api_client: TestClient) -> None:
-    """date と race_ids 両方指定時は race_ids が渡されること（race_ids 優先）。"""
+    """date と race_ids の両方を指定した場合は race_ids が渡されること（race_ids 優先）。"""
     stop_flag.clear_stopped()
 
     called_with: dict = {}
@@ -109,10 +109,10 @@ def test_run_shutuba_validates_race_id_format(api_client: TestClient) -> None:
 
 
 def test_run_shutuba_race_ids_without_date_passes_none_date_str(api_client: TestClient) -> None:
-    """race_ids + date 省略時は date_str=None が渡されること（HTML date を尊重する）。
+    """race_ids + date 省略時は date_str=None が渡されること（HTML の date を使用する）。
 
-    旧実装では date が省略されると今日の日付をデフォルト値として run_ingest_shutuba に
-    渡していた。この修正後は date=None が渡され、HTML から抽出した日付が使われる。
+    旧実装では date が省略されると当日の日付をデフォルト値として run_ingest_shutuba に
+    渡していた。現在は date=None が渡され、HTML から抽出した日付が使用される。
     """
     import threading
 
@@ -127,9 +127,9 @@ def test_run_shutuba_race_ids_without_date_passes_none_date_str(api_client: Test
         done.set()
         return {"fetched": 1, "skipped": 0, "errors": 0}
 
-    # 202 後にバックグラウンドで _coro が走るので、_coro 完了まで patch を保持する
-    # 必要がある。また production の `from jobs.ingest_shutuba import run_ingest_shutuba`
-    # 経由で api.routers.scraper の名前空間に既に bind されているため、そこを patch する。
+    # 202 の応答後にバックグラウンドで _coro が実行されるため、_coro の完了まで patch を
+    # 保持する必要がある。また、production の `from jobs.ingest_shutuba import run_ingest_shutuba`
+    # により api.routers.scraper の名前空間に既に bind されているため、そこを patch する。
     with patch("api.routers.scraper.run_ingest_shutuba", new=_capture):
         resp = api_client.post(
             "/api/scraper/run_shutuba",
@@ -138,7 +138,7 @@ def test_run_shutuba_race_ids_without_date_passes_none_date_str(api_client: Test
         assert resp.status_code == 202
         assert done.wait(timeout=5.0), "background job did not invoke run_ingest_shutuba"
 
-    # date が指定されていないので date_str は None であること
+    # date が指定されていないため、date_str は None であること
     assert called_with.get("date_str") is None, (
         f"race_ids のみ指定時に date_str が None でない: {called_with.get('date_str')!r}"
     )

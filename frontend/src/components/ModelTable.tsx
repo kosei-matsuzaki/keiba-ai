@@ -22,7 +22,7 @@ import type { ModelMeta } from '@/types/api';
 interface ModelTableProps {
   models: ModelMeta[];
   onActivate: (id: number) => void;
-  /** 実運用の賭けルールで測り直す (backtest --persist)。「未算出」を埋める手段。 */
+  /** 実運用の賭けルールで再計測する (backtest --persist)。未算出の指標はこれで算出する。 */
   onEvaluate: (model: ModelMeta) => void;
   /** 確率モデルに設定 / 解除する。役割の割り当ては Settings ではなくここで行う */
   onSetProbability: (model: ModelMeta | null) => void;
@@ -30,7 +30,7 @@ interface ModelTableProps {
   onDelete: (model: ModelMeta) => void;
   activatingId: number | null;
   settingProbability: boolean;
-  /** 評価ジョブを投入中の ID。二重投入を防ぐ。 */
+  /** 評価ジョブを投入中のモデルの ID。二重投入を防ぐ。 */
   evaluatingId: number | null;
 }
 
@@ -63,7 +63,7 @@ export function ModelTable({
           <TableHead>ID</TableHead>
           <TableHead>名称</TableHead>
           <TableHead>学習期間</TableHead>
-          {/* 評価窓を出さないと、違う期間で測った回収率が同じ列に並んで比較できてしまう */}
+          {/* 評価窓を表示しないと、異なる期間で計測した回収率が同じ列に並び、そのまま比較されてしまう */}
           <TableHead>評価窓</TableHead>
           <TableHead className="text-right">単勝回収率</TableHead>
           <TableHead className="text-right">複勝回収率</TableHead>
@@ -73,7 +73,7 @@ export function ModelTable({
           >
             log-loss
           </TableHead>
-          <TableHead className="text-right" title="上位3頭の並びの正確さ。回収率とは別の量">
+          <TableHead className="text-right" title="上位3頭の並びの正確さ。回収率とは別の指標">
             順位精度
           </TableHead>
           <TableHead className="text-center">状態</TableHead>
@@ -104,12 +104,12 @@ export function ModelTable({
             <TableCell className="text-xs">{model.train_range ?? PLACEHOLDER}</TableCell>
             <TableCell className="text-xs">
               <div>{m.evalRange ?? model.valid_range ?? PLACEHOLDER}</div>
-              {/* 出所が違えば同じ列でも別の量。学習時の値は実運用のルールではない */}
+              {/* 出所が違えば、同じ列でも別の指標になる。学習時の値は実運用の賭けルールによるものではない */}
               <div className="text-subtle-foreground" title={sourceDescription(m.source)}>
                 {sourceLabel(m.source)}
                 {m.nRaces != null && ` · ${m.nRaces.toLocaleString()} レース`}
               </div>
-              {/* 学習期間と重なった窓の値は out-of-sample ではない。並べると横比較が崩れる */}
+              {/* 学習期間と重なる窓の値は out-of-sample ではないため、ほかのモデルと並べて比較できない */}
               {m.inSample && (
                 <div className="text-destructive" title={inSampleWarning(m) ?? undefined}>
                   学習期間を含む
@@ -137,7 +137,7 @@ export function ModelTable({
             </TableCell>
             <TableCell className="text-center">
               {/* 役割は 2 つある: Active = 買う馬を決める / 確率 = 確からしさを出す。
-                  両方を兼ねることもあるので併記する。 */}
+                  1 つのモデルが兼ねる場合もあるため併記する。 */}
               <div className="flex flex-wrap items-center justify-center gap-1">
                 {model.is_active ? (
                   <Badge tone="success">Active</Badge>
@@ -152,8 +152,8 @@ export function ModelTable({
               </div>
             </TableCell>
             <TableCell onClick={(e) => e.stopPropagation()}>
-              {/* **操作は三点リーダーに畳む。** ボタンを 5 つ並べると、行の主役
-                  である数字より操作の方が目立ってしまう。 */}
+              {/* **操作は三点リーダーのメニューにまとめる。** ボタンを 5 つ並べると、
+                  行の中で最も重要な数値より操作の方が目立ってしまう。 */}
               <RowActionsMenu
                 label={`モデル ${model.id} の操作`}
                 actions={[
@@ -164,19 +164,19 @@ export function ModelTable({
                     onSelect: () => onActivate(model.id),
                   },
                   {
-                    // 学習時の指標は実運用の賭けルールと別物なので、ここで測り直せる
-                    // ようにする。log-loss は学習側に存在せず、これでしか埋まらない。
+                    // 学習時の指標は実運用の賭けルールによる値ではないため、ここで再計測
+                    // できるようにする。log-loss は学習側に存在せず、この計測でのみ得られる。
                     label: evaluatingId === model.id ? '計測中…' : '計測',
                     hint:
                       m.source === 'backtest'
-                        ? '実運用の賭けルールで測り直します (5,000 レースで 10 分前後)'
-                        : '実運用の賭けルールで測ります。log-loss と評価窓もここで埋まります',
+                        ? '実運用の賭けルールで再計測します (5,000 レースで 10 分前後)'
+                        : '実運用の賭けルールで計測します。log-loss と評価窓もあわせて記録します',
                     disabled: evaluatingId !== null,
                     onSelect: () => onEvaluate(model),
                   },
                   {
                     // 役割の割り当ては Settings ではなくこの画面で行う。
-                    // モデルを見比べている場所で選べないと意味がないため。
+                    // モデルを見比べる画面で選べないと意味がないため。
                     label: model.is_probability_model ? '確率を解除' : '確率に設定',
                     hint: model.is_probability_model
                       ? '確率モデルの割り当てを解除します'

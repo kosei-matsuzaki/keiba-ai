@@ -1,6 +1,6 @@
 """BetRecord ORM model — ユーザが実際に購入した（または推奨どおり購入したと仮定した）ベット記録。
 
-race_id → races: RESTRICT  (レース削除前に bet_records を先に消す必要あり)
+race_id → races: RESTRICT  (レースを削除する前に bet_records の削除が必要)
 recommendation_id は将来の recommendations テーブル追加用の整数列であり、
 現時点では外部キー制約なし。
 """
@@ -38,10 +38,10 @@ class BetRecord(Base):
     profit: Mapped[int | None] = mapped_column(Integer)                     # payout - stake
     notes: Mapped[str | None] = mapped_column(String)
 
-    # この買い目が**どの条件で出たか** (買い目を決めたモデル・確率モデルの有無・
-    # 確信度のしきい値・オッズ下限・券種別の金額)。モデルを差し替えたり設定を
-    # 変えたりすると、過去の記録がどの条件のものか分からなくなり実績を評価できない。
-    # 登録時点の設定を写す (migration 0014)。0014 より前の行は NULL。
+    # この買い目が**どの条件で決まったか** (買い目を決めたモデル・確率モデルの有無・
+    # 確信度のしきい値・オッズ下限・券種別の金額)。モデルの差し替えや設定の変更が
+    # あると、過去の記録がどの条件のものか分からなくなり、実績を評価できない。
+    # そのため登録時点の設定を保存する (migration 0014)。0014 より前の行は NULL。
     conditions_json: Mapped[str | None] = mapped_column(String)
 
     __table_args__ = (
@@ -50,6 +50,6 @@ class BetRecord(Base):
         Index("ix_bet_records_settled_at", "settled_at"),
     )
 
-    # SQLAlchemy unit-of-work が parent-first insert を解決できるよう scalar
-    # relationship を 1 本だけ張る (back_populates 等は意図的に省略)。
+    # SQLAlchemy の unit-of-work が parent-first insert を解決できるよう、scalar
+    # relationship を一つのみ定義する (back_populates 等は意図的に省略)。
     race: Mapped[Race] = relationship("Race", foreign_keys=[race_id])

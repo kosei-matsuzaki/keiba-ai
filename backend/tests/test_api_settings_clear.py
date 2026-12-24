@@ -1,11 +1,11 @@
 """設定を null に戻せること。
 
-`exclude_none=True` だと「明示的に null を送った」と「そのキーを送らなかった」が
-区別できず、**値を未設定に戻せない**。確率モデルの割り当て解除（Models 画面の
-「確率を解除」ボタン）がこれで黙って効かなかった。
+`exclude_none=True` では、明示的に null を送った場合とキーを送らなかった場合を
+区別できず、**値を未設定に戻せない**。この問題により、確率モデルの割り当て解除
+（Models 画面の「確率を解除」ボタン）がエラーも出ずに機能していなかった。
 
-設定ストアはテスト間で共有されるので、この 2 本は**自前の一時ストアに差し替えて**
-実行する。共有のまま書き換えると、既定値を検証している他のテストを壊す。
+設定ストアはテスト間で共有されるため、この 2 件のテストは専用の一時ストアに差し替えて
+実行する。共有のまま書き換えると、既定値を検証している他のテストが失敗する。
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ def test_probability_model_can_be_cleared(isolated_client: TestClient):
 
 
 def test_omitted_keys_are_left_alone(isolated_client: TestClient):
-    """送らなかったキーは変えない（null で潰さない）。"""
+    """送らなかったキーは変更しない（null で上書きしない）。"""
     isolated_client.put("/api/settings", json={"probability_model_path": "models/foo-nn"})
     isolated_client.put("/api/settings", json={"rate_min_seconds": 7.0})
 

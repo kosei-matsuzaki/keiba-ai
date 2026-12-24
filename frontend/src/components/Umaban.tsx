@@ -2,9 +2,9 @@ import { cn } from '@/lib/cn';
 import { wakuColor, wakuOf } from '@/lib/waku';
 
 interface UmabanProps {
-  /** 馬番。null / undefined なら未確定として控えめな枠だけ出す。 */
+  /** 馬番。null / undefined なら未確定とみなし、控えめな枠のみ表示する。 */
   n: number | null | undefined;
-  /** 出走頭数。枠番の導出に要る (8 頭以下は馬番 = 枠番)。 */
+  /** 出走頭数。枠番の算出に必要 (8 頭以下は馬番 = 枠番)。 */
   runners: number;
   size?: 'sm' | 'md';
   className?: string;
@@ -18,7 +18,7 @@ const SIZE_CLASS = {
 /**
  * 枠色付きの馬番チップ。
  *
- * 枠色は競馬固有の語彙で、利用者は枠で馬を識別する。数字だけを並べるより
+ * 枠色は競馬固有の表現で、利用者は枠で馬を識別する。数字のみを並べるより
  * 速く読め、一覧でも詳細でも同じ見え方になる。
  */
 export function Umaban({ n, runners, size = 'md', className }: UmabanProps) {

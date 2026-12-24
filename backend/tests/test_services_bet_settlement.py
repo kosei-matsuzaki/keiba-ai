@@ -122,7 +122,7 @@ class TestSettleBetViaPayoutsTable:
 
         settle_bet(db_session, bet)
 
-        # payouts は ingest 済み（combo="5" が存在）。combo="3" はヒットしない → 外れ確定（payout=0）
+        # payouts は ingest 済み（combo="5" が存在）。combo="3" は一致しない → 外れで確定（payout=0）
         assert bet.settled_at is not None
         assert bet.payout == 0
         assert bet.profit == -500
@@ -158,11 +158,11 @@ class TestSettleBetViaPayoutsTable:
         assert bet.profit == 2400
 
     def test_umaren_payout_with_spaces_still_matches(self, db_session):
-        """payouts の combo は netkeiba 由来で ``3 - 7`` と空白が入る。
+        """payouts の combo は netkeiba 由来のため、``3 - 7`` のように空白が入る。
 
-        買い目 (bet_records.combo) は ``3-7`` なので、素の文字列比較だと
-        **連系が 1 つも一致せず全部外れ**になる。実 DB の 46 万行はすべて
-        空白入りで、既存テストだけが空白なしの偽データを使っていた。
+        買い目 (bet_records.combo) は ``3-7`` のため、単純な文字列比較では
+        **連系が 1 件も一致せず、すべて外れ**になる。実 DB の 46 万行はすべて
+        空白入りで、既存テストのみが空白なしの偽データを使用していた。
         """
         _add_race(db_session)
         _add_payout(db_session, "202406010101", "馬連", "3 - 7", 2500)
@@ -182,7 +182,7 @@ class TestSettleBetViaPayoutsTable:
         assert bet.payout == 120000
 
     def test_wide_wrong_combo_is_still_a_loss(self, db_session):
-        """正規化しても **別の組合せ** は当たりにしない (空白除去だけの効果に限る)。"""
+        """正規化しても **別の組合せ** は的中としない (正規化の効果は空白の除去に限る)。"""
         _add_race(db_session)
         _add_payout(db_session, "202406010101", "ワイド", "3 - 7", 600)
         bet = _add_bet(db_session, bet_type="ワイド", combo="3-8", stake=100)
@@ -228,7 +228,7 @@ class TestSettleBetViaPayoutsTable:
         assert bet.payout == 120000
 
     def test_all_bet_types_lose(self, db_session):
-        """payouts に一致なし → payouts が ingest 済みなので全て外れ確定（payout=0）。"""
+        """payouts に一致なし → payouts は ingest 済みのため、すべて外れで確定（payout=0）。"""
         _add_race(db_session)
         bet_types_combos = [
             ("単勝", "1"),
@@ -240,19 +240,19 @@ class TestSettleBetViaPayoutsTable:
             ("三連複", "1-2-3"),
             ("三連単", "1-2-3"),
         ]
-        # payouts は「5」系のみ登録しておく（= payouts は ingest 済み）
+        # payouts には単勝の「5」のみを登録する（= payouts は ingest 済み）
         _add_payout(db_session, "202406010101", "単勝", "5", 280)
 
         for bt, combo in bet_types_combos:
             bet = _add_bet(db_session, bet_type=bt, combo=combo, stake=100)
             settle_bet(db_session, bet)
-            # payouts が ingest 済みで該当 combo が無い → 外れ確定（payout=0、settled_at が設定される）
+            # payouts は ingest 済みで該当 combo がない → 外れで確定（payout=0、settled_at が設定される）
             assert bet.settled_at is not None, f"{bt}/{combo} should be settled as loss"
             assert bet.payout == 0, f"{bt}/{combo} should have payout=0"
             assert bet.profit == -100, f"{bt}/{combo} should have profit=-stake"
 
 
-# ── 既に settled なレコードは再確定されない ───────────────────────────────────
+# ── 確定済みのレコードは再確定されない ───────────────────────────────────
 
 class TestAlreadySettled:
     def test_already_settled_is_not_overwritten(self, db_session):
@@ -262,12 +262,12 @@ class TestAlreadySettled:
             db_session,
             settled_at="2024-06-01T12:00:00+00:00",
         )
-        bet.payout = 9999  # 既存の値をダミー設定
+        bet.payout = 9999  # 既存の値としてダミーを設定
         bet.profit = 8999
 
         settle_bet(db_session, bet)
 
-        # settled_at が変わらず、payout も書き換えられない
+        # settled_at は変わらず、payout も上書きされない
         assert bet.settled_at == "2024-06-01T12:00:00+00:00"
         assert bet.payout == 9999
 
@@ -276,7 +276,7 @@ class TestAlreadySettled:
 
 class TestFallback:
     def test_tansho_fallback_payout_win(self, db_session):
-        """payouts テーブルが空でも、combo が 1 着馬と一致すれば races.payout_win で単勝が確定できる。"""
+        """payouts テーブルが空でも、combo が 1 着馬と一致すれば races.payout_win で単勝を確定できる。"""
         _add_race(db_session, payout_win=430)
         _add_horse(db_session, "h003")
         _add_entry(db_session, post_position=3, finish_position=1, horse_id="h003")
@@ -288,12 +288,12 @@ class TestFallback:
         assert bet.payout == 860    # 430 * 200 / 100
 
     def test_fukusho_fallback_payout_place(self, db_session):
-        """payouts テーブルが空でも、races.payout_place JSON（キー=finish_position）で複勝が確定できる。
+        """payouts テーブルが空でも、races.payout_place JSON（キー=finish_position）で複勝を確定できる。
 
         payout_place のキーは finish_position (1/2/3)、値はその着順の馬の払戻。
-        combo は post_position 馬番。entries から finish_position を引いてから JSON を参照する。
+        combo は post_position（馬番）。entries から finish_position を取得してから JSON を参照する。
         """
-        # payout_place キー = finish_position。1着=110円、2着=180円、3着=150円
+        # payout_place のキーは finish_position。1着=110円、2着=180円、3着=150円
         _add_race(db_session, payout_place={"1": 110, "2": 180, "3": 150})
         # 馬番7（post_position=7）が 2 着（finish_position=2）
         _add_horse(db_session, "h007")
@@ -306,7 +306,7 @@ class TestFallback:
         assert bet.payout == 900    # 180 * 500 / 100
 
     def test_fukusho_fallback_combo_not_in_entries(self, db_session):
-        """combo の post_position に対応する entries が無い場合は確定不能（settled_at=None）。"""
+        """combo の post_position に対応する entries がない場合は確定不能（settled_at=None）。"""
         _add_race(db_session, payout_place={"1": 150, "2": 180})
         # post_position=12 の entry が存在しない → finish_position を解決できない
         bet = _add_bet(db_session, bet_type="複勝", combo="12", stake=100)
@@ -327,7 +327,7 @@ class TestFallback:
         assert bet.payout == 280
 
     def test_tansho_fallback_no_payout_win(self, db_session):
-        """payout_win が NULL かつ payouts 空の場合は未確定。"""
+        """payout_win が NULL で、payouts も空の場合は確定されない。"""
         _add_race(db_session, payout_win=None)
         bet = _add_bet(db_session, bet_type="単勝", combo="5", stake=100)
 
@@ -359,7 +359,7 @@ class TestSettleBetsForRace:
         _add_bet(db_session, bet_type="複勝", combo="3")               # 未確定（payouts/fallback なし）
 
         count = settle_bets_for_race(db_session, "202406010101")
-        assert count == 0  # settled 済み bet はスキップ、複勝は確定不能
+        assert count == 0  # 確定済みの bet はスキップ、複勝は確定不能
 
     def test_returns_zero_for_unknown_race(self, db_session):
         _add_race(db_session)
@@ -395,11 +395,11 @@ class TestSettleAllPending:
         assert bet.profit == 90
 
 
-# ── 新規: payouts 存在判定 + 検証つき fallback ─────────────────────────────────
+# ── 新規: payouts の存在判定と検証つき fallback ─────────────────────────────────
 
 class TestPayoutsExistenceAndFallbackValidation:
     def test_payouts_ingest_miss_combo_settles_as_loss(self, db_session):
-        """payouts が ingest 済みで該当 combo が無い → 外れ確定（payout=0）。"""
+        """payouts は ingest 済みで該当 combo がない → 外れで確定（payout=0）。"""
         _add_race(db_session)
         # race_id に payouts が存在する（= ingest 済み）が combo="5" のみ
         _add_payout(db_session, "202406010101", "単勝", "3", 180)
@@ -427,7 +427,7 @@ class TestPayoutsExistenceAndFallbackValidation:
         assert bet.profit == -500
 
     def test_tansho_fallback_winner_match_pays_out(self, db_session):
-        """単勝 fallback: 1 着馬と一致する combo → payout_win 値が返る。"""
+        """単勝 fallback: 1 着馬と一致する combo → payout_win の値が返る。"""
         _add_race(db_session, payout_win=250)
         _add_horse(db_session, "h008")
         _add_entry(db_session, post_position=8, finish_position=1, horse_id="h008")
@@ -465,7 +465,7 @@ class TestPayoutsExistenceAndFallbackValidation:
 
     def test_fukusho_fallback_payout_place_keys_are_str_finish_positions(self, db_session):
         """payout_place JSON のキーは str 型の finish_position (1/2/3) であることを確認する。"""
-        # JSON キーは文字列 "1", "2", "3"（整数キーは JSON 仕様上ありえないが、str で引けることを明示）
+        # JSON のキーは文字列 "1", "2", "3"（整数のキーは JSON の仕様上存在しないが、str で取得できることを明示する）
         _add_race(db_session, payout_place={"1": 120, "2": 150, "3": 180})
         _add_horse(db_session, "h001")
         _add_entry(db_session, post_position=1, finish_position=3, horse_id="h001")
@@ -477,7 +477,7 @@ class TestPayoutsExistenceAndFallbackValidation:
         assert bet.payout == 180    # 180 * 100 / 100（3着の払戻）
 
     def test_no_payouts_no_payout_win_remains_unsettled(self, db_session):
-        """payouts も payout_win も無い（結果未着またはデータ欠損）→ 確定されない。"""
+        """payouts も payout_win もない（結果が未取得、またはデータ欠損）→ 確定されない。"""
         _add_race(db_session, payout_win=None, payout_place=None)
         bet = _add_bet(db_session, bet_type="単勝", combo="5", stake=100)
 

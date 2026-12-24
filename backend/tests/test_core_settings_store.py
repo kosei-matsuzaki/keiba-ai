@@ -1,10 +1,10 @@
 """Tests for core/settings_store.py — 賭け金設定 (定額) と旧 Kelly 設定の移行。
 
-設定に残る賭け金の項目は「1 レースに使う上限 (race_budget)」だけ。1 点の額は
-定数 (`ai.betting.strategy.STAKE_UNIT`)、点数は確信度が決めるので、どちらも
-設定ではない。資金比率の Kelly も廃止したが、既存の settings.json には
-bankroll / kelly_fraction / max_stake_per_race_pct が残っているので、
-読み込み時に金額感を引き継いで読み替える。
+設定に残る賭け金の項目は「1 レースに使う上限 (race_budget)」のみ。1 点の額は
+定数 (`ai.betting.strategy.STAKE_UNIT`)、点数は確信度で決まるため、いずれも
+設定項目ではない。資金比率の Kelly も廃止したが、既存の settings.json には
+bankroll / kelly_fraction / max_stake_per_race_pct が残っているため、
+読み込み時に 1 レースの上限額を引き継いで race_budget に変換する。
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ class TestSettingsStoreDefaults:
         assert data["combo_min_hit_prob"] == _DEFAULTS["combo_min_hit_prob"]
 
     def test_legacy_settings_json_gets_new_fields_filled(self, tmp_path: Path) -> None:
-        """新しいキーが無い古い settings.json でも既定値で埋まる。"""
+        """新しいキーが無い古い settings.json でも、不足分は既定値で補われる。"""
         path = tmp_path / "settings.json"
         path.write_text(json.dumps({"user_agent": "Old/1.0"}), encoding="utf-8")
 
@@ -66,7 +66,7 @@ class TestLegacyKellyMigration:
 
         data = SettingsStore(path).load()
 
-        # 200,000 × 0.05 = 10,000 円がこのレースの上限だった
+        # 200,000 × 0.05 = 10,000 円が旧設定での 1 レースの上限額
         assert data["race_budget"] == 10_000
         assert "bankroll" not in data
         assert "kelly_fraction" not in data
@@ -84,7 +84,7 @@ class TestLegacyKellyMigration:
         assert SettingsStore(path).load()["race_budget"] == 3_000
 
     def test_tiny_legacy_budget_falls_back_to_default(self, tmp_path: Path) -> None:
-        """100 円未満になる設定は 1 点も買えないので既定値に戻す。"""
+        """100 円未満になる設定は 1 点も買えないため、既定値に戻す。"""
         path = tmp_path / "settings.json"
         path.write_text(
             json.dumps({"bankroll": 1_000, "max_stake_per_race_pct": 0.01}),
@@ -138,17 +138,17 @@ class TestSettingsApiValidation:
             SettingsUpdate(race_budget=99)
 
     def test_none_values_are_allowed(self) -> None:
-        """未指定 (None) は「変更しない」を意味するので通す。"""
+        """未指定 (None) は「変更しない」を意味するため許容する。"""
         su = SettingsUpdate()
         assert su.race_budget is None
         assert su.place_min_hit_prob is None
 
 
 class TestRetiredSettings:
-    """**設定から消したものは復活させない。**
+    """**廃止した設定は復活させない。**
 
-    厚みは「1 点いくら」ではなく **何点買うか** (確信度が決める)、どの券種を
-    買うかも確信度 (的中確率の下限) が決めるので、どちらも設定項目ではない。
+    賭け金の厚みは「1 点いくら」ではなく何点買うかで表し、点数は確信度で決まる。
+    どの券種を買うかも確信度 (的中確率の下限) で決まるため、いずれも設定項目ではない。
     """
 
     def test_stake_and_bet_type_settings_are_gone(self, tmp_path: Path) -> None:
@@ -162,7 +162,7 @@ class TestRetiredSettings:
             assert key not in data
 
     def test_update_model_rejects_retired_keys(self) -> None:
-        """廃止したキーを送っても黙って効いたことにしない (無視される)。"""
+        """廃止したキーは送っても無視され、設定として反映されない。"""
         su = SettingsUpdate(race_budget=3_000)
         assert not hasattr(su, "stake_unit")
         assert not hasattr(su, "enabled_bet_types")
@@ -172,12 +172,12 @@ class TestResolveBettingSettings:
     """買い方のパラメータを 1 箇所で解決すること。
 
     RACE 画面・シミュレーション・モデル評価・backtest CLI が同じ買い方を再現
-    する必要がある。以前は各経路が同じ数行を書き写していて、シミュレーション
-    だけ win_min_odds を渡し忘れ、Settings を変えても追従しなかった。
+    する必要がある。以前は各経路に同じ数行が複製されており、シミュレーションのみ
+    win_min_odds を渡し忘れ、Settings の変更が反映されなかった。
     """
 
     def test_defaults_come_from_the_settings_defaults(self) -> None:
-        """既定値をリテラルで書き写さない (旧 0.30 のまま腐った実績がある)。"""
+        """既定値をリテラルで複製しない (旧値の 0.30 が更新されずに残った実績がある)。"""
         resolved = resolve_betting_settings({})
         assert resolved.place_min_confidence == _DEFAULTS["place_min_hit_prob"]
         assert resolved.win_min_odds == _DEFAULTS["win_min_odds"]
@@ -185,7 +185,7 @@ class TestResolveBettingSettings:
         assert resolved.probability_model_path is None
 
     def test_reads_the_current_key_name_not_the_retired_one(self) -> None:
-        """複勝の下限は place_min_hit_prob。旧 place_min_confidence は見ない。"""
+        """複勝の下限は place_min_hit_prob。旧 place_min_confidence は参照しない。"""
         resolved = resolve_betting_settings(
             {"place_min_hit_prob": 0.72, "place_min_confidence": 0.30}
         )

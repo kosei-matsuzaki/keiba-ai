@@ -23,7 +23,7 @@ def _pick_metric(metrics: dict, *keys: str) -> float | None:
 
     Order matters: callers list keys most-specific-first (e.g. valid_ then test_).
     Used so the dashboard can fall back to test_* metrics when valid is empty
-    (Phase 1 で `--valid-months 0` 指定されたケース等) and to flatten model/
+    (Phase 1 で `--valid-months 0` を指定した場合など) and to flatten model/
     baseline persisted layouts.
     """
     for key in keys:
@@ -78,9 +78,9 @@ def get_metrics_summary(
     n_races_raw = metrics.get("n_races")
     n_races = int(n_races_raw) if isinstance(n_races_raw, (int, float)) else None
 
-    # 数字の出所。`backtest --persist` を回すと payback_win が書かれるので、
-    # それを持っているかで判別する。**画面のラベルは出所で変わる** — 複勝的中率は
-    # backtest と学習時で別の量なので、混ぜて出すと嘘になる。
+    # 数値の出所。`backtest --persist` を実行すると payback_win が記録されるため、
+    # その有無で判別する。**画面のラベルは出所によって変わる。**複勝的中率は
+    # backtest と学習時で別の指標であり、区別せずに表示すると誤りになる。
     source = "backtest" if _pick_metric(metrics, "payback_win") is not None else (
         "training" if metrics else None
     )
@@ -88,27 +88,27 @@ def get_metrics_summary(
     eval_end = metrics.get("eval_end") if isinstance(metrics.get("eval_end"), str) else None
 
     return MetricsSummary(
-        # `backtest --persist` が走っていれば、4 指標すべてを **同じ 1 回の評価**
-        # (同じレース集合・同じ賭けルール) から取る。混ぜると「valid の NDCG と
-        # test の回収率」のように出所の違う数字が 1 枚のカードに並んでしまう。
+        # `backtest --persist` を実行済みなら、4 指標すべてを **同じ 1 回の評価**
+        # (同じレース集合・同じ賭けルール) から取得する。混在させると「valid の NDCG と
+        # test の回収率」のように、出所の異なる数値が 1 枚のカードに並んでしまう。
         ndcg1=_pick_metric(metrics, "ndcg1", "valid_ndcg1", "test_ndcg1"),
         ndcg3=_pick_metric(metrics, "ndcg3", "valid_ndcg3", "test_ndcg3"),
-        # backtest が未実行のときだけ学習時の指標に fallback する。
-        # **注意: fallback 先は同じ量ではない。**
+        # backtest が未実行のときのみ、学習時の指標に fallback する。
+        # **注意: fallback 先は同じ指標ではない。**
         #   top1_hit      ≒ test_tansho_hit  (予想1位が1着。ほぼ同義)
         #   place_hit     ≠ test_fukusho_hit (前者=上位3頭のうち1頭以上が3着以内 /
         #                                     後者=予想1位が3着以内。実測 0.885 vs 0.503)
         #   payback_win   ≒ test_tansho_roi  (backtest の既定が --win-bet-rule top1 に
         #                                     なり、どちらも「予想1位を買う」。差は
-        #                                     オッズ下限とレース集合だけ)
-        # フロントのヒット率・回収率のヒットは backtest 側の定義で書いてあるので、
-        # fallback 中の値はラベルとずれる。正確を期すなら --persist を回すこと。
+        #                                     オッズ下限とレース集合のみ)
+        # フロントの的中率・回収率のヒントは backtest 側の定義で書いてあるため、
+        # fallback 中の値はラベルと一致しない。正確な値が必要なら --persist を実行すること。
         top1_hit=_pick_metric(metrics, "top1_hit", "test_tansho_hit"),
         place_hit=_pick_metric(metrics, "place_hit", "test_fukusho_hit"),
         payback_win=_pick_metric(metrics, "payback_win", "test_tansho_roi"),
         payback_place=_pick_metric(metrics, "payback_place", "test_fukusho_roi"),
         # log-loss は backtest でしか計算していない (学習ループは PL 損失しか持たない)。
-        # fallback すると別の量になるので、無いときは素直に null を返す。
+        # fallback すると別の指標になるため、無いときは null を返す。
         log_loss=_pick_metric(metrics, "log_loss"),
         market_log_loss=_pick_metric(metrics, "market_log_loss"),
         n_races=n_races,
@@ -126,8 +126,8 @@ def get_metrics_timeseries(
     range: str = "180d",  # noqa: A002
 ) -> MetricsTimeseries:
     # Map public metric name → ordered fallback keys.
-    # summary と同じ順序にすること (backtest → valid → test)。ここだけ valid 優先に
-    # すると、同じモデルの NDCG が KPI カードと推移グラフで違う値になる。
+    # summary と同じ順序にすること (backtest → valid → test)。ここだけ valid を優先
+    # すると、同じモデルの NDCG が KPI カードと推移グラフで異なる値になる。
     _key_chain: dict[str, tuple[str, ...]] = {
         "ndcg1": ("ndcg1", "valid_ndcg1", "test_ndcg1"),
         "ndcg3": ("ndcg3", "valid_ndcg3", "test_ndcg3"),

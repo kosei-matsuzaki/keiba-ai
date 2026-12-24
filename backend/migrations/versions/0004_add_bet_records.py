@@ -7,9 +7,9 @@ Create Date: 2026-05-05
 ユーザが実際に購入した（または推奨どおり購入したと仮定した）ベット記録を
 保存するテーブルを追加する。収支ボード (#129) の前提データとして使用する。
 
-race_id → races は RESTRICT（races 削除前に bet_records を先に消す必要あり）。
+race_id → races は RESTRICT（races を削除する前に、bet_records の削除が必要）。
 recommendation_id は将来の recommendations テーブル追加時の FK 用整数列で、
-現時点では外部キー制約なし。
+現時点では外部キー制約を設けていない。
 """
 
 from __future__ import annotations

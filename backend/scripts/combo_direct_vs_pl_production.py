@@ -1,24 +1,24 @@
-"""本番の確率モデルの出力から、連系を直接学習する。いまの PL 経由と比べる。
+"""本番の確率モデルの出力から連系を直接学習し、現行の PL 経由と比較する。
 
-`gbdt_combo_direct.py` は入力も GBDT だったので、**本番に入れたときどうなるか**は
-分からなかった。ここは入力を本番と同じ確率モデル (settings.probability_model_path
-の NN) にして、現行の PL 経由 (`compute_all_combination_probs`) と直接比べる。
+`gbdt_combo_direct.py` は入力も GBDT だったため、本番に組み込んだ場合の結果は
+分からなかった。ここでは入力を本番と同じ確率モデル (settings.probability_model_path
+の NN) とし、現行の PL 経由 (`compute_all_combination_probs`) と直接比較する。
 
     現行   NN のスコア → PL モンテカルロ → 券種ごとの確率
     直接   NN のスコア → 馬ごとの確率 → **組合せ単位の GBDT** → 券種ごとの確率
 
-PL 確率も特徴量に入れる。モデルは PL からの「ずれ」だけを学べばよい。
+PL 確率も特徴量に含める。モデルは PL からのずれのみを学習すればよい。
 
-**組合せモデルが使える期間は NN の未見期間だけ。** NN が学習に使った期間の出力は
-過学習した値なので、それに対する補正を学んでも転移しない。よって 2024-10 以降の
-22 ヶ月しか使えず、**確率モデル 31,000 レース対 組合せモデル 6,000 レース**という
-開きは構造上避けられない。
+**組合せモデルの学習と評価に使用できるのは、NN の未見期間のみ。** NN が学習に使用した
+期間の出力は過学習した値であり、それに対する補正を学習しても転移しない。そのため、
+2024-10 以降の 22 ヶ月しか使用できず、確率モデルの 31,000 レースに対して組合せモデルは
+6,000 レースという差は構造上避けられない。
 
-そのうえで **拡大窓の交差適合**にする。22 ヶ月を時間順に K 分割し、fold k は
-1..k-1 で学習して k を予測する。全期間を評価に使えるうえ、**学習量を増やしながら
-測れる**ので「データ不足なのか、そもそも効かないのか」が分かる。
+そのうえで、拡大窓の交差適合とする。22 ヶ月を時間順に K 分割し、fold k は
+1..k-1 で学習して k を予測する。全期間を評価に使用できるうえ、学習量を増やしながら
+評価できるため、データ不足なのか、手法自体に効果がないのかを区別できる。
 
-三連単は 1 レース 2,184 行になるので外す (三連複 364 行までにする)。
+三連単は 1 レース 2,184 行になるため除外する (三連複の 364 行までとする)。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.combo_direct_vs_pl_production
@@ -47,7 +47,7 @@ from features.builder import build_training_frame
 log = get_logger(__name__)
 _EPS = 1e-12
 _N_SAMPLES = 10_000
-#: 券種 -> (当たりが何通りか)。ワイドだけ 1 レースで 3 通り当たる。
+#: 券種 -> 当たりの通り数。ワイドのみ 1 レースに 3 通りの当たりがある。
 _BET_TYPES = {"馬連": 1, "馬単": 1, "ワイド": 3, "三連複": 1}
 _FEATS = [
     "pl", "n_runners", "p_win_a", "p_win_b", "p_place_a", "p_place_b",
@@ -57,7 +57,7 @@ _FEATS = [
 
 
 def _race_rows(g: pd.DataFrame, scores: np.ndarray, rng: np.random.Generator) -> pd.DataFrame:
-    """1 レースを組合せ 1 行に展開する。本番と同じモンテカルロから PL 確率も取る。"""
+    """1 レースを 1 組合せ 1 行に展開する。PL 確率も本番と同じモンテカルロで求める。"""
     n = len(g)
     cp = compute_all_combination_probs(scores, k=3, n_samples=_N_SAMPLES, rng=rng)
     p_place = cp["place"]
@@ -126,7 +126,7 @@ def _norm(df: pd.DataFrame, col: str, total: float) -> np.ndarray:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--start", default="2024-10-28", help="NN の未見期間の始まり")
+    ap.add_argument("--start", default="2024-10-28", help="NN の未見期間の開始日")
     ap.add_argument("--folds", type=int, default=5)
     ap.add_argument("--races", type=int, default=6000)
     args = ap.parse_args()
@@ -172,7 +172,7 @@ def main() -> int:
 
     engine.dispose()
 
-    # 時間順に K 分割。**fold k は 1..k-1 で学習して k を予測する** (拡大窓)。
+    # 時間順に K 分割する。fold k は 1..k-1 で学習して k を予測する (拡大窓)。
     order = list(dict.fromkeys(data["race_id"]))
     bounds = np.linspace(0, len(order), args.folds + 1).astype(int)
     fold_of = {}
@@ -198,17 +198,17 @@ def main() -> int:
             te = sub[sub["fold"] == f].reset_index(drop=True)
             if te.empty or tr.empty:
                 continue
-            # early stopping 用に、学習期間の **後ろ 20% のレース** を分ける。
+            # early stopping 用に、学習期間の後ろ 20% のレースを分ける。
             #
-            # 以前は「学習の最後の 1 fold」を使っていたが、最初に評価する fold では
+            # 以前は学習期間の最後の 1 fold を使用していたが、最初に評価する fold では
             # 学習が 1 fold しかなく、**検証セットが学習データそのもの**になっていた。
-            # in-sample で早期停止を判定するので過学習し放題で、その行だけ NLL が
-            # +0.5〜+1.5 と壊れていた。レース単位で切れば fold 数に依らず分離できる。
+            # in-sample で早期停止を判定するため過学習を抑えられず、その行のみ NLL が
+            # +0.5〜+1.5 と異常な値になっていた。レース単位で分ければ fold 数に依らず分離できる。
             tr_races = list(dict.fromkeys(tr["race_id"]))
             v_races = set(tr_races[int(len(tr_races) * 0.8):])
             v = tr["race_id"].isin(v_races)
             if not v.any() or not (~v).any():
-                continue  # 分けられないほど小さい学習期間は測らない
+                continue  # 分割できないほど短い学習期間は評価しない
             booster = lgb.train(
                 {
                     "objective": "binary", "metric": "binary_logloss", "learning_rate": 0.05,
@@ -242,7 +242,7 @@ def main() -> int:
                   f"{nll(p_direct) - nll(p_pl):>+11.4f}")
 
     print("\n学習レースを増やしても差が縮まらないなら、データ不足ではない。"
-          "\n縮み続けているなら、22 ヶ月という上限が効いている。")
+          "\n縮まり続けているなら、22 ヶ月という上限が制約になっている。")
     return 0
 
 

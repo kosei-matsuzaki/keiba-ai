@@ -1,8 +1,8 @@
 """features.race_info — レース単位の情報量判定。
 
-クラス名 (新馬) ではなく実際の過去走本数で測る。実測 (test 19ヶ月・5,404 レース) では
-新馬の過去走ゼロ率が 0.997、未勝利が 0.052 と大きく離れているので、閾値 0.5 の前後で
-判定が揺れることはない。
+クラス名 (新馬) ではなく実際の過去走の本数で判定する。実測 (test 19ヶ月・5,404 レース) では
+新馬の過去走ゼロ率が 0.997、未勝利が 0.052 と大きく離れているため、閾値 0.5 の前後で
+判定が変動することはない。
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ class TestRaceInfoCoverage:
         assert cov.is_low_information is False
 
     def test_a_few_debutants_do_not_flag_the_race(self):
-        """未勝利戦のように数頭だけ初出走でも、レース全体としては情報がある。"""
+        """未勝利戦のように数頭のみが初出走でも、レース全体としては情報がある。"""
         cov = race_info_coverage(_frame([0, 6, 9, 4, 11]))
         assert cov.n_debut == 1
         assert cov.debut_ratio == 0.2
@@ -46,7 +46,7 @@ class TestRaceInfoCoverage:
         assert cov.is_low_information is True
 
     def test_missing_starts_count_as_debut(self):
-        """NaN は「過去走が取れていない」= 判断材料が無い側に倒す。"""
+        """NaN は過去走を取得できていないことを示すため、判断材料が無いものとして扱う。"""
         cov = race_info_coverage(_frame([None, None, 7]))
         assert cov.n_debut == 2
         assert cov.is_low_information is True

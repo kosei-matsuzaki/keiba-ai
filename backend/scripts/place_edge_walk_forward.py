@@ -1,22 +1,22 @@
-"""複勝のバリューベットを前進検証する。単一 holdout の結果が本物かを決める。
+"""複勝のバリューベットを前進検証し、単一 holdout の結果が再現するかを判定する。
 
-`place_market_edge.py` は単一 holdout で EV 選別の回収率 1.03〜1.20 を出したが、
-95% 区間が全部 1.0 をまたいでいた。しかも閾値を 5 つ試して良いものを見ていた。
-**同じ形の発見が 2026-08 に一度撤回されている**（オッズ帯の選別。dev/holdout で
-再現したのに 9 fold で消えた）ので、ここで決着させる。
+`place_market_edge.py` では、単一 holdout で EV 選別の回収率が 1.03〜1.20 となったが、
+95% 区間はすべて 1.0 をまたいでいた。しかも、閾値を 5 つ試して良いものを選んでいた。
+**同様の発見が 2026-08 に一度撤回されている**（オッズ帯の選別。dev/holdout で
+再現したが、9 fold では消えた）ため、ここで結論を出す。
 
-検証する規則は**実際に採用するもの**そのもの:
+検証する規則は**実際に採用するもの**と同一:
 
     GBDT が 3 着内率を出す → EV = 確率 × 複勝オッズ(下限) → EV > 閾値 の馬を 1 点買う
 
-active NN は使わない。ほとんどのレースは買わない。本命も買わない（市場が過小評価
-している馬を買う規則なので）。
+active NN は使用しない。ほとんどのレースは買わない。本命も買わない（市場が過小評価
+している馬を買う規則であるため）。
 
-**多重比較を避けるため、閾値は各 fold の valid 期間で決めて test に当てる。**
-test を見て選ばない。参考として固定閾値 1.00 も出す。
+**多重比較を避けるため、閾値は各 fold の valid 期間で決定し、test に適用する。**
+test の結果では選ばない。参考として固定閾値 1.00 の結果も出力する。
 
 fold は 6 ヶ月ごと。train は test の 6 ヶ月前まで（間の 6 ヶ月が valid）。
-GBDT は fold ごとに学習し直す（1 fold 約 45 秒）。
+GBDT は fold ごとに再学習する（1 fold 約 45 秒）。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.place_edge_walk_forward
@@ -58,7 +58,7 @@ def _to_three(frame: pd.DataFrame, raw: np.ndarray) -> np.ndarray:
 
 
 def _place_odds(race_ids: list[str]) -> dict[str, dict[str, float]]:
-    """{race_id: {馬番: 下限オッズ}}。買う時点で保証される額を使う。"""
+    """{race_id: {馬番: 下限オッズ}}。買う時点で保証される額を使用する。"""
     con = sqlite3.connect(f"file:{odds_db_path()}?mode=ro", uri=True)
     out: dict[str, dict[str, float]] = {}
     for i in range(0, len(race_ids), 500):
@@ -96,7 +96,7 @@ def _roi(ret: np.ndarray, sel: np.ndarray) -> float:
 
 
 def _bootstrap(races: np.ndarray, ret: np.ndarray, n_boot: int = 2000) -> tuple[float, float]:
-    """レース単位でリサンプルした 95% 区間。同レースの複数点は独立でないため。"""
+    """レース単位でリサンプリングした 95% 区間。同じレースの複数点は独立でないため。"""
     by_race: dict[str, list[float]] = {}
     for r, v in zip(races, ret, strict=True):
         by_race.setdefault(r, []).append(v)
@@ -166,7 +166,7 @@ def main() -> int:
         )
 
         def _ev_and_return(part: pd.DataFrame, bst=booster) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-            # bst を既定引数で束縛する。ループ変数を閉包で掴むと fold がずれる。
+            # bst は既定引数で束縛する。クロージャでループ変数を参照すると fold がずれる。
             part = part.reset_index(drop=True)
             p = _to_three(part, np.asarray(
                 bst.predict(_prepare(part, cols), num_iteration=bst.best_iteration)))
@@ -178,7 +178,7 @@ def main() -> int:
             ok = np.isfinite(o)
             return p * o, ret, ok & part["race_id"].notna().to_numpy()
 
-        # 閾値は **valid** で決める。test を見て選ばない。
+        # 閾値は **valid** で決定する。test の結果では選ばない。
         ev_v, ret_v, ok_v = _ev_and_return(valid)
         scores = [(_roi(ret_v, ok_v & (ev_v > t)), t) for t in _THRESHOLDS
                   if int((ok_v & (ev_v > t)).sum()) >= 30]
@@ -205,8 +205,8 @@ def main() -> int:
         lo, hi = _bootstrap(races, arr)
         print(f"  {label:20s} {len(arr):>7,} 点  回収率 {arr.mean():.3f}  "
               f"95% 区間 {lo:.3f}–{hi:.3f}")
-    print("\n区間が 1.0 をまたぐなら「勝っている」とは言えない。fold ごとの符号も見る"
-          " — 単一 holdout の見かけの勝ちは、ここで消えることがある。")
+    print("\n区間が 1.0 をまたぐ場合、「勝っている」とは言えない。fold ごとの符号も確認する。"
+          "単一 holdout での見かけの優位は、前進検証で消えることがある。")
     return 0
 
 

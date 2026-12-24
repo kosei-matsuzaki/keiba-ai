@@ -9,23 +9,23 @@ import numpy as np
 
 @dataclass
 class TemperatureScaler:
-    """馬券種別に softmax 温度を保持する 1 パラメータの確率補正器。
+    """馬券種別に softmax の温度を保持する、1 パラメータの確率補正器。
 
     T_win: 単勝確率の温度 (softmax(score / T_win) が win_prob になる)
-    T_place: 複勝確率計算時に PL モンテカルロに渡すスコアの温度
-            (softmax(score / T_place) を分布として扱い、PL サンプリングのシャープさを制御)
+    T_place: 複勝確率の計算時に PL モンテカルロへ渡すスコアの温度
+            (softmax(score / T_place) を分布として扱い、PL サンプリングの分布の鋭さを制御)
 
     T > 1 → 分布が平坦化 (賭けすぎ抑制)
     T < 1 → 分布が鋭利化 (max 確率が上がる)
     T = 1 → 補正なし (恒等)
 
     **``fit`` (payback グリッド探索) と ``fit_calibration`` (NLL) は目的が違う。**
-    払戻を最大化する T を選ぶと、グリッド端 (0.1 / 10.0) に張り付いて確率が壊れる。
-    実際 2026-08-23 時点の本番モデルは T_win=0.133 / T_place=10.0 で、win_prob が
-    1 位に 0.999999 乗り (画面に「単勝確率 100.0%」と出る)、place_prob はほぼ一様、
-    という**互いに矛盾した確率**を返していた。表示する確率は ``fit_calibration``
-    (勝ち馬の NLL 最小化 = proper scoring rule) で決めること。賭ける/賭けないの
-    判定は温度ではなく買い方のルール側で表現する (docs/ai-model.md「推奨ベットルール」)。
+    払戻を最大化する T を選ぶと、T がグリッドの端 (0.1 / 10.0) に寄り、確率として
+    使用できない値になる。実際、2026-08-23 時点の本番モデルは T_win=0.133 / T_place=10.0 で、
+    1 位の win_prob が 0.999999 (画面の表示は「単勝確率 100.0%」)、place_prob はほぼ一様という
+    **互いに矛盾した確率**を返していた。表示する確率は ``fit_calibration``
+    (勝ち馬の NLL 最小化。proper scoring rule) で決定すること。賭ける/賭けないの
+    判定は温度ではなく買い方のルールで表現する (docs/ai-model.md「推奨ベットルール」)。
     """
 
     T_win: float = 1.0
@@ -41,14 +41,14 @@ class TemperatureScaler:
         ev_threshold_place: float = 1.05,
         T_candidates: np.ndarray | None = None,
     ) -> None:
-        """馬券種別に payback を最大化する T を 1D grid search で選ぶ。
+        """馬券種別に payback を最大化する T を 1 次元のグリッド探索で選ぶ。
 
         Args:
             scores_per_race: 1 レース 1 配列のスコア (順位モデル出力)
             finish_positions_per_race: 同形状の着順 (1-based int, NaN 可)
             odds_win_per_race: 同形状の単勝オッズ (NaN 可)
             payout_place_per_race: 各レースの {finish_position: payout_yen} 辞書 (None 可)
-            ev_threshold_win: 単勝 EV 閾値 (賭け判定に使う、evaluate.py と同じ)
+            ev_threshold_win: 単勝 EV 閾値 (賭けるかどうかの判定に使用する。evaluate.py と同じ)
             ev_threshold_place: 複勝 EV 閾値
             T_candidates: 探索する温度値。default は np.geomspace(0.1, 10.0, 50)
         """
@@ -90,8 +90,8 @@ class TemperatureScaler:
     ) -> float:
         """勝ち馬の負の対数尤度を最小化する T を選び、T_win / T_place に同じ値を入れる。
 
-        payback 最大化 (:meth:`fit`) と違い、これは **確率を正直にする**ための較正。
-        単勝の softmax と複勝の PL に同じ T を使うので、「単勝は 100% と言うのに
+        payback 最大化 (:meth:`fit`) と異なり、**確率を実際の勝率に合わせる**ための較正。
+        単勝の softmax と複勝の PL に同じ T を使用するため、「単勝は 100% なのに
         複勝はほぼ一様」という矛盾が構造的に起きない。
 
         Args:
@@ -143,7 +143,7 @@ class TemperatureScaler:
 
 
 def _softmax_with_temperature(scores: np.ndarray, T: float) -> np.ndarray:
-    """softmax(scores / T) を数値安定に計算する。"""
+    """softmax(scores / T) を数値的に安定した方法で計算する。"""
     scaled = scores / T
     shifted = scaled - scaled.max()
     exp_s = np.exp(shifted)
@@ -157,7 +157,7 @@ def _eval_payback_win(
     T: float,
     ev_threshold: float,
 ) -> float:
-    """温度 T での単勝 payback を計算して返す。ベット 0 件なら -1.0 を返す。"""
+    """温度 T での単勝 payback を計算して返す。ベットが 0 件なら -1.0 を返す。"""
     invested = 0.0
     gross = 0.0
     for scores, positions, odds in zip(
@@ -186,10 +186,10 @@ def _eval_payback_place(
     T: float,
     ev_threshold: float,
 ) -> float:
-    """温度 T での複勝 payback を計算して返す。ベット 0 件なら -1.0 を返す。
+    """温度 T での複勝 payback を計算して返す。ベットが 0 件なら -1.0 を返す。
 
-    PL 複勝 prob は temperature 済みスコアの Gumbel-top-3 サンプリングで推定する。
-    ここではコスト削減のため近似として softmax top-k mass を使う。
+    PL の複勝確率は温度を適用したスコアの Gumbel-top-3 サンプリングで推定する。
+    ここでは計算コスト削減のため、近似として softmax top-k mass を使用する。
     """
     from ai.core.probabilities import plackett_luce_place_prob
 

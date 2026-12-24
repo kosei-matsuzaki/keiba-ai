@@ -1,16 +1,16 @@
-"""二段目 (active への信用度) の学習データを作る — 一段目の out-of-sample 出力。
+"""二段目 (active への信用度) の学習データとして、一段目の out-of-sample 出力を生成する。
 
-**なぜ必要か**: active は 2015〜2024-04 で学習しているので、その期間の active の出力は
-答えを部分的に覚えた後のものであり、本番より遥かに当たって見える。そこで信用度を
-学習すると「active は信用してよい」という実運用では成立しない関係を覚える
-(stacking の典型的な失敗)。
+**必要な理由**: active は 2015〜2024-04 で学習しているため、その期間に対する active の
+出力は答えを部分的に記憶した後のものであり、本番よりはるかに当たって見える。それを使って
+信用度を学習すると、「active は信用してよい」という実運用では成立しない関係を学習して
+しまう (stacking の典型的な失敗)。
 
-そこで cutoff を進めながら一段目を学習し直し、**毎回まだ見ていない区間だけ**を
-予測して積み上げる。得られるのは「本番と同じ条件で出された一段目の出力」で、
-これなら二段目を正しく学習できる。副産物として標本が増える (test 窓の 5,390 →
-fold 数 × 約 2,000)。検出力不足も同時に解ける。
+そこで cutoff を進めながら一段目を再学習し、**毎回、未見の区間のみ**を予測して
+積み上げる。得られるのは「本番と同じ条件で出力された一段目の予測」であり、これなら
+二段目を正しく学習できる。副次的に標本も増え (test 窓の 5,390 → fold 数 × 約 2,000)、
+検出力不足も同時に解消できる。
 
-特徴量フレームは**全期間 1 個を組んで使い回す** (fold ごとに組み直すと 1 回 60 分)。
+特徴量フレームは**全期間分を 1 個構築して使い回す** (fold ごとに再構築すると 1 回 60 分)。
 
 Usage:
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.walk_forward_oof \
@@ -44,7 +44,7 @@ MONITOR = {
 
 
 def _fold_dates(cutoff: str, valid_months: int, test_months: int) -> tuple[str, str, str]:
-    """学習終了日 `cutoff` から、train_nn に渡す基準日と OOF 区間を出す。
+    """学習終了日 `cutoff` から、train_nn に渡す基準日と OOF 区間を求める。
 
     **`train_nn(train_end=...)` は「学習の終了日」ではない。** `ai/core/splits.time_split`
     は基準日から逆算する:
@@ -55,10 +55,10 @@ def _fold_dates(cutoff: str, valid_months: int, test_months: int) -> tuple[str, 
         test        = [test_start, **フレームの最後まで**]
 
     つまり学習が終わるのは `train_end - test_months - valid_months` で、test には
-    上限が無い。素直に cutoff を渡すと、学習が 2 年短くなったうえに「未見区間」が
-    数年分に膨らんで OOF が汚染される (実際にこれを踏んだ)。
+    上限が無い。cutoff をそのまま渡すと、学習が 2 年短くなるうえに「未見区間」が
+    数年分に広がり、OOF が汚染される (実際にこの問題が発生した)。
 
-    そこで逆に解いて基準日を作り、OOF 区間は自分で閉じる。
+    そこで逆算して基準日を求め、OOF 区間の終端はこの関数で決める。
 
     Returns:
         (train_nn に渡す基準日, OOF 区間の開始, OOF 区間の終了)
@@ -71,9 +71,9 @@ def _fold_dates(cutoff: str, valid_months: int, test_months: int) -> tuple[str, 
 
 
 def _drop_model_run(model_dir: str) -> None:
-    """walk-forward が作った model_runs 行を消す (Models 画面を汚さないため)。
+    """walk-forward が作成した model_runs 行を削除する (Models 画面に残さないため)。
 
-    active 行には絶対に触らない。モデルのディレクトリは残す (再予測に使えるため)。
+    active 行には決して触れない。モデルのディレクトリは残す (再予測に使用できるため)。
     """
     engine = make_engine(db_path())
     with session_scope(engine) as s:
@@ -88,8 +88,8 @@ def _predict_slice(model_dir: Path, frame: pd.DataFrame, start: str, end: str,
                    loss: str, cutoff: str) -> list[dict]:
     """その fold の未見区間を 1 頭 1 行で予測する。
 
-    二段目は全馬を並べ直せる形が良い (1 レース 1 行より 14 倍のラベル情報が使える)
-    ので、本命だけでなく全馬を書き出す。
+    二段目では全馬を並べ替えられる形が望ましい (1 レース 1 行より 14 倍のラベル情報を
+    使用できる) ため、本命だけでなく全馬を書き出す。
     """
     bundle = load_model_full(model_dir)
     sl = frame[(frame["date"] >= start) & (frame["date"] <= end)]
@@ -141,16 +141,16 @@ def _predict_slice(model_dir: Path, frame: pd.DataFrame, start: str, end: str,
 
 
 def _check_oof(rows: list[dict], cutoff: str, t_start: str, t_end: str) -> None:
-    """書き出す直前に OOF が意図どおりかを検証する。
+    """書き出す直前に、OOF が意図どおりかを検証する。
 
-    **なぜ要るか**: 2026-08-25 に、停止したはずの旧プロセス (nohup 越しなので
-    タスクを止めてもプロセスは生きていた) が 2 時間半後に正しい出力を上書きし、
-    学習期間ごと混ざった OOF (23,960 レース / 2019-05〜2026-08) が紛れ込んだ。
-    区間の一覧を目視するまで気づけず、そのまま二段目を学習していたら結論は
-    全て無意味になっていた。プロセス管理は間違えうるので、**データ側で弾く**。
+    **必要な理由**: 2026-08-25 に、停止したはずの旧プロセス (nohup で起動していたため、
+    タスクを停止してもプロセスは動作し続けていた) が 2 時間半後に正しい出力を上書きし、
+    学習期間が混入した OOF (23,960 レース / 2019-05〜2026-08) に置き換わった。
+    区間の一覧を目視するまで気づけず、そのまま二段目を学習していれば、結論は
+    すべて無意味になっていた。プロセス管理は誤りうるため、**データ側で検出する**。
 
     Raises:
-        SystemExit: 区間が cutoff より前に食い込んでいる / 想定区間を超えている /
+        SystemExit: 区間が cutoff 以前に及んでいる / 想定区間を超えている /
             レース数が 1 fold としてありえない場合。
     """
     if not rows:
@@ -161,13 +161,13 @@ def _check_oof(rows: list[dict], cutoff: str, t_start: str, t_end: str) -> None:
     if lo < t_start or hi > t_end:
         raise SystemExit(
             f"OOF 区間が想定外 (cutoff={cutoff}): 実際 {lo}..{hi} / 想定 {t_start}..{t_end}。"
-            "別プロセスの出力が混ざっていないか確認すること。"
+            "別プロセスの出力が混入していないか確認すること。"
         )
     if lo <= cutoff:
         raise SystemExit(
-            f"OOF が学習期間に食い込んでいる (cutoff={cutoff}, 最古 {lo})"
+            f"OOF が学習期間と重なっている (cutoff={cutoff}, 最古 {lo})"
         )
-    # 6 ヶ月の fold は概ね 1,400〜2,000 レース。桁違いなら何かが混ざっている。
+    # 6 ヶ月の fold は概ね 1,400〜2,000 レース。桁違いなら想定外のレースが混入している。
     if n_races > 3_000:
         raise SystemExit(
             f"OOF のレース数が多すぎる (cutoff={cutoff}, {n_races} レース)。"
@@ -190,7 +190,7 @@ def main() -> None:
         "--tag", default="",
         help=(
             "出力ファイル名に付ける接尾辞。損失名が同じでも設定違いの run を"
-            "別ファイルにするために使う (既存ファイルがあると skip されるため、"
+            "別ファイルにするために使用する (既存ファイルがあると skip されるため、"
             "タグを付けないと **学習されずに古い結果が残る**)"
         ),
     )
@@ -200,7 +200,7 @@ def main() -> None:
     out_dir = args.out_dir or (data_dir() / "analysis" / "oof")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 全期間のフレームを 1 回だけ組む (以降 fold ごとに使い回す)
+    # 全期間のフレームを 1 回だけ構築する (以降は fold 間で使い回す)
     engine = make_engine(db_path())
     with session_scope(engine) as session:
         print("building the full feature frame (cached after the first run)...", flush=True)
@@ -227,13 +227,13 @@ def main() -> None:
                 pl_top_k=args.pl_top_k,
                 max_epochs=args.max_epochs,
                 device="cpu",
-                persist=True,          # 予測にモデルが要るので保存する
+                persist=True,          # 予測にモデルが必要なため保存する
             )
             model_dir = Path(metrics["model_dir"])
             meta = json.loads((model_dir / "meta.json").read_text(encoding="utf-8"))
             actual_train_end = (meta.get("train_range") or "/").split("/")[-1]
             if actual_train_end > cutoff:
-                # 逆算がずれていたら OOF が汚染されるので、書かずに止める。
+                # 逆算がずれていると OOF が汚染されるため、書き出さずに停止する。
                 raise SystemExit(
                     f"学習が cutoff を超えた (train_end={actual_train_end} > {cutoff})。"
                     "_fold_dates と time_split の対応を確認すること。"
@@ -243,9 +243,9 @@ def main() -> None:
             _check_oof(rows, cutoff, t_start, t_end)
             pd.DataFrame(rows).to_csv(out, index=False, encoding="utf-8")
             print(f"  wrote {len(rows)} rows -> {out}", flush=True)
-            # **どの fold がどのモデルディレクトリか**を残す。後段の検証で
-            # 「その fold の確率モデル」を引く必要がある (model_runs 行は消すので
-            # DB からは辿れない)。
+            # **どの fold がどのモデルディレクトリか**を記録する。後段の検証で
+            # 「その fold の確率モデル」を取得する必要がある (model_runs 行は削除する
+            # ため、DB からは特定できない)。
             (out_dir / "fold_models.txt").open("a", encoding="utf-8").write(
                 f"{tag}\t{model_dir}\n"
             )

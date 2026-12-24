@@ -24,19 +24,20 @@ from db.models.payout import Payout
 from db.models.race import Race
 from db.odds_db import load_race_odds
 
-# odds.db に格納される非券種マーカー（no-odds レースの sentinel）。scraped 層では無視する。
+# odds.db に格納される、券種ではないマーカー（オッズが無いレースの sentinel）。scraped 層では無視する。
 _ODDS_SENTINEL_PREFIX = "__"
 
-# SELECTION（EV 計算）に使ってよい confirmed 券種。単勝は entries.odds_win＝
-# 締切オッズで pre-race なので安全。複勝(payout_place)・連系(payouts)は **レース後の
-# 払戻** 由来＝締切時点で知り得ない情報で、選択 EV に混ぜると look-ahead リークになる
-# （過去 backtest で入着馬/的中 combo の実払戻が EV に乗り、的中率・ROI が嘘になる）。
-# それらは scraped(odds.db, pre-race) → implied(PL) で賄い、payout 由来は決済専用とする。
+# SELECTION（EV 計算）に使用してよい confirmed 券種。単勝の entries.odds_win は
+# 締切オッズで、レース前に確定するため安全。複勝(payout_place)・連系(payouts)は
+# **レース後の払戻** に由来し、締切時点では知り得ないため、選択用の EV に混ぜると
+# look-ahead リークになる（過去の backtest で入着馬や的中 combo の実払戻が EV に反映
+# され、的中率・ROI が実態と異なる値になる）。
+# 複勝・連系は scraped(odds.db, pre-race) → implied(PL) で補い、payout 由来は決済専用とする。
 _PRE_RACE_CONFIRMED_BET_TYPES = frozenset({"単勝"})
 
 
-#: payouts の combo 表記ゆれ (``10 - 14``) を買い目側 (``10-14``) に揃える。
-#: 実装は core.bet_types に 1 つだけ置く (決済側も同じものを使う)。
+#: payouts の combo 表記 (``10 - 14``) を買い目側の表記 (``10-14``) に揃える。
+#: 実装は core.bet_types に一本化している (決済側も同じ関数を使用する)。
 _normalize_combo = normalize_combo
 
 
@@ -44,14 +45,14 @@ def compute_past_race_odds(
     session: Session,
     race_id: str,
 ) -> dict[str, dict[str, float]]:
-    """過去レースの確定オッズを返す（取れた combo のみ）。
+    """過去レースの確定オッズを返す（取得できた combo のみ）。
 
     - 単勝: entries.odds_win から全馬の確定オッズ（締切時オッズ）
     - 複勝: races.payout_place JSON の 1〜3 着馬のみ payout/100 = 確定オッズ
     - 連系（馬連/ワイド/馬単/三連複/三連単）: payouts テーブルの amount/100 のみ（的中 combo のみ）
 
     取得不能な combo（複勝の 4 着以下、連系の外れ）は dict に含めない。
-    呼び出し側は「ない combo は est_odds=None」で扱うこと。
+    呼び出し側は dict に無い combo を est_odds=None として扱うこと。
 
     Args:
         session: SQLAlchemy Session.
@@ -91,7 +92,7 @@ def compute_past_race_odds(
             payout_place_map = {}
 
         if payout_place_map:
-            # finish_position ごとの post_position を引く
+            # finish_position ごとの post_position を取得する
             # payout_place_map のキーは finish_position（着順）
             finish_positions = [int(k) for k in payout_place_map if k.isdigit()]
             if finish_positions:
@@ -128,13 +129,13 @@ def compute_past_race_odds(
 
     for row in payout_rows:
         if row.bet_type in ("単勝", "複勝"):
-            # 単勝・複勝は上記で別途処理済み（payouts の単勝/複勝も入れると重複するが
-            # payouts テーブルの方が着順 1 位の確定値なので上書きでも OK）
+            # 単勝・複勝は上で処理済み（payouts の単勝/複勝も登録すると重複するが、
+            # payouts テーブルの方が着順 1 位の確定値のため、上書きしても問題はない）
             continue
         if row.bet_type not in result:
             result[row.bet_type] = {}
-        # 連系の combo は payouts テーブルだと "10 - 14" のように空白が入って
-        # いるが、predict 側は "10-14" を生成するので空白を除去して合わせる。
+        # 連系の combo は payouts テーブルでは "10 - 14" のように空白を含むが、
+        # predict 側は "10-14" を生成するため、空白を除去して揃える。
         result[row.bet_type][_normalize_combo(row.combo)] = row.amount / 100.0
 
     return result
@@ -144,8 +145,8 @@ def compute_past_race_odds(
 # Tansho-implied combination odds (Plackett-Luce)
 #
 # 単勝オッズ → 暗黙勝率 → Plackett-Luce score → 各券種の確率 → 控除率込みオッズ。
-# 過去レースで連系オッズが取得できない（ハズレ combo は payouts に記録されない）
-# 時、全体平均より精度の高い「市場ベース推定オッズ」として使う。
+# 過去レースで連系オッズが取得できない場合（外れた combo は payouts に記録されない）に、
+# 全体平均より精度の高い「市場を基準とする推定オッズ」として使用する。
 # ---------------------------------------------------------------------------
 
 # JRA 公式の券種別控除率（払戻率は 1 - takeout）
@@ -167,9 +168,9 @@ def tansho_to_pl_scores(
     """単勝オッズから Plackett-Luce score を導出する。
 
     手順:
-      1. raw_p_i = 1 / odds_i  （ブックメーカー暗黙勝率, overround 含み）
-      2. normalized_p_i = raw_p_i / Σ raw_p_j  （overround 補正で合計=1 に正規化）
-      3. score_i = log(normalized_p_i)  （PL は softmax(score) なので log で逆算）
+      1. raw_p_i = 1 / odds_i  （オッズが示す暗黙勝率。overround を含む）
+      2. normalized_p_i = raw_p_i / Σ raw_p_j  （overround を補正し、合計が 1 になるよう正規化）
+      3. score_i = log(normalized_p_i)  （PL の勝率は softmax(score) のため、log で逆算）
 
     Args:
         odds_win_by_post: {post_position(str): 単勝オッズ(float)}.
@@ -192,7 +193,8 @@ def tansho_to_pl_scores(
     if not valid_items:
         raise ValueError("有効な単勝オッズが 0 件です")
 
-    # post_position は string ですが数値順にソート（"10" > "2" にならないように int 経由）。
+    # post_position は文字列のため、int に変換して数値順にソートする
+    # （文字列順では "10" が "2" より前になる）。
     valid_items.sort(key=lambda x: int(x[0]))
     post_positions = [p for p, _ in valid_items]
 
@@ -210,8 +212,8 @@ def compute_implied_combo_odds_from_tansho(
 ) -> dict[str, dict[str, float]]:
     """単勝オッズから連系券種のオッズを Plackett-Luce で推定する。
 
-    確定オッズが取得できない過去レースの未確定 combo を埋めるための
-    「市場ベース推定オッズ」を返す。控除率込みの実オッズ近似値:
+    過去レースで確定オッズを取得できない combo を補完するための
+    「市場を基準とする推定オッズ」を返す。控除率を含む実オッズの近似値:
 
       fair_odds  = 1 / P(combo)
       est_odds   = max(1.0, fair_odds × (1 - takeout))   # JRA 最低払戻 100 円
@@ -229,13 +231,13 @@ def compute_implied_combo_odds_from_tansho(
         odds_win_by_post: 全馬の単勝オッズ。
         n_samples: MC サンプル数 (use_analytical=False のときのみ意味を持つ)。
         rng: numpy Generator (use_analytical=False のときのみ)。
-        use_analytical: True (デフォルト) で閉じた解析式を使用。MC サンプル
-            数有限による量子化（10K samples だと低確率 combo が 1/10000,
-            2/10000... の離散値しか取れない）を完全に回避する。
-            False で従来の MC 経路。
+        use_analytical: True (デフォルト) で閉じた解析式を使用する。MC の
+            サンプル数が有限であることによる量子化（10K samples では低確率 combo が
+            1/10000, 2/10000... の離散値しか取れない）は発生しない。
+            False で従来の MC を使用する。
 
     Raises:
-        ValueError: 有効なエントリが 2 件未満のとき（連系券種が組めない）。
+        ValueError: 有効なエントリが 2 件未満のとき（連系の組合せを作れない）。
     """
     posts, scores = tansho_to_pl_scores(odds_win_by_post)
     n = len(posts)
@@ -250,7 +252,7 @@ def compute_implied_combo_odds_from_tansho(
         )
 
     def _to_odds(prob: float, takeout: float) -> float | None:
-        """fair odds × (1-takeout) を返し、JRA 最低払戻 1.0 倍で floor する。"""
+        """fair odds × (1-takeout) を返し、JRA の最低払戻である 1.0 倍を下限とする。"""
         if prob <= 0:
             return None
         est = (1.0 / prob) * (1.0 - takeout)
@@ -289,9 +291,9 @@ def compute_implied_combo_odds_from_tansho(
             result["馬連"] = umaren
 
         # ── ワイド: P(both in top-3, unordered) ─────────────────────────────
-        # PL モンテカルロから直接 ワイド 確率を計算: 「両馬 i,j が top-3 に含まれる」
-        # samples を再利用したいが compute_all_combination_probs は samples を返さない。
-        # 代わりに place 確率の組み合わせから近似は取れないので、ここでは
+        # ワイドの確率は「両馬 i,j が top-3 に含まれる」確率。PL モンテカルロの samples
+        # から直接計算したいが、compute_all_combination_probs は samples を返さない。
+        # place 確率の組み合わせからは近似できないため、ここでは
         # 三連複 (triple) の周辺化で正確に算出する。
         triple_dict: dict[frozenset, float] = probs.get("triple", {})
         if triple_dict:
@@ -362,11 +364,11 @@ def _scraped_combo_odds(
     odds_session: Session,
     race_id: str,
 ) -> dict[str, dict[str, float]]:
-    """odds.db の実オッズを {bet_type: {combo: odds}} に落とす。
+    """odds.db の実オッズを {bet_type: {combo: odds}} に変換する。
 
-    格納値は ``[v1, v2, popularity]``。単一オッズ券種は v1、レンジ券種（複勝/
-    ワイド）は v1 = 下限を採用する（選択 EV を過大評価しない保守側）。``__none__``
-    等の sentinel bet_type は除外する。
+    格納値は ``[v1, v2, popularity]``。オッズが単一の券種は v1、幅で示される券種
+    （複勝/ワイド）は下限の v1 を採用する（選択用の EV を過大評価しないため）。
+    ``__none__`` 等の sentinel bet_type は除外する。
     """
     raw = load_race_odds(odds_session, race_id)
     result: dict[str, dict[str, float]] = {}
@@ -387,34 +389,34 @@ def compute_race_odds_with_sources(
     n_samples: int = 10_000,
     odds_session: Session | None = None,
 ) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, str]]]:
-    """確定オッズ + 実オッズ + 単勝由来の推定オッズ統合版。レース時期を問わず使える。
+    """確定オッズ、実オッズ、単勝由来の推定オッズを統合して返す。レースの時期を問わず使用できる。
 
-    SELECTION 用なので pre-race オッズのみで構成する（look-ahead 防止）。優先順位:
-      1. 単勝 entries.odds_win（締切オッズ＝pre-race のみ）         → "confirmed"
-      2. odds.db にスクレイプ済みの全 combo 実オッズ（あれば）     → "scraped"
+    SELECTION 用のため、pre-race オッズのみで構成する（look-ahead 防止）。優先順位:
+      1. 単勝 entries.odds_win（締切オッズ。pre-race のみ）         → "confirmed"
+      2. odds.db に取り込み済みの全 combo の実オッズ（あれば）     → "scraped"
       3. 残りの combo は単勝由来 Plackett-Luce 推定で補完          → "implied"
-    複勝(payout_place)・連系(payouts) の払戻由来オッズはレース後の情報なので
-    ここには含めない（決済は compute_past_race_odds を直接使う）。
+    複勝(payout_place)・連系(payouts) の払戻由来オッズはレース後の情報のため、
+    ここには含めない（決済は compute_past_race_odds を直接使用する）。
 
-    両方の odds と source は同一構造の 2 段ネスト dict で返す:
+    odds と source は同一構造の 2 段ネスト dict で返す。
 
     Args:
         session: keiba.db セッション。
         race_id: 対象レース。
         n_samples: PL 推定の MC サンプル数（解析式モードでは未使用）。
         odds_session: odds.db セッション。渡すと scraped 層（実オッズ）で
-            未確定 combo を埋める。None なら従来通り confirmed→implied のみ。
+            未確定 combo を補完する。None なら従来どおり confirmed→implied のみ。
 
     Returns:
         odds:    {bet_type: {combo: odds}}
         sources: {bet_type: {combo: "confirmed" | "scraped" | "implied"}}
 
-    odds が空（単勝も取れない）→ ({}, {}) を返す。
+    odds が空（単勝も取得できない）の場合は ({}, {}) を返す。
     """
-    # Step 1: 過去レースの確定オッズ。ただし SELECTION に混ぜてよいのは pre-race
-    # （締切時点で知り得る）オッズのみ＝単勝(odds_win)だけ。複勝/連系の払戻由来は
-    # look-ahead リークになるため除外し、scraped → implied で賄う（決済は別途
-    # compute_past_race_odds を直接使う）。
+    # Step 1: 過去レースの確定オッズ。ただし SELECTION に含めてよいのは pre-race
+    # （締切時点で知り得る）オッズである単勝(odds_win)のみ。複勝/連系の払戻由来は
+    # look-ahead リークになるため除外し、scraped → implied で補う（決済は別途
+    # compute_past_race_odds を直接使用する）。
     confirmed = {
         bt: combos
         for bt, combos in compute_past_race_odds(session, race_id).items()
@@ -427,7 +429,7 @@ def compute_race_odds_with_sources(
         for bt, combos in confirmed.items()
     }
 
-    # Step 2: odds.db の実オッズで未確定 combo を埋める（あれば最優先で implied より上）
+    # Step 2: odds.db に実オッズがあれば未確定 combo を補完する（implied より優先）
     if odds_session is not None:
         scraped = _scraped_combo_odds(odds_session, race_id)
         for bet_type, combos in scraped.items():
@@ -441,8 +443,8 @@ def compute_race_odds_with_sources(
     # Step 3: 単勝オッズから連系券種の推定オッズを生成
     tansho_odds = confirmed.get("単勝", {})
     if not tansho_odds:
-        # confirmed に "単勝" が無い場合（live で連系のみ取得済み等）、
-        # entries.odds_win から直接拾う
+        # confirmed に "単勝" が無い場合（live で連系のみ取得済み等）は、
+        # entries.odds_win から直接取得する
         entry_rows = session.execute(
             select(Entry.post_position, Entry.odds_win)
             .where(Entry.race_id == race_id)
@@ -463,7 +465,7 @@ def compute_race_odds_with_sources(
     except ValueError:
         return confirmed, sources
 
-    # 未確定 combo のみ補完しつつ source も同時記録
+    # 未確定 combo のみを補完し、source も同時に記録する
     for bet_type, combos in implied.items():
         if bet_type not in confirmed:
             confirmed[bet_type] = {}

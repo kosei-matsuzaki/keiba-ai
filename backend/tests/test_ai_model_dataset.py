@@ -205,7 +205,7 @@ class TestRaceDatasetHistory:
 
 
 class TestRaceDatasetOddsFeatures:
-    ODDS_COLS = ["feat_a", "feat_b"]  # 2 列を odds 特徴に見立てる
+    ODDS_COLS = ["feat_a", "feat_b"]  # 2 列を odds 特徴量とみなす
 
     def test_odds_features_shape(self, frame):
         ds = RaceDataset(
@@ -221,7 +221,7 @@ class TestRaceDatasetOddsFeatures:
         )
         batch = collate_fn([ds[0], ds[1], ds[2]])  # n=5,8,10
         assert batch["odds_features"].shape == (3, 10, 2)
-        # padded 行は zero
+        # padding した行は 0 になる
         assert batch["odds_features"][0, 5:].abs().sum() == 0
 
     def test_no_odds_cols_backward_compatible(self, dataset):

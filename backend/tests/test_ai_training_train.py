@@ -64,8 +64,8 @@ def test_train_nn_creates_artifacts(syn_engine_small, tmp_path, monkeypatch):
 
 
 def test_train_nn_target_arch_runs(syn_engine_small, tmp_path, monkeypatch):
-    """target arch (per-race 履歴エンコーダ + odds-at-scoring head) が end-to-end で
-    学習・評価できる。両者は常時有効 (gated フラグ廃止)。"""
+    """target arch (per-race 履歴エンコーダ + odds-at-scoring head) を end-to-end で
+    学習・評価できる。両者は常に有効 (gated フラグは廃止)。"""
     engine, db_file = syn_engine_small
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path / "data"))
 
@@ -86,13 +86,13 @@ def test_train_nn_target_arch_runs(syn_engine_small, tmp_path, monkeypatch):
     )
     assert "test_ndcg1" in result
     assert "valid_ndcg3" in result
-    # 評価は ROI + 的中率 (ndcg は非考慮へ移行)
+    # 評価は ROI と的中率で行う (ndcg は考慮しない方針に変更)
     assert "test_tansho_hit" in result
     assert "test_fukusho_hit" in result
 
 
 def test_train_nn_target_arch_roi_loss(syn_engine_small, tmp_path, monkeypatch):
-    """本番目的 (ROI 系損失 + valid_tansho_roi 監視) で target arch が動く。"""
+    """本番の目的関数 (ROI 系損失と valid_tansho_roi の監視) で target arch が動作する。"""
     engine, db_file = syn_engine_small
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path / "data"))
     result = train_nn(
@@ -177,7 +177,7 @@ def test_train_nn_meta_json_structure(syn_engine_small, tmp_path, monkeypatch):
     assert "cat_metadata" in meta
     assert "n_transformer_layers" in meta["params"]
     assert "weight_decay" in meta["params"]
-    # odds は head へ、履歴エンコーダは常時 → serving 再構築用の dims が meta にある
+    # odds は head に入力し、履歴エンコーダは常に有効。serving での再構築に使用する dims が meta にある
     assert meta["odds_feat_dim"] == len(meta["odds_feature_cols"])
     assert meta["history_feat_dim"] > 0
     # 旧 gated フラグ / arch_version は廃止済み
@@ -428,14 +428,14 @@ def test_train_nn_multi_objective_loss(syn_engine_small, tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# --odds-dropout: 学習中だけ head の odds を潰す (推論経路は変えない)
+# --odds-dropout: 学習中に限り head の odds をレース平均に置き換える (推論経路は変えない)
 # ---------------------------------------------------------------------------
 
 
 def test_apply_odds_dropout_flattens_whole_races():
-    """p=1.0 で全レースの odds が *有効馬だけの* 平均に潰れる。
+    """p=1.0 では全レースの odds が *有効馬のみの* 平均に置き換わる。
 
-    padding 位置を平均に含めてしまうと、頭数の少ないレースで基準がずれる。
+    padding 位置を平均に含めると、頭数の少ないレースで基準がずれる。
     """
     import torch
 
@@ -459,7 +459,7 @@ def test_apply_odds_dropout_flattens_whole_races():
 
 
 def test_train_nn_odds_dropout(syn_engine_small, tmp_path, monkeypatch):
-    """--odds-dropout で学習が通り、値が meta.json に残る。"""
+    """--odds-dropout を指定しても学習が完了し、値が meta.json に記録される。"""
     engine, db_file = syn_engine_small
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path / "data"))
 
@@ -475,15 +475,15 @@ def test_train_nn_odds_dropout(syn_engine_small, tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# --odds-route: odds を encoder / head のどちらに流すか
+# --odds-route: odds を encoder / head のどちらに入力するか
 # ---------------------------------------------------------------------------
 
 
 def test_split_feature_cols_routes_odds():
-    """head は odds を encoder から外し、encoder は逆に head へ渡さない。
+    """head では odds を encoder から除外し、encoder では逆に odds を head へ渡さない。
 
-    encoder / both では **列の並びを崩さない**。categorical の位置は後段でこの
-    リストから数え直すので、順序が変わると埋め込みの対応がずれる。
+    encoder / both では **列の並びを変えない**。categorical の位置は後段でこの
+    リストから再計算するため、順序が変わると埋め込みとの対応がずれる。
     """
     from ai.training.train_nn import _split_feature_cols
 
@@ -501,13 +501,13 @@ def test_split_feature_cols_routes_odds():
     assert odds_b == ["odds_win", "popularity"]
     assert "odds_win" in horse_b
 
-    # 並びは元の all_feature_cols のまま (race 列を抜いただけ)
+    # 並びは元の all_feature_cols のまま (race 列のみを除外)
     assert horse_e == [c for c in cols if c not in race]
     assert horse_e == horse_b
 
 
 def test_train_nn_odds_route_encoder(syn_engine_small, tmp_path, monkeypatch):
-    """--odds-route encoder で学習が通り、列の分け方が meta.json に出る。"""
+    """--odds-route encoder でも学習が完了し、列の分け方が meta.json に記録される。"""
     engine, db_file = syn_engine_small
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path / "data"))
 
@@ -520,18 +520,18 @@ def test_train_nn_odds_route_encoder(syn_engine_small, tmp_path, monkeypatch):
 
     meta = json.loads((Path(result["model_dir"]) / "meta.json").read_text())
     assert meta["odds_route"] == "encoder"
-    # head には渡らない = odds_feat_dim 0。serving はこの列リストだけで再構築できる。
+    # head には渡さないため odds_feat_dim は 0。serving はこの列リストのみで再構築できる。
     assert meta["odds_feat_dim"] == 0
     assert meta["odds_feature_cols"] == []
     assert "odds_win" in meta["horse_feature_cols"]
 
 
 def test_train_nn_records_loss_shape_args(syn_engine_small, tmp_path, monkeypatch):
-    """損失の形を決める引数が meta.json に残る。
+    """損失の形を決める引数が meta.json に記録される。
 
-    推論には要らないが、記録しないと後から「どちらの条件で学習したモデルか」が
-    分からなくなる。確率モデル 20260827T140017-nn は top-k=5 で学習したことが
-    model_runs.notes の手書きメモにしか残っておらず、artifact だけでは判別
+    推論には必要ないが、記録しないと、どの条件で学習したモデルかを後から
+    判別できなくなる。確率モデル 20260827T140017-nn は、top-k=5 で学習したことが
+    model_runs.notes の手書きメモにしか残っておらず、artifact のみでは判別
     できなかった。
     """
     engine, db_file = syn_engine_small
@@ -545,5 +545,5 @@ def test_train_nn_records_loss_shape_args(syn_engine_small, tmp_path, monkeypatc
     meta = json.loads((Path(result["model_dir"]) / "meta.json").read_text())
     assert meta["loss_type"] == "plackett_luce"
     assert meta["pl_top_k"] == 5
-    # 関係のない損失の引数は None にして、混同できないようにする
+    # 関係のない損失の引数は None にして、混同を防ぐ
     assert meta["place_temp"] is None

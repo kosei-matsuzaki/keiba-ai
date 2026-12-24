@@ -97,11 +97,10 @@ export function JobProgressCard({ jobId, onDismiss, title = 'ジョブ進捗' }:
             )}
             <Row label="経過時間" value={formatElapsed(elapsedSeconds(job))} />
             {!isTerminal && (
-              // ジョブ状態はインメモリ管理 (api/jobs.py の JobRegistry)。
-              // 黙って回り続けると「固まった」と受け取られるので先に伝える。
+              // ジョブの状態はインメモリで管理している (api/jobs.py の JobRegistry)。
+              // 説明なしに実行中の表示が続くと「固まった」と受け取られるため、先に伝える。
               <p className="pt-1 text-xs leading-relaxed text-subtle-foreground">
-                この実行はバックエンドを再起動すると追跡できなくなります（処理自体は
-                中断されますが、状態表示も失われます）。
+                バックエンドを再起動すると、この実行は中断され、状態も確認できなくなります。
               </p>
             )}
             {job.error && (

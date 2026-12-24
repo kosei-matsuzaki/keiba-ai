@@ -1,20 +1,20 @@
 """Record pre-race odds at fixed minutes before each post time.
 
-学習も backtest も確定オッズを入力にして判断しているが、実際に買えるのは締切前の
-オッズで、締切直前にも票は大きく動く。この差を測るには判断時点の値が要るので、
-当日の全レースについて発走 N 分前のオッズを ``race_odds_snapshots`` に追記する。
+学習も backtest も確定オッズを入力として判断しているが、実際に買う時点で参照できるのは
+締切前のオッズで、締切直前にも票は大きく動く。この差を計測するには判断時点の値が必要な
+ため、当日の全レースについて発走 N 分前のオッズを ``race_odds_snapshots`` に追記する。
 
-keiba.db には触らない (レース一覧は netkeiba から直接取る)。書くのは odds.db だけ。
-開催の無い日はレース一覧を 1 回取って終わるので、毎日起動してよい。
+keiba.db にはアクセスせず (レース一覧は netkeiba から直接取得する)、odds.db にのみ書き込む。
+開催の無い日はレース一覧を 1 回取得して終了するため、毎日起動してよい。
 
-別プロセスで動くので、画面・API の停止スイッチは届かない (プロセス内のフラグのため)。
-止めるのは Ctrl-C か ``schtasks /End``。起動時に ``KEIBA_SCRAPER_STOP=1`` なら走らない。
+停止フラグはプロセス内で保持しており、別プロセスで動くこのジョブは画面・API からは停止できない。
+停止するには Ctrl-C か ``schtasks /End`` を使用する。起動時に ``KEIBA_SCRAPER_STOP=1`` なら実行しない。
 
 CLI:
     python -m jobs.capture_odds                       # 今日 (JST)
     python -m jobs.capture_odds --date 2026-12-19
     python -m jobs.capture_odds --offsets 30,10,5,3 --full-offset 5
-    python -m jobs.capture_odds --dry-run             # 予定だけ表示して終わる
+    python -m jobs.capture_odds --dry-run             # 予定のみ表示して終了する
 """
 
 from __future__ import annotations
@@ -50,16 +50,16 @@ JST = timezone(timedelta(hours=9))
 
 _CARD_CALENDAR_URL = "https://race.netkeiba.com/top/race_list_sub.html?kaisai_date={date}"
 
-# JRA の発売締切は発走 2 分前なので、3 分前が実際に買える最後の値に近い。
+# JRA の発売締切は発走 2 分前のため、3 分前の値が、実際に買える最後の時点の値に近い。
 DEFAULT_OFFSETS = (30, 10, 5, 3)
 DEFAULT_FULL_OFFSET = 5
 WIN_PLACE_TYPES = (1,)
 ALL_TYPES = tuple(code for code, _ in _FETCH_UNITS)
 
-# 停止フラグを見る間隔。待ちが数十分続いても Ctrl-C 以外の停止を拾えるようにする。
+# 停止フラグを確認する間隔。待機が数十分続いても、Ctrl-C 以外の停止を検知できるようにする。
 _POLL_SECONDS = 5.0
 
-# レース一覧は朝に 1 回しか読まないので、取れないとその日の分がまるごと消える。
+# レース一覧は朝に 1 回しか取得しないため、失敗するとその日のオッズをすべて記録できない。
 _LIST_ATTEMPTS = 3
 _LIST_RETRY_SECONDS = 300.0
 
@@ -82,8 +82,8 @@ def build_schedule(
 ) -> list[Capture]:
     """Captures still worth taking, earliest first.
 
-    ``full_offset`` の時点だけ全券種、それ以外は単複のみ。予定時刻を
-    ``grace_seconds`` 以上過ぎたものは落とす (遅れて取った値は別の時点の値になるため)。
+    ``full_offset`` の時点では全券種、それ以外では単複のみを取得する。予定時刻を
+    ``grace_seconds`` より長く過ぎたものは除外する (遅れて取得した値は別の時点の値になるため)。
     """
     offs = sorted(set(offsets) | ({full_offset} if full_offset else set()), reverse=True)
     out: list[Capture] = []
@@ -102,7 +102,7 @@ def build_schedule(
 async def capture_one(client, odds_engine, cap: Capture) -> int:
     """Fetch and append one capture. Returns the number of bet types stored.
 
-    発走後 (status="result") の値は snapshot ではないので保存しない。
+    発走後 (status="result") の値は発走前の snapshot ではないため保存しない。
     """
     stored = 0
     for type_code in cap.type_codes:
@@ -194,13 +194,13 @@ async def fetch_post_times(client, date: str) -> dict[str, str]:
         write_to_cache=False,
     )
     race_ids = parse_race_ids_from_card_calendar(html, allow_empty=True)
-    # 出馬表の確定前は時刻欄が空 (出馬表ページの「発走」も同じく空)。当日の朝に回す前提。
+    # 出馬表の確定前は時刻欄が空 (出馬表ページの「発走」も同様)。当日の朝に実行する前提。
     post_times = parse_post_times_from_card_calendar(html, date)
     missing = [r for r in race_ids if r not in post_times]
     if missing:
         logger.warning("No post time for %d race(s) on %s: %s", len(missing), date, missing)
     if race_ids and not post_times:
-        # レースはあるのに時刻が 1 つも読めない = ページ構造の変化。黙って 0 件で終わらせない。
+        # レースはあるのに時刻を一つも取得できない場合は、ページ構造の変化とみなし、0 件で正常終了させない。
         raise RuntimeError(f"race list for {date} has {len(race_ids)} races but no post times")
     return post_times
 

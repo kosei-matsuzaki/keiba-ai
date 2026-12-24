@@ -1,30 +1,30 @@
-"""連系の下限を各モデルの確率分布から出し直して、公平に比べる。
+"""連系の下限を各モデルの確率分布から再導出し、公平に比較する。
 
-`prob_model_swap_roi.py` は GBDT の連系が大きく負けたが、**その比較は不公平**
-だった。`DEFAULT_COMBO_MIN_HIT_PROB`（馬連 0.075 / 三連単 0.019 …）は現行 NN の
-確率分布から作った値なので、スケールの違う GBDT に流用すると線を超える買い目が
-増えすぎる（実際 2.28 → 2.79 点/レースに増えた）。
+`prob_model_swap_roi.py` では GBDT の連系が現行 NN を大きく下回ったが、**その比較は
+不公平**だった。`DEFAULT_COMBO_MIN_HIT_PROB`（馬連 0.075 / 三連単 0.019 …）は現行 NN の
+確率分布から算出した値であり、スケールの異なる GBDT に流用すると、下限を超える買い目が
+増えすぎる（実際に 2.28 点/レースから 2.79 点/レースに増えた）。
 
-導出の recipe は `core/bet_types.py` の記述どおり:
+導出の手順は `core/bet_types.py` の記述に従う:
 
-    券種ごとに「1 レースの最良の組合せ確率」を取り、その**レース間の中央値 × 1.25**
+    券種ごとに「1 レースの最良の組合せ確率」を取り、そのレース間の中央値 × 1.25
 
 （ワイド 0.26 = 1.25 × 0.208、三連単 0.019 = 1.25 × 0.0152 と既存値に一致する）
 
-**両モデルに同じ手順を当てる。** 片方だけ出し直すと「手で調整した NN」対
-「新しく導出した GBDT」になってしまう。導出は test とは別の窓（valid 期間）で行う。
-既存値が「評価に使ったのと同じ OOF から採っている」（bet_types.py の注意書き）
-のに対し、ここは out-of-sample になっている。
+両モデルに同じ手順を適用する。片方のみを再導出すると、「手で調整した NN」と
+「新しく導出した GBDT」の比較になってしまう。導出は test とは別の窓（valid 期間）で行う。
+既存値は評価に使用したものと同じ OOF から算出している（bet_types.py の注意書き）
+のに対し、ここでの下限は out-of-sample の値である。
 
-なお両モデルとも valid 期間を early stopping に使っているので、そこは対称。
+なお、両モデルとも valid 期間を early stopping に使用しているため、その点の条件は等しい。
 
-**重要な限界（2026-09-03 に判明）**: ここは NN 側に `win_prob`（温度スケール後の
-softmax）を渡しているが、**本番は生の score を PL モンテカルロに渡している**
+**重要な限界（2026-09-03 に判明）**: ここでは NN の `win_prob`（温度スケール後の
+softmax）を渡しているが、本番は生の score を PL モンテカルロに渡している
 (`predict.py` の `compute_all_combination_probs(frame_scores, k=3, ...)`)。分布が
-違うので、ここで出る下限は `DEFAULT_COMBO_MIN_HIT_PROB` と**直接は比べられない**
-(実際 2〜5 倍ずれる)。GBDT と NN を同じ土俵で比べる分には内部整合しているが、
-「既定値が古い」の根拠には**ならない**。本番忠実に測るには
-`predict_race_with_combinations` を通すこと。
+異なるため、ここで求めた下限は `DEFAULT_COMBO_MIN_HIT_PROB` と直接は比較できない
+(実際に 2〜5 倍ずれる)。GBDT と NN を互いに比較する範囲では条件がそろっているが、
+「既定値が古い」ことの根拠にはならない。本番と同じ条件で計測するには
+`predict_race_with_combinations` を使用すること。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.combo_threshold_refit --races 1000
@@ -186,7 +186,7 @@ def main() -> int:
 
     engine.dispose()
 
-    # ── 下限を出し直す ────────────────────────────────────────────────────
+    # ── 下限の再導出 ──────────────────────────────────────────────────────
     thresholds: dict[str, dict[str, float]] = defaultdict(dict)
     for label in ("現行 NN", "GBDT"):
         for bet_type, (k, ordered) in _COMBOS.items():
@@ -194,7 +194,7 @@ def main() -> int:
                     for src in derive_p.values() if label in src]
             thresholds[label][bet_type] = float(np.median(best)) * _MULTIPLIER
 
-    print(f"\n出し直した下限（導出窓 {len(derive_p):,} レースの最良確率の中央値 × {_MULTIPLIER}）\n")
+    print(f"\n再導出した下限（導出窓 {len(derive_p):,} レースの最良確率の中央値 × {_MULTIPLIER}）\n")
     print(f"{'券種':8s} {'既定 (NN 用)':>14} {'現行 NN 再導出':>16} {'GBDT 再導出':>14}")
     for bet_type in _COMBOS:
         print(f"{bet_type:8s} {DEFAULT_COMBO_MIN_HIT_PROB[bet_type]:>14.4f} "
@@ -227,8 +227,8 @@ def main() -> int:
                     continue
                 print(f"{bet_type:8s} {label:8s} {rule:>6} "
                       f"{pts / len(test_p):>10.2f} {ret / pts:>8.3f}")
-    print("\n『既定』は現行 NN の分布から作った値をそのまま使ったもの（前回の不公平な比較）。"
-          "\n『再導出』は各モデル自身の分布から同じ手順で作り直したもの。")
+    print("\n『既定』は現行 NN の分布から算出した値をそのまま使用したもの（前回の不公平な比較）。"
+          "\n『再導出』は各モデル自身の分布から同じ手順で再算出したもの。")
     return 0
 
 

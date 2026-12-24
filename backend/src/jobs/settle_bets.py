@@ -1,4 +1,4 @@
-"""全未確定 bet を一括確定する CLI ジョブ。
+"""未確定の bet をすべて一括確定する CLI ジョブ。
 
 Usage:
     uv run python -m jobs.settle_bets
@@ -43,11 +43,11 @@ def run(*, dry_run: bool = False) -> int:
 
 
 def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="全未確定 bet_records を一括確定する")
+    parser = argparse.ArgumentParser(description="未確定の bet_records をすべて一括確定する")
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="実行せず対象件数のみ表示する",
+        help="確定処理を行わず、対象件数のみを表示する",
     )
     return parser.parse_args()
 

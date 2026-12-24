@@ -37,7 +37,7 @@ describe('expandCombos — box', () => {
     expect(expandCombos({ betType: '単勝', method: 'box', box: [4, 7] }).sort()).toEqual(['4', '7']);
   });
 
-  it('頭数不足は空', () => {
+  it('頭数が不足していれば空を返す', () => {
     expect(expandCombos({ betType: '三連複', method: 'box', box: [1, 2] })).toEqual([]);
   });
 });
@@ -97,7 +97,7 @@ describe('expandCombos — nagashi (2頭軸)', () => {
     expect(c.sort()).toEqual(['1→3→2', '1→4→2']);
   });
 
-  it('軸の着順が重複していたら空', () => {
+  it('軸の着順が重複していれば空を返す', () => {
     const c = expandCombos({
       betType: '三連単', method: 'nagashi', axes: [1, 2], axisPositions: [1, 1], opponents: [3, 4],
     });
@@ -114,18 +114,18 @@ describe('expandCombos — formation', () => {
     expect(c.sort()).toEqual(['1→2→3', '1→2→4', '1→3→2', '1→3→4']);
   });
 
-  it('馬連フォーメーションは順序なしで重複排除', () => {
+  it('馬連フォーメーションは順序を区別せず、重複を除外する', () => {
     const c = expandCombos({ betType: '馬連', method: 'formation', columns: [[1, 2], [2, 3]] });
-    // (1,2),(1,3),(2,3) — (2,2)は同一馬除外
+    // (1,2),(1,3),(2,3)。(2,2) は同一馬のため除外
     expect(c.sort()).toEqual(['1-2', '1-3', '2-3']);
   });
 });
 
 describe('expandCombos — single', () => {
-  it('三連単 単一点は着順どおり', () => {
+  it('三連単の 1 点買いは着順どおりに並べる', () => {
     expect(expandCombos({ betType: '三連単', method: 'single', single: [3, 1, 2] })).toEqual(['3→1→2']);
   });
-  it('重複馬や頭数不足は空', () => {
+  it('馬の重複や頭数の不足があれば空を返す', () => {
     expect(expandCombos({ betType: '三連複', method: 'single', single: [1, 1, 2] })).toEqual([]);
     expect(expandCombos({ betType: '馬連', method: 'single', single: [1] })).toEqual([]);
   });

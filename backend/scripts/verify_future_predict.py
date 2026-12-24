@@ -1,8 +1,8 @@
 """One-shot E2E check: predict a future (weekend) race with the active model.
 
-live_odds 撤去後も「出馬表取込済みの未来レースを AI 予測できる」ことを確認する。
+live_odds 撤去後も「出馬表を取り込み済みの未来レースを AI で予測できる」ことを確認する。
 推論経路 (build_inference_frame → predict_race → compute_race_odds_with_sources) を
-HTTP を介さず in-process で叩き、勝率ランキングと odds_source を表示する。
+HTTP を介さず in-process で呼び出し、勝率ランキングと odds_source を表示する。
 """
 
 from __future__ import annotations

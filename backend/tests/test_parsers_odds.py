@@ -87,7 +87,7 @@ def test_invalid_combo_keys_skipped() -> None:
 
 
 def test_live_win_odds_middle_status_accepted() -> None:
-    # ライブ (発走前) スナップショットは status="middle"。馬番 -> (単勝, 人気)。
+    # ライブ (発走前) のスナップショットは status="middle"。戻り値は 馬番 -> (単勝, 人気)。
     payload = {
         "status": "middle",
         "data": {"odds": {"1": {"01": ["7.6", "", "5"], "05": ["2.3", "", "1"]}}},
@@ -103,7 +103,7 @@ def test_live_win_odds_result_status_accepted() -> None:
 
 
 def test_live_win_odds_placeholder_is_none() -> None:
-    # 未公表セル ("---.-" / 人気 "**") はオッズ None、人気 None。
+    # 未公表セル ("---.-" / 人気 "**") はオッズ・人気とも None になる。
     payload = {"status": "middle", "data": {"odds": {"1": {"02": ["---.-", "", "**"]}}}}
     assert parse_live_win_odds(payload) == {2: (None, None)}
 

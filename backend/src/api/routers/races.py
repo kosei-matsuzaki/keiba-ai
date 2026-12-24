@@ -89,7 +89,7 @@ def get_this_weekend_races(
 ) -> UpcomingRacesResponse:
     """今週末 (土・日) の JRA レース一覧を返す。
 
-    DB に保存済みのレース（shutuba ingest 済み）を JST の今週土・日に絞って返す。
+    DB に保存済みのレース（shutuba ingest 済み）のうち、JST で今週の土・日のものを返す。
     未 ingest の場合は空リストを返す（404 ではない）。
     """
     sat, sun = this_weekend_dates()
@@ -205,15 +205,15 @@ def get_races_by_date(
     return UpcomingRacesResponse(races=[_race_summary(r) for r in races])
 
 
-# 格の順位表。graded の並び順と、カレンダーに 1 つだけ名前を出すときの優先度の
-# 両方がこれを使う。**`_GRADED_CLASSES` に足したらここにも足すこと** —
-# 片方だけだと `_class_rank` が未知と同じ最下位を返し、その日の主役 (highlight)
-# に OP や平場が選ばれる。graded の並びでは差が出ないので気づけない。
+# 格の順位表。graded の並び順と、カレンダーにレース名を一つだけ表示するときの
+# 優先度の両方に使用する。**`_GRADED_CLASSES` に追加したらここにも追加すること。**
+# 片方だけだと `_class_rank` が未知の値と同じ最下位を返し、その日の主役 (highlight)
+# に OP や平場が選ばれる。graded の並びには差が出ないため、気づけない。
 _CLASS_PRIORITY = [
     "G1",
     "G2",
     "G3",
-    "重賞",  # 格が特定できない重賞。G3 未満ではないので OP より前に置く
+    "重賞",  # 格が特定できない重賞。G3 未満ではないため OP より前に置く
     "OP",
     "L",
     "3勝",
@@ -225,21 +225,21 @@ _CLASS_PRIORITY = [
 
 
 #: G3 以上とみなす race_class。DB には G1 / G2 / G3 のほか、格が特定できない
-#: 「重賞」が 7 件だけ入っている (どれも重賞なので同じ扱いにする)。
-#: Listed と OP は重賞ではないので入れない。
+#: 「重賞」が 7 件のみ入っている (いずれも重賞のため同じ扱いとする)。
+#: Listed と OP は重賞ではないため含めない。
 #:
-#: **障害の重賞もここに入る。**netkeiba は JGI/JGII/JGIII を race_class では
-#: なく名前側に持たせており (「中山グランドジャンプ(JGI)」の race_class は
-#: "G1")、DB に JG* という race_class は 1 件も無い。格は名前で読める。
+#: **障害の重賞もここに含まれる。**netkeiba は JGI/JGII/JGIII を race_class では
+#: なくレース名に含めており (「中山グランドジャンプ(JGI)」の race_class は
+#: "G1")、DB に JG* という race_class は 1 件も無い。障害の格はレース名で判別できる。
 _GRADED_CLASSES = frozenset(["G1", "G2", "G3", "重賞"])
 
 
 def _is_graded(race_class: str) -> bool:
     """G3 以上か。
 
-    完全一致で見るのは `_class_rank` の部分一致と違い、ここが「出す/出さない」の
-    判定だから。部分一致にすると将来 "G1相当" のような値が入ったときに黙って
-    通ってしまう。
+    `_class_rank` の部分一致と異なり完全一致で判定するのは、ここが「表示する/しない」
+    の判定のため。部分一致にすると、将来 "G1相当" のような値が入ったときに、
+    気づかないまま G3 以上として扱ってしまう。
     """
     return race_class in _GRADED_CLASSES
 
@@ -255,14 +255,14 @@ def _class_rank(race_class: str | None) -> int:
 
 
 def _calendar_order(race: Race) -> tuple[int, str]:
-    """カレンダーで「その日の主役から順に」並べるキー。
+    """カレンダーで「その日の主役から順に」並べるためのキー。
 
-    graded の並びと highlight の選択が同じ規則であることをここで保証する。
-    別々に書くと、片方の tie-break を変えたときに食い違い、しかも highlight は
-    graded が空の日にしか画面へ出ないので直後には気づけない。
+    graded の並びと highlight の選択が同じ規則に従うことを、この関数で保証する。
+    別々に実装すると、片方の tie-break を変えたときに食い違う。しかも highlight は
+    graded が空の日にしか画面に表示されないため、変更の直後には気づけない。
 
-    同格の tie-break が race_id なのは、netkeiba の ID が 年+場+回+日+R なので
-    **同じ場のレースが固まる**から。レース番号順ではない。
+    同格の tie-break に race_id を使用するのは、netkeiba の ID が 年+場+回+日+R の
+    構成で、**同じ場のレースが連続する**ため。レース番号順ではない。
     """
     return (_class_rank(race.race_class), race.race_id)
 
@@ -273,10 +273,10 @@ def get_races_calendar(
     from_: Annotated[str, Query(alias="from", description="開始日 YYYY-MM-DD")],
     to: Annotated[str, Query(description="終了日 YYYY-MM-DD (含む)")],
 ) -> CalendarResponse:
-    """期間内の日ごとの取込状況を返す (カレンダー表示用)。
+    """期間内の日ごとの取り込み状況を返す (カレンダー表示用)。
 
-    1 レースも無い日は返さない。呼び出し側は「返って来なかった日 = 未取得」
-    として扱えばよい。
+    1 レースも無い日は返さない。呼び出し側はレスポンスに含まれない日を
+    未取得として扱えばよい。
     """
     try:
         start = date.fromisoformat(from_)
@@ -297,7 +297,7 @@ def get_races_calendar(
     if not races:
         return CalendarResponse(days=[])
 
-    # 着順が入っている race_id (= 結果まで取り込めているレース)
+    # 着順が入っている race_id (= 結果まで取り込み済みのレース)
     finished_ids = set(
         session.scalars(
             select(Entry.race_id)
@@ -323,8 +323,8 @@ def get_races_calendar(
             if r.course not in courses:
                 courses.append(r.course)
 
-        # G3 以上は **全部** 返す。1 日に 4 本ある日があり、1 本だけ出すと
-        # 残りがカレンダーから消える (どの日を開くかの判断材料が落ちる)。
+        # G3 以上は **すべて** 返す。1 日に 4 本ある日もあり、1 本だけ返すと
+        # 残りがカレンダーに表示されない (どの日を開くかの判断材料が欠ける)。
         graded = [
             GradedRace(
                 race_id=r.race_id,
@@ -333,13 +333,13 @@ def get_races_calendar(
                 course=r.course,
             )
             for r in sorted(day_races, key=_calendar_order)
-            # name / race_class は DB で nullable、GradedRace は非 null。
-            # 落としているのは仕様ではなく ValidationError 避け。
+            # name / race_class は DB では nullable、GradedRace では非 null。
+            # ここで除外するのは仕様ではなく、ValidationError を避けるため。
             if r.name and r.race_class and _is_graded(r.race_class)
         ]
 
         highlight = min(day_races, key=_calendar_order)
-        # 平場しか無い日は名前を出さない (「未勝利」と出しても情報にならない)
+        # 平場しか無い日は名前を表示しない (「未勝利」と表示しても情報にならない)
         has_feature = _class_rank(highlight.race_class) < _CLASS_PRIORITY.index("3勝")
 
         days.append(
@@ -362,10 +362,10 @@ def get_races_calendar(
 def get_data_coverage(
     session: Annotated[Session, Depends(get_session)],
 ) -> DataCoverage:
-    """取込済みデータ全体の状況を返す。
+    """取り込み済みデータ全体の状況を返す。
 
-    「いつからいつまで、何レース入っていて、そのうち何レースが結果まで
-    取れているか」を 1 レスポンスで返す。
+    データのある期間、レース数、そのうち結果まで取得済みのレース数を
+    1 レスポンスにまとめて返す。
     """
     first_date = session.scalar(select(func.min(Race.date)))
     last_date = session.scalar(select(func.max(Race.date)))
@@ -380,7 +380,7 @@ def get_data_coverage(
         or 0
     )
 
-    # 直近 90 日のうち、レースを取り込めている日数
+    # 直近 90 日のうち、レースを取り込み済みの日数
     span_days = 90
     since = (date.today() - timedelta(days=span_days)).isoformat()
     recent_days_with_data = (
@@ -411,7 +411,7 @@ def get_race_detail(
     entries_stmt = select(Entry).where(Entry.race_id == race_id).order_by(Entry.post_position)
     entries = list(session.scalars(entries_stmt).all())
 
-    # 全券種の確定払戻。答え合わせで推奨買目を突き合わせるのに使う。
+    # 全券種の確定払戻。答え合わせで推奨買い目と照合するために使用する。
     payouts = list(session.scalars(select(Payout).where(Payout.race_id == race_id)).all())
 
     return RaceDetail(
@@ -431,7 +431,7 @@ def get_race_detail(
         payouts=[
             PayoutEntry(
                 bet_type=p.bet_type,
-                # 画面は買い目 (``1-10``) と突き合わせるので表記を揃えて返す
+                # 画面で買い目 (``1-10``) と照合するため、表記を揃えて返す
                 combo=normalize_combo(p.combo),
                 amount=p.amount,
                 popularity=p.popularity,

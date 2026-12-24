@@ -14,8 +14,8 @@ Usage:
   uv run keiba-backup --db keiba           # keiba only
   uv run keiba-backup --keep 14            # keep 14 generations
 
-WSL 注意: `/mnt/c` 上の DB を WSL から開くと WAL の mmap 問題で失敗することが
-ある (drvfs)。バックアップは Windows 側 (`uv run keiba-backup`) から実行する
+WSL での注意: `/mnt/c` (drvfs) 上の DB を WSL から開くと、WAL の mmap の問題で
+失敗することがある。バックアップは Windows 側 (`uv run keiba-backup`) から実行する
 のが確実。ext4 上の DB なら WSL でも問題ない。
 """
 

@@ -88,7 +88,7 @@ class HorseEncoderWithEmb(nn.Module):
             + len(horse_cat_cardinalities) * cat_embed_dim
             + len(self.race_num_positions)
             + len(race_cat_cardinalities) * cat_embed_dim
-            + history_embed_dim  # 履歴エンコーダ出力 (0 = 履歴なし → 現行と同一)
+            + history_embed_dim  # 履歴エンコーダ出力 (0 = 履歴なしで、現行と同一)
         )
 
         self.net = nn.Sequential(
@@ -210,7 +210,7 @@ class RaceTransformerModel(nn.Module):
         super().__init__()
 
         # 履歴エンコーダ (per-past-race 系列 → 馬ごとの 1 ベクトル)。
-        # history_feat_dim=0 のとき履歴入力なし (GRU を作らない)。本番は常に >0。
+        # history_feat_dim=0 のとき履歴入力なし (GRU を生成しない)。本番は常に >0。
         self.history_hidden = history_hidden
         if history_feat_dim > 0:
             self.history_encoder = nn.GRU(
@@ -247,8 +247,8 @@ class RaceTransformerModel(nn.Module):
             activation="gelu",
             norm_first=True,
         )
-        # norm_first=True のため nested tensor 高速パスは使えない。
-        # enable_nested_tensor を明示的に False にして無害な UserWarning を抑止。
+        # norm_first=True のため nested tensor の高速パスは使用できない。
+        # enable_nested_tensor を明示的に False にし、無害な UserWarning を抑止する。
         self.transformer = nn.TransformerEncoder(
             encoder_layer,
             num_layers=n_transformer_layers,
@@ -256,15 +256,15 @@ class RaceTransformerModel(nn.Module):
         )
 
         # スコアリング head: ability(transformer 出力) を LayerNorm したものに
-        # 標準化済み odds(市場価値) を concat して MLP に通す (ability→value 分離)。
+        # 標準化済み odds(市場価値) を concat し、MLP に入力する (ability→value 分離)。
         # odds_feat_dim=0 (exclude-odds) のとき odds concat なし = ability-only。
         #
         # head_norm_mode:
-        #   "ability" (既定) ability だけ LayerNorm し、odds は素のまま concat。
+        #   "ability" (既定) ability のみ LayerNorm し、odds はそのまま concat する。
         #   "joint"          concat してから 1 回 LayerNorm する。ability は 32 次元に
-        #                    押し込まれたうえ正規化で振幅が均されるのに、odds 2 列は
-        #                    無加工で入る — この非対称が「odds が効きすぎる」原因では
-        #                    ないか、を測るための実験用。
+        #                    圧縮され、正規化で振幅も均されるのに対し、odds 2 列は
+        #                    無加工で入力される。この非対称が「odds の影響が強すぎる」
+        #                    原因かどうかを検証するための実験用。
         self.odds_feat_dim = max(odds_feat_dim, 0)
         self.head_norm_mode = head_norm_mode
         head_in = embed_dim + self.odds_feat_dim
@@ -273,11 +273,11 @@ class RaceTransformerModel(nn.Module):
         else:
             self.head_norm = nn.LayerNorm(embed_dim)
         # head_mode:
-        #   "concat" (既定)  ability と odds を concat して隠れ層で混ぜる。両者が
-        #                    乗算的に絡める代わりに、odds が出力の直前から強く効く。
+        #   "concat" (既定)  ability と odds を concat し、隠れ層で混合する。両者が
+        #                    乗算的に相互作用できる一方、odds が出力の直前で強く影響する。
         #   "residual"       score = 市場項(odds) + ability 補正 の加法分解。ability
-        #                    側の最終層を 0 初期化するので、学習は「純粋な市場予想」
-        #                    から始まり、説明できる分だけ ability が足していく。
+        #                    の最終層を 0 で初期化するため、学習は「純粋な市場予想」から
+        #                    始まり、ability で説明できる分のみが補正として加わる。
         self.head_mode = head_mode
         residual = head_mode == "residual" and self.odds_feat_dim > 0
         self.market_head = nn.Linear(self.odds_feat_dim, 1) if residual else None
@@ -287,15 +287,15 @@ class RaceTransformerModel(nn.Module):
             nn.Linear(hidden_dim, 1),
         )
         if residual:
-            # ability 補正は 0 から始める。勾配は ability の活性を通って流れるので
-            # 学習は止まらない (重みが 0 でも d(score)/dW は 0 でない)。
+            # ability 補正は 0 から始める。勾配は ability の活性を通じて伝わるため、
+            # 学習は停止しない (重みが 0 でも d(score)/dW は 0 でない)。
             nn.init.zeros_(self.head_mlp[-1].weight)
             nn.init.zeros_(self.head_mlp[-1].bias)
 
     def _encode_history(
         self, history_seq: torch.Tensor, history_lengths: torch.Tensor
     ) -> torch.Tensor:
-        """[B, N, L, Hf] 系列 → [B, N, history_hidden]。過去走 0 件の馬は zero。"""
+        """[B, N, L, Hf] 系列を [B, N, history_hidden] に変換する。過去走 0 件の馬は zero。"""
         b, n, ll, hf = history_seq.shape
         flat = history_seq.reshape(b * n, ll, hf)
         lengths = history_lengths.reshape(b * n)
@@ -305,7 +305,7 @@ class RaceTransformerModel(nn.Module):
         )
         _, hn = self.history_encoder(packed)  # [1, B*N, hidden]
         emb = hn.squeeze(0)  # [B*N, hidden]
-        # 過去走 0 件 (length==0) の馬は履歴寄与なし → zero ベクトルに
+        # 過去走 0 件 (length==0) の馬は履歴の寄与がないため、zero ベクトルにする
         emb = emb * (lengths > 0).unsqueeze(-1).to(emb.dtype)
         return emb.reshape(b, n, -1)
 
@@ -327,7 +327,7 @@ class RaceTransformerModel(nn.Module):
             history_seq:    optional [B, N, L, history_feat_dim] — 過去走系列
             history_lengths: optional [B, N] — 各馬の実履歴長 (0 可)
             odds_features:  optional [B, N, odds_feat_dim] — 標準化済み odds。
-                            head で ability とは分離して使う。None なら zero 埋め。
+                            head で ability とは分離して使用する。None なら zero 埋め。
 
         Returns:
             scores: [B, N] (padded positions = -inf)
@@ -337,7 +337,7 @@ class RaceTransformerModel(nn.Module):
             if history_seq is not None and history_lengths is not None:
                 history_embed = self._encode_history(history_seq, history_lengths)
             else:
-                # 履歴系列が渡されない場合は zero ベクトル (encoder の入力次元を保つ)。
+                # 履歴系列が渡されない場合は zero ベクトルとする (encoder の入力次元を保つため)。
                 b, n, _ = horse_features.shape
                 history_embed = horse_features.new_zeros(b, n, self.history_hidden)
         encoded = self.horse_encoder(horse_features, race_features, history_embed=history_embed)
@@ -350,12 +350,12 @@ class RaceTransformerModel(nn.Module):
             odds_features = attended.new_zeros(b, n, self.odds_feat_dim)
 
         if self.market_head is not None:
-            # residual: 市場項と ability 補正を足すだけ。両者は混ざらない。
+            # residual: 市場項と ability 補正の和をとるのみで、両者は混合しない。
             normed = self.head_norm(attended)
             scores = (self.market_head(odds_features) + self.head_mlp(normed)).squeeze(-1)
         else:
             joint = self.head_norm_mode == "joint" and self.odds_feat_dim > 0
-            # ability だけ正規化するのが既定。joint は concat してからまとめて正規化する。
+            # 既定では ability のみを正規化する。joint は concat してからまとめて正規化する。
             normed = attended if joint else self.head_norm(attended)  # [B, N, embed]
             if self.odds_feat_dim > 0:
                 normed = torch.cat([normed, odds_features], dim=-1)  # [B, N, embed+odds]

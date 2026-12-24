@@ -1,8 +1,8 @@
 """購入記録に実行条件を残すこと。
 
-モデルを差し替えたり設定を変えたりすると、**過去の記録がどの条件で出たものか
-分からなくなり実績を評価できない**。シミュレーションには 0013 で同じ仕組みを
-入れており、実運用の記録にも要る。
+モデルや設定を変更すると、**過去の記録がどの条件によるものか判別できなくなり、
+実績を評価できない**。シミュレーションには 0013 で同じ仕組みを導入しており、
+実運用の記録にも必要である。
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def test_single_bet_records_the_conditions(client_with_settings: TestClient):
 
 
 def test_bulk_bets_share_one_condition_snapshot(client_with_settings: TestClient):
-    """同じ推奨から出た点は条件が同一なので 1 回だけ写す。"""
+    """同じ推奨に含まれる点は条件が同一のため、条件の取得は 1 回のみ行う。"""
     race_id = _seed_race("COND_BULK")
     resp = client_with_settings.post("/api/bets/bulk", json={
         "race_id": race_id, "bet_type": "馬連", "source": "recommendation",
@@ -75,9 +75,9 @@ def test_bulk_bets_share_one_condition_snapshot(client_with_settings: TestClient
 
 
 def test_probability_model_unset_records_none(app_with_temp_db: FastAPI, tmp_path: Path):
-    """確率モデル未設定なら、しきい値も None にする。
+    """確率モデルが未設定なら、しきい値も None にする。
 
-    しきい値だけ残すと「0.30 で絞ったのか、絞っていないのか」が判別できない。
+    しきい値のみを記録すると、0.30 で絞り込んだのか、絞り込んでいないのかを判別できない。
     """
     store = SettingsStore(tmp_path / "settings.json")
     store.save({"probability_model_path": None, "place_min_hit_prob": 0.6})

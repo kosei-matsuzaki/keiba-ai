@@ -191,12 +191,12 @@ def test_horse_weight_pct_bounded(syn_engine):
 def test_feature_columns_count():
     """FEATURE_COLUMNS should have exactly 46 columns.
 
-    2026-06 audit で冗長な 5 特徴を削除 (51→46): post_position_ratio,
+    2026-06 の監査で冗長な 5 特徴量を削除 (51→46): post_position_ratio,
     log_odds_win, odds_win_rank, jockey_recent_win_rate_vs_field,
-    odds_win_diff_from_favorite (いずれも残す特徴と相関 r≥0.94)。
+    odds_win_diff_from_favorite (いずれも残した特徴量との相関が r≥0.94)。
     """
     assert len(FEATURE_COLUMNS) == 46
-    # 削除済み特徴は FEATURE_COLUMNS に含まれない
+    # 削除済みの特徴量は FEATURE_COLUMNS に含まれない
     for col in (
         "post_position_ratio", "log_odds_win", "odds_win_rank",
         "jockey_recent_win_rate_vs_field", "odds_win_diff_from_favorite",
@@ -220,21 +220,21 @@ def test_high_cardinality_id_features_not_in_feature_columns():
     """sire_id / dam_sire_id は高基数 ID のため FEATURE_COLUMNS に含まれてはならない。
 
     ユニーク値が数万に及ぶ高基数カテゴリ特徴量は過学習・メモリ増大を招くため除外する。
-    代わりに sire_progeny_win_rate / dam_progeny_win_rate の集約特徴量を使う。
-    このテストは将来の誤追加に対するリグレッションガードである。
+    代わりに sire_progeny_win_rate / dam_progeny_win_rate の集約特徴量を使用する。
+    このテストは、将来誤って追加されることを防ぐ回帰テストである。
     """
     feature_set = set(FEATURE_COLUMNS)
     for col in HIGH_CARDINALITY_ID_FEATURES:
         assert col not in feature_set, (
             f"{col!r} は高基数 ID 特徴量のため FEATURE_COLUMNS に含めてはならない。"
-            " sire_progeny_win_rate / dam_progeny_win_rate などの集約特徴量を使うこと。"
+            " sire_progeny_win_rate / dam_progeny_win_rate などの集約特徴量を使用すること。"
         )
 
 
 def test_high_cardinality_id_features_not_in_training_frame(syn_engine):
     """build_training_frame が sire_id / dam_sire_id を出力しないことを確認する。
 
-    ガード処理が正しく機能しているかの実行時リグレッションテスト。
+    ガード処理が正しく機能しているかを、実行時に確認する回帰テスト。
     """
     with session_scope(syn_engine) as session:
         df = build_training_frame(session)
@@ -277,7 +277,7 @@ def file_db_engine(tmp_path):
 def test_build_training_frame_cache_hit_returns_identical(
     file_db_engine, tmp_path, monkeypatch,
 ):
-    """2 回目の build_training_frame 呼び出しは cache から読まれ、内容が一致する。"""
+    """2 回目の build_training_frame 呼び出しは cache から読み込まれ、内容が一致する。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path / "data"))
 
     with session_scope(file_db_engine) as session:
@@ -289,7 +289,7 @@ def test_build_training_frame_cache_hit_returns_identical(
     assert len(df1) == len(df2)
     assert set(df1["race_id"].unique()) == set(df2["race_id"].unique())
 
-    # 実際に cache pickle が書かれていること
+    # cache の pickle が実際に書き込まれていること
     cache_dir = tmp_path / "data" / "cache" / "training_frames"
     assert cache_dir.exists()
     assert list(cache_dir.glob("*.pkl")), "cache file not created"
@@ -298,7 +298,7 @@ def test_build_training_frame_cache_hit_returns_identical(
 def test_build_training_frame_cache_disabled_via_env(
     file_db_engine, tmp_path, monkeypatch,
 ):
-    """KEIBA_DISABLE_FRAME_CACHE=1 を立てた呼び出しは cache に書き込まない。"""
+    """KEIBA_DISABLE_FRAME_CACHE=1 を設定した呼び出しは cache に書き込まない。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("KEIBA_DISABLE_FRAME_CACHE", "1")
 
@@ -329,11 +329,11 @@ def test_build_training_frame_use_cache_false_skips_cache(
 def test_build_training_frame_cache_survives_mtime_only_change(
     file_db_engine, tmp_path, monkeypatch,
 ):
-    """DB ファイルの mtime だけが変わっても (内容は不変)、cache key は内容
-    シグネチャ基準なので **同じ key** に当たり再計算されない。
+    """DB ファイルの mtime のみが変わっても (内容は不変)、cache key は内容
+    シグネチャを基準とするため **同じ key** になり、再計算されない。
 
-    これがモデル保存 (model_runs への書込み = ファイル mtime 変化) を挟んでも
-    高価な feature cache が無効化されないことを担保する回帰テスト。"""
+    モデル保存 (model_runs への書き込み = ファイル mtime 変化) を挟んでも、
+    計算コストの高い feature cache が無効化されないことを確認する回帰テスト。"""
     import os
     import time
 
@@ -342,7 +342,7 @@ def test_build_training_frame_cache_survives_mtime_only_change(
     with session_scope(file_db_engine) as session:
         df1 = build_training_frame(session)
 
-    # DB ファイルの mtime を未来にずらす (model_runs 書込み等の touch 相当)
+    # DB ファイルの mtime を未来にずらす (model_runs への書き込みなどによる更新に相当)
     db_file = tmp_path / "frame_cache_test.db"
     future_ts = time.time() + 60
     os.utime(db_file, (future_ts, future_ts))
@@ -350,7 +350,7 @@ def test_build_training_frame_cache_survives_mtime_only_change(
     with session_scope(file_db_engine) as session:
         df2 = build_training_frame(session)
 
-    # 内容シグネチャが同じなので cache file は 1 つのまま (再利用された)
+    # 内容シグネチャが同じため cache file は 1 つのまま (再利用された)
     cache_dir = tmp_path / "data" / "cache" / "training_frames"
     pkls = list(cache_dir.glob("*.pkl"))
     assert len(pkls) == 1, f"expected 1 cache file (mtime-only change reused), got {len(pkls)}"
@@ -360,8 +360,8 @@ def test_build_training_frame_cache_survives_mtime_only_change(
 def test_build_training_frame_cache_invalidates_on_new_races(
     file_db_engine, tmp_path, monkeypatch,
 ):
-    """レースが追加される (= 内容シグネチャ変化) と別 key で再計算され、
-    古い結果を返さない。ingest 後に新データが反映されることを担保。"""
+    """レースが追加される (= 内容シグネチャが変わる) と別の key で再計算され、
+    古い結果を返さない。ingest 後に新しいデータが反映されることを確認する。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path / "data"))
 
     with session_scope(file_db_engine) as session:
@@ -388,24 +388,24 @@ def test_build_training_frame_cache_invalidates_on_new_races(
 
 
 def test_get_active_features_default_returns_all(monkeypatch):
-    """env flag 未設定時は FEATURE_COLUMNS 全体のコピーを返す。"""
+    """環境変数が未設定のときは FEATURE_COLUMNS 全体のコピーを返す。"""
     monkeypatch.delenv("KEIBA_EXCLUDE_ODDS_FEATURES", raising=False)
     active = get_active_features()
     assert active == FEATURE_COLUMNS
-    # コピーであることを確認（破壊的編集が原本に伝播しない）
+    # コピーであることを確認（返り値を変更しても原本に影響しない）
     active.append("__test_marker__")
     assert "__test_marker__" not in FEATURE_COLUMNS
 
 
 def test_get_active_features_excludes_odds_when_flag_set(monkeypatch):
-    """KEIBA_EXCLUDE_ODDS_FEATURES=1 のとき odds 派生が除かれる。"""
+    """KEIBA_EXCLUDE_ODDS_FEATURES=1 のとき、odds 由来の特徴量が除外される。"""
     monkeypatch.setenv("KEIBA_EXCLUDE_ODDS_FEATURES", "1")
     active = get_active_features()
 
     for odds_col in ODDS_FEATURE_COLUMNS:
         assert odds_col not in active, f"{odds_col} should be excluded"
 
-    # 非 odds 列は全部残る
+    # odds 以外の列はすべて残る
     expected_remaining = [c for c in FEATURE_COLUMNS if c not in ODDS_FEATURE_COLUMNS]
     assert active == expected_remaining
 
@@ -429,7 +429,7 @@ def test_get_active_features_falsy_values_keep_odds(monkeypatch, flag_value):
 
 
 def test_missing_indicators_off_by_default(syn_engine, monkeypatch):
-    """KEIBA_MISSING_INDICATORS 未設定なら *_is_missing 列は出ない。"""
+    """KEIBA_MISSING_INDICATORS が未設定なら、*_is_missing 列は追加されない。"""
     monkeypatch.delenv("KEIBA_MISSING_INDICATORS", raising=False)
     base = get_active_features()
     assert not any(c.endswith("_is_missing") for c in base)
@@ -439,7 +439,7 @@ def test_missing_indicators_off_by_default(syn_engine, monkeypatch):
 
 
 def test_missing_indicators_added_when_flag_set(syn_engine, monkeypatch):
-    """KEIBA_MISSING_INDICATORS=1 で get_active_features と frame に欠損フラグが増える。"""
+    """KEIBA_MISSING_INDICATORS=1 で get_active_features と frame に欠損フラグが追加される。"""
     from features.builder import MISSING_INDICATOR_SOURCE_COLS, missing_indicator_cols
 
     monkeypatch.setenv("KEIBA_MISSING_INDICATORS", "1")
@@ -452,7 +452,7 @@ def test_missing_indicators_added_when_flag_set(syn_engine, monkeypatch):
     for src in MISSING_INDICATOR_SOURCE_COLS:
         flag = f"{src}_is_missing"
         assert flag in df.columns
-        # フラグは 0/1 のみ、かつ源列の NaN と一致する
+        # フラグは 0/1 のみで、元の列の NaN と一致する
         assert set(df[flag].unique()).issubset({0.0, 1.0})
         assert (df[flag] == df[src].isna().astype("float64")).all()
 

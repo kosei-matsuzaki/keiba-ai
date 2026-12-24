@@ -1,20 +1,20 @@
-"""複勝市場に本当に勝てているか。確率の優位が回収率になるかまで見る。
+"""複勝市場を本当に上回っているか。確率の優位が回収率に表れるかまで検証する。
 
 `place_probability_compare.py` で GBDT の 3 着内率が市場を NLL で 0.015 上回った。
-単勝では ±0.0014 の互角だったので、複勝市場のほうが粗い可能性がある。ただし
-**複勝オッズは [下限, 上限] の幅を持つ**（当たった 3 頭の組合せで払戻が変わる。
-元返し保証の穴埋めが他の 2 頭の取り分から出るため）。前回は中点を暗黙確率に使った
-が、それは近似で、市場側を不当に低く見せているかもしれない。
+単勝では ±0.0014 で互角だったため、複勝市場のほうが精度が低い可能性がある。ただし
+**複勝オッズは [下限, 上限] の幅を持つ**（的中した 3 頭の組合せで払戻が変わる。
+元返し保証の補填が他の 2 頭の配分から出るため）。前回は中点を暗黙確率の算出に使用
+したが、これは近似であり、市場の精度を不当に低く評価している可能性がある。
 
-ここでは 2 段で確かめる:
+ここでは 2 段階で検証する:
 
-1. **下限・上限の両方**で市場の NLL を出す。どちらでも負けているなら、幅の扱いで
-   結論はひっくり返らない
-2. **実払戻で回収率を測る**。確率が正しくても控除率 20% を超えるとは限らない。
-   payouts テーブルの実額を使い、EV > 閾値 の馬だけ買ったときの回収率を出す
+1. **下限・上限の両方**で市場の NLL を算出する。どちらでも市場がモデルに劣るなら、
+   幅の扱いを変えても結論は変わらない
+2. **実払戻で回収率を計測する**。確率が正確でも、控除率 20% を超えるとは限らない。
+   payouts テーブルの実額を使用し、EV > 閾値 の馬だけを買った場合の回収率を算出する
 
-買うときに見えているのはオッズの**下限**（保証される最低額）なので、EV も下限で
-計算する。楽観側で判定して悲観側で決済する、という都合のよい混ぜ方をしない。
+買う時点で確認できるのはオッズの**下限**（保証される最低額）であるため、EV も下限で
+計算する。楽観的な値で判定し、悲観的な値で精算するような基準の混在を避ける。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.place_market_edge
@@ -48,14 +48,14 @@ def _prepare(frame: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
 
 
 def _to_three(frame: pd.DataFrame, raw: np.ndarray) -> np.ndarray:
-    """レース内で合計 3 にそろえる。ちょうど 3 頭が 3 着内に入るため。"""
+    """レース内で合計 3 に正規化する。3 着内に入るのはちょうど 3 頭であるため。"""
     s = pd.Series(np.clip(raw, _EPS, None), index=frame.index)
     return np.clip((3.0 * s / s.groupby(frame["race_id"]).transform("sum")).to_numpy(),
                    _EPS, 1 - _EPS)
 
 
 def _place_odds(race_ids: list[str]) -> dict[str, dict[str, tuple[float, float]]]:
-    """{race_id: {馬番: (下限, 上限)}}。上限が 0 の行は下限で埋める。"""
+    """{race_id: {馬番: (下限, 上限)}}。上限が 0 の行は下限で補完する。"""
     con = sqlite3.connect(f"file:{odds_db_path()}?mode=ro", uri=True)
     out: dict[str, dict[str, tuple[float, float]]] = {}
     for i in range(0, len(race_ids), 500):
@@ -76,7 +76,7 @@ def _place_odds(race_ids: list[str]) -> dict[str, dict[str, tuple[float, float]]
 
 
 def _place_payouts(race_ids: list[str]) -> dict[tuple[str, str], float]:
-    """{(race_id, 馬番): 100 円あたりの実払戻}。当たった馬だけキーを持つ。"""
+    """{(race_id, 馬番): 100 円あたりの実払戻}。的中した馬のみキーを持つ。"""
     con = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True)
     out: dict[tuple[str, str], float] = {}
     for i in range(0, len(race_ids), 500):
@@ -147,7 +147,7 @@ def main() -> int:
     have = np.isfinite(lo) & np.isfinite(hi)
     log.info("複勝オッズのある行: %d / %d", int(have.sum()), len(test))
 
-    # ── 1. 幅の両端で市場の NLL ────────────────────────────────────────────
+    # ── 1. 幅の両端での市場の NLL ──────────────────────────────────────────
     sub = test[have]
     print(f"\n3 着内率の NLL — {have.sum():,} 頭 / {sub['race_id'].nunique():,} レース\n")
     print(f"  {'gbdt':26s} {_nll(p_model[have], y[have]):.4f}")
@@ -155,8 +155,8 @@ def main() -> int:
                     ("市場 (中点)", (lo + hi) / 2)):
         print(f"  {name:26s} {_nll(_to_three(sub, 1.0 / o[have]), y[have]):.4f}")
 
-    # ── 2. 実払戻で回収率 ─────────────────────────────────────────────────
-    # 買う時点で見えているのは下限なので、EV も下限で出す。
+    # ── 2. 実払戻での回収率 ───────────────────────────────────────────────
+    # 買う時点で確認できるのは下限のため、EV も下限で計算する。
     ev = p_model * lo
     ret = np.array([payout.get((r, u), 0.0) for r, u in zip(test["race_id"], umaban, strict=True)])
     print("\n実払戻での複勝回収率 (EV は下限オッズで計算、控除率 20%)\n")
@@ -174,8 +174,8 @@ def main() -> int:
             print(f"  {label:22s} {0:>9,}")
             continue
         roi = float(ret[sel].sum()) / n
-        # **レース単位**でリサンプルする。同じレースの複数点は独立ではないので、
-        # 1 点ずつ引くと区間が実際より狭く出る。
+        # **レース単位**でリサンプリングする。同じレースの複数点は独立ではないため、
+        # 1 点単位で抽出すると区間が実際より狭くなる。
         by_race: dict[str, list[float]] = {}
         for r, v in zip(race_of[sel], ret[sel], strict=True):
             by_race.setdefault(r, []).append(v)
@@ -189,10 +189,10 @@ def main() -> int:
         print(f"  {label:22s} {n:>9,} {float(y[sel].mean()):>8.3f} {roi:>8.3f} "
               f"{lo_ci:>8.3f}–{hi_ci:<8.3f}")
     print(
-        "\n回収率 1.0 を超えて初めてエッジ。控除率 20% なので無選別なら 0.80 前後。"
-        "\n**区間が 1.0 をまたいでいるうちは「勝っている」と言えない。**"
-        "\nまた閾値を 5 つ試して良いものを見ているので、多重比較のぶんだけ甘い。"
-        "\n決着には前進検証 (walk-forward) が要る — 同じ形の発見が 2026-08 に一度撤回されている。"
+        "\n回収率が 1.0 を超えて初めてエッジがあると言える。控除率 20% のため、無選別なら 0.80 前後になる。"
+        "\n**区間が 1.0 をまたいでいる間は「勝っている」と言えない。**"
+        "\nまた、閾値を 5 つ試して良いものを選んでいるため、多重比較の分だけ評価が甘くなる。"
+        "\n結論を出すには前進検証 (walk-forward) が必要。同様の発見が 2026-08 に一度撤回されている。"
     )
     return 0
 

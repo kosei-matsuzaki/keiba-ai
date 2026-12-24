@@ -21,7 +21,7 @@ def _add_log(session, fetched_at: datetime, race_id: str, status: str = "ok") ->
 
 
 def test_recent_activity_empty_window(api_client: TestClient) -> None:
-    """空 DB なら全カウントが 0、latest 系は None。"""
+    """DB が空の場合、全カウントは 0、latest 系は None になる。"""
     resp = api_client.get("/api/scraper/recent_activity?minutes=10")
     assert resp.status_code == 200
     body = resp.json()
@@ -47,7 +47,7 @@ def test_recent_activity_counts_status_breakdown(
     now = datetime.now(UTC)
 
     with session_scope(engine) as s:
-        # 5 ok / 2 error / 1 skipped 全て直近
+        # ok 5 件 / error 2 件 / skipped 1 件。いずれも直近のログ
         for i in range(5):
             _add_log(s, now - timedelta(seconds=i), f"20240605090{i}", "ok")
         _add_log(s, now - timedelta(seconds=10), "202406050990", "error")
@@ -91,7 +91,7 @@ def test_recent_activity_extracts_latest_race_id(
     app_with_temp_db,
     tmp_path,
 ) -> None:
-    """latest_race_id は最新 fetched_at の URL の race_id を返す。"""
+    """latest_race_id は fetched_at が最新の URL の race_id を返す。"""
     from core.paths import db_path
     from db.session import make_engine, session_scope
 
@@ -123,9 +123,9 @@ def test_recent_activity_caps_rows_to_avoid_full_scan(
     app_with_temp_db,
     tmp_path,
 ) -> None:
-    """ウィンドウ内に 2000 行を超える行があっても、SELECT 上限 (LIMIT 2000)
-    が効いて応答時間が爆発しないことを確認する。Phase 2 ingest のピーク
-    模擬。集計値は LIMIT 後の行に対する集計なので 2000 を超えない。
+    """ウィンドウ内に 2000 行を超える行があっても、SELECT の上限 (LIMIT 2000)
+    により応答時間が大幅に増加しないことを確認する。Phase 2 ingest のピーク時を
+    想定している。集計値は LIMIT 後の行に対する集計のため 2000 を超えない。
     """
     from core.paths import db_path
     from db.session import make_engine, session_scope
@@ -146,7 +146,7 @@ def test_recent_activity_caps_rows_to_avoid_full_scan(
         resp = client.get("/api/scraper/recent_activity?minutes=10")
     assert resp.status_code == 200
     body = resp.json()
-    # LIMIT 2000 が効いて total_fetched は最大 2000
+    # LIMIT 2000 により total_fetched は最大 2000
     assert body["total_fetched"] == 2000
-    # 最新行の latest_fetched_at は拾える (order_by desc + limit なので)
+    # 最新行の latest_fetched_at は取得できる (order_by desc + limit のため)
     assert body["latest_fetched_at"] is not None

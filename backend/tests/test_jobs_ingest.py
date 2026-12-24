@@ -179,19 +179,19 @@ async def test_ingest_saves_passing(db_session, mock_client, tmp_path, monkeypat
 
 @pytest.mark.asyncio
 async def test_ensure_masters_coalesce_preserves_existing_name_when_new_is_none(db_session):
-    """COALESCE(excluded.name, Horse.name) は新規 None で既存値を維持する。
+    """COALESCE(excluded.name, Horse.name) は新規の値が None のとき既存値を維持する。
 
-    回帰防止: PR-A code-reviewer が「既存 'X' + 新規 None で NULL になる」と
-    誤認したため、SQL COALESCE の挙動を直接ロックする。
+    回帰防止: PR-A の code-reviewer が「既存 'X' + 新規 None で NULL になる」と
+    誤認したため、SQL の COALESCE の挙動を直接検証する。
     """
     from jobs.ingest import _ensure_masters
     from scraper.parsers.race_result import ParsedEntry, ParsedRaceResult
 
-    # 1) 既存馬を name 入りで insert
+    # 1) name を設定した既存馬を insert
     db_session.add(Horse(horse_id="HORSE_X", name="ExistingName"))
     db_session.commit()
 
-    # 2) horse_name=None の Entry を持つ ParsedRaceResult で再 ingest（client=None → detail fetch なし）
+    # 2) horse_name=None の Entry を持つ ParsedRaceResult で再 ingest（client=None のため detail fetch は行わない）
     parsed = ParsedRaceResult(
         race_id="R1",
         date="2024-01-01",
@@ -203,14 +203,14 @@ async def test_ensure_masters_coalesce_preserves_existing_name_when_new_is_none(
     await _ensure_masters(db_session, parsed)
     db_session.commit()
 
-    # 既存 name は維持される
+    # 既存の name は維持される
     horse = db_session.get(Horse, "HORSE_X")
     assert horse.name == "ExistingName"
 
 
 @pytest.mark.asyncio
 async def test_ensure_masters_coalesce_fills_missing_name(db_session):
-    """既存 NULL + 新規 'X' で name が補完される。"""
+    """既存の name が NULL で新規が 'X' なら、name が補完される。"""
     from jobs.ingest import _ensure_masters
     from scraper.parsers.race_result import ParsedEntry, ParsedRaceResult
 
@@ -234,10 +234,10 @@ async def test_ensure_masters_coalesce_fills_missing_name(db_session):
 
 @pytest.mark.asyncio
 async def test_ensure_masters_coalesce_overwrites_when_both_have_value(db_session):
-    """既存 'X' + 新規 'Y' は上書き（COALESCE 第一引数優先のため）。
+    """既存が 'X' で新規が 'Y' なら上書きする（COALESCE は第一引数を優先するため）。
 
-    現仕様: netkeiba 側の表記揺れがあった場合、最新を採用する。
-    将来「name は一度入ったら不変」に変えたい場合は引数順を反転する。
+    現在の仕様: netkeiba 側に表記揺れがあった場合、最新の値を採用する。
+    将来「name は一度登録したら変更しない」仕様にする場合は、引数の順序を逆にする。
     """
     from jobs.ingest import _ensure_masters
     from scraper.parsers.race_result import ParsedEntry, ParsedRaceResult
@@ -300,7 +300,7 @@ def mock_client_with_detail() -> NetkeibaClient:
 
 @pytest.mark.asyncio
 async def test_ingest_skips_horse_detail_when_existing_name_present(db_session):
-    """既存 horses.name が埋まっている馬は detail/ped fetch をしない。
+    """horses.name が登録済みの馬には detail/ped fetch を行わない。
 
     client.fetch の呼び出しを記録し、/horse/<id>/ と /horse/ped/<id>/ への
     リクエストが発生していないことを確認する。
@@ -324,7 +324,7 @@ async def test_ingest_skips_horse_detail_when_existing_name_present(db_session):
 
     client.fetch = recording_fetch  # type: ignore[method-assign]
 
-    # 既存馬（name 埋まり）を事前 insert
+    # 既存馬（name 登録済み）を事前に insert
     db_session.add(Horse(horse_id="2019105293", name="ドウデュース"))
     db_session.commit()
 
@@ -339,7 +339,7 @@ async def test_ingest_skips_horse_detail_when_existing_name_present(db_session):
     await _ensure_masters(db_session, parsed, client=client)
     db_session.commit()
 
-    # detail / ped fetch は一切発生しないはず
+    # detail / ped fetch が一度も発生しないこと
     assert all("/horse/" not in url for url in fetched_urls), (
         f"Unexpected detail/ped fetch for horse with existing name: {fetched_urls}"
     )
@@ -349,15 +349,15 @@ async def test_ingest_skips_horse_detail_when_existing_name_present(db_session):
 async def test_ingest_fetches_horse_detail_and_pedigree_for_new_horse(
     db_session, mock_client_with_detail, tmp_path, monkeypatch
 ):
-    """新規馬（DBにレコードなし）は詳細ページ + 血統ページをフェッチして sire/dam が埋まる。
+    """新規馬（DB にレコードが無い馬）は詳細ページと血統ページを取得し、sire/dam を登録する。
 
-    race_result fixture 内の馬（ドウデュース等）を対象にフル ingest して確認する。
+    race_result フィクスチャ内の馬（ドウデュース等）を対象に ingest 全体を実行して確認する。
     """
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     await run_ingest(DATE, mock_client_with_detail, db_session, limit=1)
 
     horses = db_session.execute(select(Horse)).scalars().all()
-    # 少なくとも1頭はフェッチされ、sire と dam が埋まっている
+    # 少なくとも1頭は詳細を取得でき、sire と dam が登録されている
     horses_with_sire = [h for h in horses if h.sire is not None]
     assert len(horses_with_sire) >= 1, "At least one horse should have sire populated"
     horse = horses_with_sire[0]
@@ -369,7 +369,7 @@ async def test_ingest_fetches_horse_detail_and_pedigree_for_new_horse(
 async def test_ingest_continues_on_horse_detail_fetch_failure(
     db_session, tmp_path, monkeypatch
 ):
-    """horse_detail fetch が例外を出しても全 race ingest は失敗しない。"""
+    """horse_detail fetch で例外が発生しても race ingest 全体は失敗しない。"""
     import httpx
 
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
@@ -407,7 +407,7 @@ ALL_PAYOUT_DATE = "2024-06-01"
 
 
 def _build_fake_fetch_all_payouts(calendar_html: str, result_html: str):
-    """全 bet_type フィクスチャを返す fake fetch。"""
+    """全 bet_type を含むフィクスチャを返す fake fetch。"""
     async def fake_fetch(url: str, *, use_cache: bool = True, cache_max_age_hours: float = 24 * 30) -> str:
         if "/race/list/" in url:
             return calendar_html
@@ -431,7 +431,7 @@ def mock_client_all_payouts(monkeypatch) -> NetkeibaClient:
 
 @pytest.mark.asyncio
 async def test_ingest_inserts_payouts(db_session, mock_client_all_payouts, tmp_path, monkeypatch):
-    """ingest 後に payouts テーブルに全 8 bet_type の行が挿入される。"""
+    """ingest 後、payouts テーブルに全 8 bet_type の行が挿入されている。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     counters = await run_ingest(ALL_PAYOUT_DATE, mock_client_all_payouts, db_session, limit=1)
     assert counters["fetched"] == 1
@@ -467,7 +467,7 @@ async def test_ingest_payouts_amounts(db_session, mock_client_all_payouts, tmp_p
 
 @pytest.mark.asyncio
 async def test_ingest_payouts_wide_three_rows(db_session, mock_client_all_payouts, tmp_path, monkeypatch):
-    """ワイドは 3 コンボそれぞれが独立した payouts 行になる。"""
+    """ワイドは 3 つの組合せがそれぞれ独立した payouts 行になる。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     await run_ingest(ALL_PAYOUT_DATE, mock_client_all_payouts, db_session, limit=1)
 
@@ -489,7 +489,7 @@ async def test_ingest_payouts_idempotent_on_reingest(
     await run_ingest(ALL_PAYOUT_DATE, mock_client_all_payouts, db_session, limit=1)
     count_first = db_session.execute(select(Payout)).scalars().all()
 
-    # 再 ingest のために scrape_log を消去してスキップを回避
+    # 再 ingest がスキップされないよう、scrape_log を削除する
     from db.models.scrape_log import ScrapeLog
     db_session.execute(ScrapeLog.__table__.delete())
     db_session.commit()
@@ -504,11 +504,11 @@ async def test_ingest_payouts_idempotent_on_reingest(
 
 @pytest.mark.asyncio
 async def test_stale_no_result_cache_is_refetched(db_session, tmp_path, monkeypatch):
-    """結果未掲載のキャッシュを掴んだら、キャッシュを迂回して取り直す。
+    """結果未掲載のキャッシュを読み込んだら、キャッシュを使用せずに再取得する。
 
-    結果ページは 30 日キャッシュされる。発走前・確定前に取ったページがそこに残ると
-    「ok を記録しないので後で再取得できる」という設計が効かなくなり、**30 日間その
-    レースの結果が入らない** (2026-08-22 の 15 レースが実際にこれで欠けた)。
+    結果ページは 30 日間キャッシュされる。発走前・確定前に取得したページが残っていると、
+    「ok を記録しないため後で再取得できる」という設計が機能せず、**30 日間その
+    レースの結果を取り込めない** (実際に 2026-08-22 の 15 レースで結果が欠落した)。
     """
     import httpx
 
@@ -521,7 +521,7 @@ async def test_stale_no_result_cache_is_refetched(db_session, tmp_path, monkeypa
         if "/horse/" in url:
             raise RuntimeError("no horse fixture")
         calls.append(cache_max_age_hours)
-        # 1 回目 = 結果テーブルの無い古いキャッシュ、2 回目 = 確定後の実ページ
+        # 1 回目は結果テーブルの無い古いキャッシュ、2 回目は確定後の実際のページ
         return "<html><body>結果はまだありません</body></html>" if len(calls) == 1 else RESULT_HTML
 
     settings = Settings(rate_min_seconds=0.0, rate_max_seconds=0.0)
@@ -533,13 +533,13 @@ async def test_stale_no_result_cache_is_refetched(db_session, tmp_path, monkeypa
     status = await ingest_one_race_result(client, db_session, "202406010101", "2024-06-01")
 
     assert status == "fetched"
-    assert len(calls) == 2, "結果が無いページを掴んだら取り直すこと"
-    assert calls[1] == 0, "2 回目はキャッシュを迂回すること"
+    assert len(calls) == 2, "結果が無いページを読み込んだら再取得すること"
+    assert calls[1] == 0, "2 回目はキャッシュを使用しないこと"
 
 
 @pytest.mark.asyncio
 async def test_still_no_results_after_refetch_stays_no_results(db_session, tmp_path, monkeypatch):
-    """取り直しても結果が無ければ no_results。ok は記録せず、後で再取得できる。"""
+    """再取得しても結果が無ければ no_results を返す。ok は記録せず、後で再取得できる。"""
     import httpx
 
     from jobs.ingest import ingest_one_race_result
@@ -559,4 +559,4 @@ async def test_still_no_results_after_refetch_stays_no_results(db_session, tmp_p
 
     assert status == "no_results"
     logs = db_session.execute(select(ScrapeLog).where(ScrapeLog.status == "ok")).scalars().all()
-    assert logs == [], "未確定のページに ok を付けると二度と取り直せなくなる"
+    assert logs == [], "未確定のページに ok を記録すると、以後は再取得できなくなる"

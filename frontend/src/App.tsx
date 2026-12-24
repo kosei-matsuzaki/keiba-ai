@@ -9,13 +9,13 @@ import { fetchHealth } from '@/lib/api';
  * The Outlet renders the current route's component.
  */
 export function App() {
-  // ky API client は lazy 初期化なので最初の fetch で TLS handshake が起きる。
-  // App マウント直後に fetchHealth() を fire-and-forget しておくと、
-  // 各ページのポーリング群が走る前に client を warm up できる。
+  // ky API client は遅延初期化のため、最初の fetch で TLS handshake が発生する。
+  // App のマウント直後に fetchHealth() を呼び、結果を待たずに進めることで、
+  // 各ページのポーリングが始まる前に client を初期化しておく。
   useEffect(() => {
     fetchHealth().catch(() => {
-      // 起動直後に backend が ready でない可能性があるので無視。
-      // 本来のページの useQuery が改めて retry する。
+      // 起動直後に backend の準備ができていない可能性があるため、失敗は無視する。
+      // 各ページの useQuery が改めて再試行する。
     });
   }, []);
 
@@ -23,7 +23,7 @@ export function App() {
     <div className="flex h-screen flex-col overflow-hidden">
       <Topbar />
       {/* 1920px 幅でカードが伸びきって視線移動が長くなるのを防ぐため、
-          コンテンツ幅に上限を置く。横に広げたい表は、その表側で
+          コンテンツ幅に上限を設ける。横に広げたい表は、その表で
           max-w-none / overflow-x-auto を指定する。 */}
       <main aria-label="メインコンテンツ" className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1440px]">

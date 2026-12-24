@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 MAX_SAVED_RUNS: int = 50
 
 # `database is locked` 用の retry パラメータ。busy_timeout=30s と合わせて、
-# 並行する 重い ingest job の影響を吸収する。
+# 並行する負荷の高い ingest job によるロックを待てるようにする。
 _SAVE_MAX_RETRIES: int = 5
 _SAVE_RETRY_BASE_SLEEP: float = 1.0  # exponential backoff: 1, 2, 4, 8, 16
 
@@ -33,10 +33,10 @@ def save_simulation_result(
     """SimulationResult を simulation_runs テーブルに保存する。
 
     Args:
-        model_run_id: バックテストに使ったモデル (model_runs.id)。NOT NULL FK。
+        model_run_id: バックテストに使用したモデル (model_runs.id)。NOT NULL FK。
 
-    保存後、件数が MAX_SAVED_RUNS (= 50) を超える場合は created_at 古い順に削除する。
-    `database is locked` のときは exponential backoff で retry (最大 5 回)。
+    保存後、件数が MAX_SAVED_RUNS (= 50) を超える場合は created_at の古い順に削除する。
+    `database is locked` のときは exponential backoff で retry する (最大 5 回)。
     Returns: 新規作成された SimulationRun (id 付き)。
     """
     d = result.as_dict()
@@ -75,7 +75,7 @@ def save_simulation_result(
             session.commit()
             return run
         except OperationalError as exc:
-            # database is locked 系のみ retry。それ以外は即 raise。
+            # database is locked のみ retry する。それ以外は直ちに raise する。
             if "database is locked" not in str(exc):
                 raise
             last_exc = exc
@@ -92,7 +92,7 @@ def save_simulation_result(
 
 
 def _prune_old_runs(session: Session) -> int:
-    """件数が MAX_SAVED_RUNS を超えていれば created_at 古い順に削除。
+    """件数が MAX_SAVED_RUNS を超えていれば created_at の古い順に削除する。
 
     Returns: 削除した件数。
     """
@@ -120,7 +120,7 @@ def list_simulation_runs(
 ) -> list[SimulationRun]:
     """新しい順に最大 limit 件を返す (一覧表示用)。
 
-    model_run_id を渡すとそのモデルの実行のみに絞る (モデル詳細画面用)。
+    model_run_id を渡すとそのモデルの実行のみに絞り込む (モデル詳細画面用)。
     """
     stmt = select(SimulationRun)
     if model_run_id is not None:
@@ -130,12 +130,12 @@ def list_simulation_runs(
 
 
 def get_simulation_run(session: Session, run_id: int) -> SimulationRun | None:
-    """id 指定で 1 件取得。存在しないとき None。"""
+    """id を指定して 1 件取得する。存在しなければ None。"""
     return session.get(SimulationRun, run_id)
 
 
 def delete_simulation_run(session: Session, run_id: int) -> bool:
-    """id 指定で削除。削除した場合 True、見つからなければ False。"""
+    """id を指定して削除する。削除した場合は True、見つからなければ False。"""
     run = session.get(SimulationRun, run_id)
     if run is None:
         return False

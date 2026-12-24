@@ -17,21 +17,21 @@ import { discoverTodayRaceIds, formatErrorMessage } from '@/lib/api';
 interface DayIngestPanelProps {
   /** カレンダーで選択中の日 (ISO)。すべての操作はこの日に対して行う。 */
   date: string | undefined;
-  /** その日に取り込めているレース数。0 なら未取得。 */
+  /** その日の取込済みレース数。0 なら未取得。 */
   raceCount: number;
-  /** その日のレースが既に手元にあるか。 */
+  /** その日のレースが取込済みか。 */
   hasResults: boolean;
 }
 
 type DayKind = 'past' | 'today' | 'future';
 
 /**
- * 選択中の日が過去・当日・未来のどれか。出せる操作がこれで決まる。
+ * 選択中の日が過去・当日・未来のいずれか。表示する操作はこれで決まる。
  *
- *   past   … 結果のみ。**出馬表は出さない** — 結果ページに単勝オッズも載っており、
- *            単日 ingest が出走馬・オッズ・着順・払戻をまとめて入れるので、
- *            出馬表を取り直す意味が無い (netkeiba に無駄な負荷をかけるだけ)。
- *   today  … 両方。朝は出馬表、レースが終われば結果、と同じ日に両方要る。
+ *   past   … 結果のみ。**出馬表は表示しない。** 結果ページに単勝オッズも載っており、
+ *            単日 ingest が出走馬・オッズ・着順・払戻をまとめて登録するため、
+ *            出馬表を再取得する意味が無い (netkeiba に無駄な負荷をかけるだけ)。
+ *   today  … 両方。朝は出馬表、レース後は結果と、同じ日に両方が必要になる。
  *   future … 出馬表のみ。結果はまだ存在しない。
  */
 function dayKind(date: string): DayKind {
@@ -47,14 +47,14 @@ function dayKind(date: string): DayKind {
  * 選択中の日に対する取込操作をまとめたパネル。
  *
  * 旧実装では「今週末のレースを取得」「再取込」「結果取込ダイアログ」「単日 ingest」が
- * 別々の場所にあり、どれが何をするのか分からなくなっていた。ここでは操作を
- * **日付基準の 2 つ**に統一する:
+ * 別々の場所にあり、それぞれが何をするのか分かりにくかった。ここでは操作を
+ * **日付を基準とする 2 つ**に統一する:
  *
  *   出馬表・オッズ … その日の出走馬とオッズ (発走前の情報)
- *   結果          … 着順と払戻 (レース後にしか無い)
+ *   結果          … 着順と払戻 (レース後にのみ存在する)
  *
- * どちらも「選択中の日」に対して働くので、カレンダーで日を選ぶ → 隣で取り込む、
- * という一本の導線になる。
+ * どちらも「選択中の日」を対象とするため、カレンダーで日を選び、隣のパネルで
+ * 取り込むという一つの導線になる。
  */
 export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelProps) {
   const shutubaMutation = useRunShutuba();
@@ -82,7 +82,7 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
 
   const kind: DayKind | null = date ? dayKind(date) : null;
 
-  /** 出馬表・オッズ: その日の race_id を発見してから取り込む。 */
+  /** 出馬表・オッズ: その日の race_id を検出してから取り込む。 */
   async function handleFetchEntries() {
     if (!date) return;
     setDiscovering(true);
@@ -118,7 +118,7 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
   function handleFetchResults() {
     if (!date) return;
     setRunning(true);
-    // レース自体が未取得なら単日 ingest (レース + 結果) から入る
+    // レース自体が未取得なら単日 ingest (レース + 結果) を実行する
     const mutation = raceCount === 0 ? runMutation : resultsMutation;
     const body = raceCount === 0 ? { date } : { from: date, to: date };
     mutation.mutate(body as never, {
@@ -145,7 +145,7 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
     });
   }
 
-  /** 停止フラグを解除する。旧 OPS タブのトグルに代わる復帰手段。 */
+  /** 停止フラグを解除する。旧 OPS タブのトグルに代わる再開手段。 */
   function handleResume() {
     updateSettings.mutate(
       { scraper_stopped: false },
@@ -159,8 +159,8 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
 
   return (
     <div className="flex w-full flex-col gap-3">
-      {/* 両端揃えにしない。列に置くと「この日のデータ ……… 36 R 取込済み」と
-          離れ、見出しと値が別のものに見える。 */}
+      {/* 両端揃えにしない。列の両端に分けると「この日のデータ ……… 36 R 取込済み」のように
+          離れ、見出しと値が無関係に見える。 */}
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-label-ja">この日のデータ</span>
         <span className="font-mono text-2xs tabular-nums text-subtle-foreground">
@@ -169,21 +169,21 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {/* 出馬表は発走前の情報。過去日では結果取込が上位互換なので出さない */}
+        {/* 出馬表は発走前の情報。過去日では結果取込で同じ情報も得られるため表示しない */}
         {kind !== 'past' && (
           <Button
             size="sm"
             variant={hasResults ? 'outline' : 'default'}
             onClick={handleFetchEntries}
             disabled={!date || busy || stopped}
-            title="出走馬・単勝オッズ・人気・馬体重・馬場状態を取り込みます（発走前の情報）。馬体重は発走 1 時間前ごろに公表される"
+            title="出走馬・単勝オッズ・人気・馬体重・馬場状態を取り込みます（発走前の情報）。馬体重は発走 1 時間前ごろに公表されます"
           >
             <Download className="mr-1.5 h-4 w-4" />
             {raceCount > 0 ? 'レース情報を更新' : 'レース情報を取り込む'}
           </Button>
         )}
 
-        {/* 結果は未来日にはまだ無い。当日は終わったレースの分が取れる */}
+        {/* 未来日の結果はまだ無い。当日は終了したレースの分を取得できる */}
         {kind !== null && kind !== 'future' && (
           <Button
             size="sm"
@@ -223,8 +223,8 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
 
       {stopped && (
         <p className="text-xs leading-relaxed text-destructive">
-          スクレイパーは停止フラグが立っています（`KEIBA_SCRAPER_STOP=1` 相当）。
-          取り込むには先に再開してください。
+          スクレイパーの停止フラグが有効になっています（`KEIBA_SCRAPER_STOP=1` 相当）。
+          取り込むには先にスクレイパーを再開してください。
         </p>
       )}
 

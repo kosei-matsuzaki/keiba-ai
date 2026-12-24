@@ -1,8 +1,8 @@
-"""シミュレーションの実行条件を結果に残す。
+"""シミュレーションの実行条件を結果に記録する。
 
 シミュレーションは Settings の値（確率モデル・確信度のしきい値・券種・1 点あたり
-の金額）を**実行時に読む**ので、設定を変えれば同じ画面の同じボタンでも別の条件で
-走る。条件を残さないと、保存済みの run どうしを比べられない。
+の金額）を**実行時に読み込む**ため、設定を変えると、同じ画面の同じボタンでも別の条件で
+実行される。条件を記録しないと、保存済みの run 同士を比較できない。
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import ai.simulation.engine as sim_mod
 
 @pytest.fixture
 def stub_engine(monkeypatch):
-    """1 レースだけの合成 DB と、推論まわりの stub。"""
+    """1 レースのみの合成 DB と、推論関連の stub。"""
     from datetime import date
 
     from sqlalchemy import create_engine
@@ -67,16 +67,16 @@ def _run(engine, **kwargs):
 
 class TestConditionsAreRecorded:
     def test_probability_model_is_recorded_by_name(self, stub_engine):
-        """パスではなくディレクトリ名で残す (環境で表記が違うため)。"""
+        """パスではなくディレクトリ名で記録する (環境によって表記が異なるため)。"""
         r = _run(stub_engine, probability_model_path=Path("/a/b/models/20260101T000000-nn"),
                  place_min_confidence=0.4)
         assert r.conditions["probability_model"] == "20260101T000000-nn"
         assert r.conditions["place_min_confidence"] == 0.4
 
     def test_unused_probability_model_records_none(self, stub_engine):
-        """確率モデル未使用なら、しきい値も None にする。
+        """確率モデルが未使用なら、しきい値も None にする。
 
-        しきい値だけ残すと「0.30 で絞ったのか、絞っていないのか」が判別できない。
+        しきい値のみを記録すると、0.30 で絞り込んだのか、絞り込んでいないのかを判別できない。
         """
         r = _run(stub_engine)
         assert r.conditions["probability_model"] is None
@@ -88,23 +88,23 @@ class TestConditionsAreRecorded:
         c = r.conditions
         assert c["enabled_bet_types"] == ["単勝", "複勝"]
         assert c["race_budget"] == 5_000
-        # 連系の点数は下限だけで決まる (券種ごとの上限は持たない)
+        # 連系の点数は的中確率の下限のみで決まる (券種ごとの上限は持たない)
         assert "max_points_per_bet_type" not in c
         assert c["combo_min_hit_prob"] == {"馬連": 0.05}
 
     def test_records_win_min_odds_and_top_k(self, stub_engine):
-        """RACE 画面と揃えた 2 つも残す。
+        """RACE 画面とそろえた 2 つの条件も記録する。
 
-        どちらも「同じ設定で回し直したのか」の判別に要る。渡し忘れると既定で
-        走るが、結果からは見分けられなかった (win_min_odds が実際にそうなって
-        いて、Settings を変えてもシミュレーションだけ追従していなかった)。
+        いずれも、同じ設定で再実行したのかを判別するために必要である。渡し忘れると
+        既定値で実行されるが、結果からは判別できなかった (実際に win_min_odds が渡されて
+        おらず、Settings を変えてもシミュレーションにだけ反映されていなかった)。
         """
         r = _run(stub_engine, win_min_odds=2.5, top_k_combinations=20)
         assert r.conditions["win_min_odds"] == 2.5
         assert r.conditions["top_k_combinations"] == 20
 
     def test_conditions_survive_as_dict(self, stub_engine):
-        """API / 永続化は as_dict 経由なので、そこに載ることを固定する。"""
+        """API と永続化は as_dict を経由するため、その出力に含まれることを固定する。"""
         r = _run(stub_engine)
         assert "conditions" in r.as_dict()
         json.dumps(r.as_dict()["conditions"])   # JSON 化できること

@@ -43,9 +43,9 @@ def _percentile_rank(values: list[float]) -> list[float]:
     return result
 
 
-# B2: 脚質 (recent_early_position_ratio = 平均コーナー1位置/頭数、低=逃げ先行) が
+# B2: 脚質 (recent_early_position_ratio = 第1コーナー位置/頭数の平均、低=逃げ・先行) が
 # この閾値未満の馬を「先行馬」とみなす。position/field_size なので ~0..1 に分布し、
-# 概ね前 3 割を先行と扱う。projected_pace = フィールド内の先行馬比率。
+# おおむね前方 3 割を先行馬として扱う。projected_pace = 出走馬に占める先行馬の比率。
 _FRONT_RUNNER_THRESHOLD = 0.30
 
 
@@ -149,8 +149,8 @@ def compute_within_race_features(
     else:
         cpr_vs_field = [nan] * len(entries)
 
-    # B2: projected_pace (先行馬比率) + pace_fit (脚質 × ペースの交互作用)。
-    # early_position_ratios が渡されたときのみ計算 (KEIBA_PACE_FEATURES 有効時)。
+    # B2: projected_pace (先行馬比率) と pace_fit (脚質とペースの交互作用)。
+    # early_position_ratios が渡されたとき (KEIBA_PACE_FEATURES 有効時) のみ計算する。
     pace_features: dict[str, dict[str, float]] | None = None
     if early_position_ratios is not None:
         styles = [early_position_ratios.get(hid, nan) for hid in horse_ids]

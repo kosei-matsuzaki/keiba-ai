@@ -21,7 +21,7 @@ from features.speed_figure import (
 
 
 def _add_race(session, race_id, date, course, distance, surface, times):
-    """1 レース + 着順つき entries。times[0] が 1 着 (勝ち馬 finish_time)。"""
+    """1 レースと着順つきの entries を登録する。times[0] は 1 着 (勝ち馬) の finish_time。"""
     session.add(Race(
         race_id=race_id, date=date, course=course, surface=surface,
         distance=distance, n_runners=len(times),
@@ -102,7 +102,7 @@ def test_speed_figure_sign_and_variant_adjustment(eng):
 
 
 def test_speed_figure_nan_when_par_missing():
-    """par テーブルに無い組 + global も無いとき NaN。"""
+    """par テーブルに該当する組が無く、global も無いときは NaN を返す。"""
     model = SpeedFigureModel()  # empty, par_global = nan
     df = pd.DataFrame({
         "course": ["札幌"], "distance": [2000], "surface": ["ダ"],
@@ -124,7 +124,7 @@ def test_speed_figure_nan_when_finish_time_missing(eng):
 
 
 def test_empty_train_falls_back_to_all(eng):
-    """train_race_ids が DB と交わらないとき全体で fit して退行を避ける。"""
+    """train_race_ids に該当するレースが DB に無いときは、全体で fit して退行を避ける。"""
     with session_scope(eng) as s:
         model = build_speed_figure_model(s, {"NONEXISTENT"})
     # median of all winners 95, 97, 99, 105 = 98

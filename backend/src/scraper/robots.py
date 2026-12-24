@@ -1,8 +1,8 @@
 """robots.txt fetch and compliance check with 24-hour in-memory cache.
 
 Fail behaviour:
-  On fetch failure, log a warning and deny all requests (fail-closed)。
-  失敗結果は短い TTL でキャッシュし、一時的なネットワーク障害から自動回復する。
+  On fetch failure, log a warning and deny all requests (fail-closed).
+  取得の失敗も短い TTL でキャッシュし、一時的なネットワーク障害から自動で回復できるようにする。
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from core.logging import get_logger
 logger = get_logger(__name__)
 
 _CACHE_TTL_SECONDS = 24 * 3600
-# 取得失敗時の再試行間隔。成功時より短くして一時障害から回復できるようにする。
+# 取得失敗時の再試行間隔。成功時より短くし、一時的な障害から回復できるようにする。
 _FAILURE_TTL_SECONDS = 10 * 60
 
 
@@ -29,7 +29,7 @@ class RobotsCache:
 
     def __init__(self, user_agent: str) -> None:
         self._user_agent = user_agent
-        # domain -> (RobotFileParser | None, fetched_at)。None = 取得失敗 (拒否扱い)
+        # domain -> (RobotFileParser | None, fetched_at)。None は取得失敗 (拒否として扱う)
         self._store: dict[str, tuple[RobotFileParser | None, float]] = {}
 
     def _robots_url(self, url: str) -> str:

@@ -1,4 +1,4 @@
-"""TLS 傍受アンチウイルス環境向けワークアラウンドのテスト。
+"""TLS を傍受するアンチウイルス環境向けワークアラウンドのテスト。
 
 背景は :mod:`core.tls` の docstring を参照。
 """
@@ -35,7 +35,7 @@ class TestSanitizeSslKeylogEnv:
         assert "SSLKEYLOGFILE" not in __import__("os").environ
 
     def test_keeps_regular_file_path(self, monkeypatch: pytest.MonkeyPatch, tmp_path):
-        """TLS デバッグ用の正規の keylog ファイル指定は壊さない。"""
+        """TLS デバッグ用の正規の keylog ファイルの指定は保持する。"""
         keylog = str(tmp_path / "keylog.txt")
         monkeypatch.setenv("SSLKEYLOGFILE", keylog)
 
@@ -69,7 +69,7 @@ class TestRelaxedSslContext:
         relaxed = tls.relaxed_ssl_context()
 
         assert not relaxed.verify_flags & ssl.VERIFY_X509_STRICT
-        # 他の検証は据え置き: チェーン検証もホスト名検証も残る
+        # 他の検証は変更しない: チェーン検証もホスト名検証も有効のまま
         assert relaxed.verify_mode == baseline.verify_mode == ssl.CERT_REQUIRED
         assert relaxed.check_hostname is baseline.check_hostname is True
         # X509_STRICT 以外のフラグは元のまま
@@ -98,7 +98,7 @@ class TestInstallTlsWorkarounds:
     def test_sanitizes_keylog_even_when_relax_disabled(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        """crash guard は opt-in と無関係に常に効く。"""
+        """プロセスの異常終了を防ぐ処理は、opt-in の有無に関係なく常に有効。"""
         monkeypatch.delenv(tls.RELAX_STRICT_ENV, raising=False)
         monkeypatch.setenv("SSLKEYLOGFILE", r"\\.\nllMonFltProxy\deadbeef")
 
@@ -110,7 +110,7 @@ class TestInstallTlsWorkarounds:
         monkeypatch.setenv(tls.RELAX_STRICT_ENV, "1")
 
         tls.install_tls_workarounds()
-        # 2 回目でパッチ済みの relaxed_ssl_context を _original として掴み直さない
+        # 2 回目の呼び出しで、パッチ済みの relaxed_ssl_context を _original として保存しない
         tls.install_tls_workarounds()
 
         assert tls._original_create_default_context is not tls.relaxed_ssl_context

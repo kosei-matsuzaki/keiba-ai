@@ -1,4 +1,4 @@
-"""Unit tests for ai/simulation/engine.py (_settle_candidates と損益の積み上げ)。
+"""Unit tests for ai/simulation/engine.py (_settle_candidates と損益の累計)。
 
 Full integration test (simulate_active_model) requires a trained model bundle
 and is covered manually.
@@ -51,7 +51,7 @@ def test_group_stats_basic():
 
 
 def test_settle_tansho_winner_hit():
-    """単勝: combo == winner_pp で hit + payout = stake × confirmed odds"""
+    """単勝: combo == winner_pp なら hit で、payout = stake × confirmed odds"""
     finish_to_pp = {1: 5, 2: 3, 3: 7}
     past_odds = {"単勝": {"5": 4.2, "3": 6.8}}  # all horses listed
     cands = [_cand("単勝", "5", stake=100)]
@@ -62,7 +62,7 @@ def test_settle_tansho_winner_hit():
 
 
 def test_settle_tansho_loser_miss():
-    """単勝: combo != winner_pp で miss + payout=0"""
+    """単勝: combo != winner_pp なら miss で、payout=0"""
     finish_to_pp = {1: 5}
     past_odds = {"単勝": {"5": 4.2, "3": 6.8}}
     cands = [_cand("単勝", "3", stake=100)]
@@ -72,7 +72,7 @@ def test_settle_tansho_loser_miss():
 
 
 def test_settle_fukusho_top3_hit():
-    """複勝: combo が top-3 にいたら hit"""
+    """複勝: combo が top-3 に入れば hit"""
     finish_to_pp = {1: 5, 2: 3, 3: 7}
     past_odds = {"複勝": {"5": 1.5, "3": 1.8, "7": 2.2}}
     out = _settle_candidates([_cand("複勝", "7", 200)], "R001", finish_to_pp, past_odds)
@@ -89,7 +89,7 @@ def test_settle_fukusho_outside_top3_miss():
 
 
 def test_settle_renkei_hit_via_payouts_dict():
-    """馬連: past_odds 内に combo がいれば hit + payout"""
+    """馬連: past_odds 内に combo があれば hit で、payout が発生する"""
     finish_to_pp = {1: 5, 2: 3, 3: 7}
     past_odds = {"馬連": {"3-5": 18.5}}  # 3-5 (post 3 と post 5) = top-2
     out = _settle_candidates([_cand("馬連", "3-5", 100)], "R001", finish_to_pp, past_odds)
@@ -107,7 +107,7 @@ def test_settle_renkei_miss():
 
 
 def test_settle_skips_zero_stake():
-    """stake=0 候補はスキップされ settlements に含まれない"""
+    """stake=0 の候補はスキップされ、settlements に含まれない"""
     finish_to_pp = {1: 5}
     past_odds = {"単勝": {"5": 4.0}}
     cands = [_cand("単勝", "5", 0), _cand("単勝", "3", 100)]
@@ -117,22 +117,22 @@ def test_settle_skips_zero_stake():
 
 
 def test_settle_handles_missing_winner():
-    """winner_pp が None でも crash しない"""
-    finish_to_pp = {2: 3, 3: 7}  # 1 着 なし (DNF など)
+    """winner_pp が None でもエラーにならない"""
+    finish_to_pp = {2: 3, 3: 7}  # 1 着なし (DNF など)
     past_odds = {"単勝": {"3": 5.0}}
     out = _settle_candidates([_cand("単勝", "3", 100)], "R001", finish_to_pp, past_odds)
     assert out[0]["hit"] == 0  # winner_pp is None → no hit
 
 
 # ---------------------------------------------------------------------------
-# Compounding wealth (Option D-revised: payout 加算ありの 真の Kelly)
+# Compounding wealth (Option D-revised: payout を加算する真の Kelly)
 # ---------------------------------------------------------------------------
 
 
 def _compounding_setup(monkeypatch, n_races: int, n_horses: int = 4, odds_win: float = 2.0):
-    """compounding wealth テスト用の synthetic DB + stub セット。
+    """compounding wealth テスト用の合成 DB と stub を用意する。
 
-    各 race の finish_position[i] = i (1-index)、つまり post 1 が常に 1 着。
+    各 race の finish_position[i] は i (1-index) で、post 1 が常に 1 着になる。
     """
     from datetime import date, timedelta
     from types import SimpleNamespace
@@ -154,7 +154,7 @@ def _compounding_setup(monkeypatch, n_races: int, n_horses: int = 4, odds_win: f
         for hi in range(1, n_horses + 1):
             session.add(Horse(horse_id=f"H{hi}", name=f"H{hi}"))
         for ri in range(1, n_races + 1):
-            # 後ろの race ほど新しい日付に (timedelta 逆順で OK)
+            # 後ろの race ほど新しい日付にする (timedelta 逆順で OK)
             session.add(Race(
                 race_id=f"R{ri}",
                 date=(base + timedelta(days=ri)).isoformat(),
@@ -179,7 +179,7 @@ def _compounding_setup(monkeypatch, n_races: int, n_horses: int = 4, odds_win: f
     }))
     monkeypatch.setattr(sim_mod, "predict_race_with_combinations", lambda *a, **kw: {})
     monkeypatch.setattr(sim_mod, "compute_race_odds_with_sources", lambda *a, **kw: ({}, {}))
-    # combo "1" (post 1 = winner) のみ単勝 4.0 倍が確定
+    # 確定オッズは combo "1" (post 1 = winner) の単勝 4.0 倍のみ
     monkeypatch.setattr(sim_mod, "compute_past_race_odds", lambda *a, **kw: {"単勝": {"1": 4.0}})
 
     return engine
@@ -208,7 +208,7 @@ def test_profit_starts_at_zero(monkeypatch):
             start=None, end=None, race_budget=5_000,
         )
 
-    # 1 レースの予算は残高に依存しない。指定した額がそのまま渡る
+    # 1 レースの予算は残高に依存しない。指定した額がそのまま渡される
     assert budgets_seen == [5_000]
     assert result.final_profit == 0
     assert result.peak_profit == 0
@@ -216,7 +216,7 @@ def test_profit_starts_at_zero(monkeypatch):
 
 
 def test_profit_accumulates_across_races(monkeypatch):
-    """払戻は次レースの賭け金に影響しない。損益だけが積み上がる。"""
+    """払戻は次のレースの賭け金に影響せず、損益のみが累積する。"""
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -227,7 +227,7 @@ def test_profit_accumulates_across_races(monkeypatch):
     engine = _compounding_setup(monkeypatch, n_races=3)
     budgets_seen: list[int] = []
 
-    # 各 race で 100 円を当たり combo "1" に賭ける → odds 4.0 で payout 400
+    # 各 race で的中する combo "1" に 100 円を賭ける。odds 4.0 のため payout は 400
     def _winning(*, race_budget, **_kw):
         budgets_seen.append(race_budget)
         return SimpleNamespace(
@@ -241,16 +241,16 @@ def test_profit_accumulates_across_races(monkeypatch):
             start=None, end=None, race_budget=5_000,
         )
 
-    # **予算は資産に連動しない** (以前は残資産 × 5% で膨らんでいた)
+    # **予算は資産に連動しない** (以前は残資産の 5% で、資産とともに増加していた)
     assert budgets_seen == [5_000, 5_000, 5_000]
-    # race 毎: stake=100, payout=400, profit=+300
+    # race ごとに stake=100, payout=400, profit=+300
     assert result.final_profit == 900
     assert result.peak_profit == 900
     assert result.trough_profit == 0
 
 
 def test_profit_goes_negative_and_keeps_betting(monkeypatch):
-    """負け続けてもマイナスのまま賭け続ける (破産で評価が止まらない)。"""
+    """損失が続いてもマイナスのまま賭け続ける (破産によって評価が中断しない)。"""
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -264,7 +264,7 @@ def test_profit_goes_negative_and_keeps_betting(monkeypatch):
     def _losing(*, race_budget, **_kw):
         nonlocal n_calls
         n_calls += 1
-        # combo "9" は 1 着ではないので必ず外れ
+        # combo "9" は 1 着ではないため必ず外れる
         return SimpleNamespace(
             candidates=[SimpleNamespace(bet_type="単勝", combo="9", stake=100)]
         )
@@ -280,12 +280,12 @@ def test_profit_goes_negative_and_keeps_betting(monkeypatch):
     assert result.final_profit == -300
     assert result.trough_profit == -300
     assert result.peak_profit == 0
-    # 途中で沈んだ分がそのまま「必要だった資金」
+    # 途中で生じた最大の損失額がそのまま「必要だった資金」になる
     assert result.required_capital == 300
 
 
 def test_profit_timeseries_daily_aggregation(monkeypatch):
-    """profit_timeseries は日次集約 (同日複数 race でも 1 ポイント)。"""
+    """profit_timeseries は日次で集計する (同じ日に複数の race があっても 1 ポイント)。"""
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -307,7 +307,7 @@ def test_profit_timeseries_daily_aggregation(monkeypatch):
             start=None, end=None, race_budget=5_000,
         )
 
-    # _compounding_setup は race ごとに別の日付を振る
+    # _compounding_setup は race ごとに別の日付を割り当てる
     assert len(result.profit_timeseries) == 3
     assert [p.profit for p in result.profit_timeseries] == [300, 600, 900]
     assert [p.date for p in result.profit_timeseries] == sorted(
@@ -319,7 +319,7 @@ def test_profit_timeseries_daily_aggregation(monkeypatch):
 
 
 def test_points_come_from_confidence(monkeypatch):
-    """単複の点数は確信度から決まる (1 点 = 100 円)。連系は下限だけ。"""
+    """単複の点数は確信度で決まる (1 点 = 100 円)。連系は的中確率の下限のみで決まる。"""
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -340,6 +340,6 @@ def test_points_come_from_confidence(monkeypatch):
             session=session, model_path=Path("/tmp/dummy"),
             start=None, end=None, race_budget=10_000,
         )
-    # 確率モデル未設定なので基準の点数。券種ごとの上限は渡さない
+    # 確率モデルが未設定のため、基準の点数になる。券種ごとの上限は渡さない
     assert seen["points_by_bet_type"] == {"単勝": 5, "複勝": 5}
     assert "max_points_per_bet_type" not in seen

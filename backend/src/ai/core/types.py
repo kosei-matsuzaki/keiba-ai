@@ -11,9 +11,9 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-# "scraped" = odds.db に取り込んだ実市場オッズ（全 combo 確定オッズ）。
+# "scraped" = odds.db に取り込んだ実際の市場オッズ（全 combo の確定オッズ）。
 # "confirmed" = payouts / entries.odds_win 由来（連系は当選 combo のみ）。
-# "implied"   = 単勝からの Plackett-Luce 推定。"unknown" = est_odds 取得不能。
+# "implied"   = 単勝からの Plackett-Luce 推定。"unknown" = est_odds を取得できない。
 EstOddsSource = Literal["confirmed", "scraped", "implied", "unknown"]
 
 
@@ -31,7 +31,7 @@ class CombinationPrediction(BaseModel):
         est_odds_source: Where est_odds came from.
             - "confirmed": payouts / entries.odds_win 由来の確定値
             - "implied": 単勝オッズから Plackett-Luce で推定した値
-            - "unknown": 推定不能（est_odds は None）
+            - "unknown": 推定できない（est_odds は None）
         ev: Expected value = prob * est_odds. None when est_odds is None.
         post_positions: Tuple of post position numbers involved (ascending for
             unordered bets, prediction-order for ordered bets).
@@ -55,7 +55,7 @@ class BetCandidate(BaseModel):
         prob: Estimated probability for this combination.
         est_odds: Odds multiplier used for EV. None when neither confirmed nor
             implied odds are available.
-        est_odds_source: 同 CombinationPrediction.est_odds_source。
+        est_odds_source: CombinationPrediction.est_odds_source と同じ。
         ev: Expected value = prob * est_odds. None when est_odds is None.
         stake: Recommended stake in yen (0 if not recommended, EV <= 1.0, or est_odds is None).
         post_positions: Tuple of post position numbers involved.
@@ -78,7 +78,7 @@ class RecommendationResult(BaseModel):
     Attributes:
         race_id: Target race identifier.
         race_budget: このレースに使ってよい上限 (円)。実際の合計 stake は
-            これ以下になる (対象の買い目が少なければ使い切らない)。
+            上限以下になる (対象の買い目が少なければ使い切らない)。
         candidates: List of bet candidates with non-zero stake (after assign_stakes).
     """
 

@@ -35,31 +35,31 @@ function MetaRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** モデル 1 件の成績。出所・買い方・評価窓を数字と一緒に出す。 */
+/** モデル 1 件の成績。出所・買い方・評価窓を数値とあわせて表示する。 */
 function ModelScoreBand({ model }: { model: ModelMeta }) {
   const m = readModelMeta(model);
 
   if (m.source === null) {
     return (
       <EmptyState
-        message="評価がまだ走っていません"
-        description="下のバックテストを実行すると成績が出ます"
+        message="まだ評価を実行していません"
+        description="下のバックテストを実行すると成績が表示されます"
       />
     );
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {/* 指標は 5 つ並べる。**1 つを答えに選べない** — 回収率は単勝と複勝が対、
+      {/* 指標は 5 つ並べる。**1 つだけでは判断できない。** 回収率は単勝と複勝が対、
           的中率も本命と複勝が対で、log-loss は市場との比較で初めて意味を持つ。
-          収支台帳・シミュレーションの結果と同じ並べ方。 */}
+          並べ方は収支台帳・シミュレーションの結果とそろえている。 */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <MetricCard
           label="単勝回収率"
           value={shown(m.paybackWin, formatRatio)}
           tone={m.paybackWin != null && m.paybackWin >= 1 ? 'positive' : 'negative'}
           note={roiNote(m.paybackWinCi, m.nRaces)}
-          hint="本命に単勝を買い続けたときの払戻 ÷ 投資。1.00 = トントンで、控除率 20% があるので 1.0 未満は平均で負け越し。"
+          hint="本命に単勝を買い続けたときの払戻 ÷ 投資。1.00 = 収支トントンで、控除率 20% があるので 1.0 未満は平均で負け越し。"
         />
         <MetricCard
           label="複勝回収率"
@@ -77,7 +77,7 @@ function ModelScoreBand({ model }: { model: ModelMeta }) {
           label="複勝的中率"
           value={shown(m.placeHit, formatPercent)}
           note={placeHitLabel(m.source)}
-          hint="出所で別の量になる (実測は予想1位が3着以内、学習時は上位3頭のうち1頭以上)。"
+          hint="値の出所によって定義が異なる (実測は上位3頭のうち1頭以上が3着以内、学習時は予想1位が3着以内)。"
         />
         <MetricCard
           label="log-loss"
@@ -88,7 +88,7 @@ function ModelScoreBand({ model }: { model: ModelMeta }) {
               : 'default'
           }
           note={m.marketLogLoss != null ? `市場 ${formatScore(m.marketLogLoss)}` : '小さいほど正確'}
-          hint="本命についての二値 log-loss。市場 (1/オッズ) を下回れないモデルが市場より systematically に儲けることは原理的にできない。"
+          hint="本命についての二値 log-loss。市場 (1/オッズ) を下回れないモデルが、市場より一貫して儲けることは原理的にできない。"
         />
       </div>
 
@@ -96,7 +96,7 @@ function ModelScoreBand({ model }: { model: ModelMeta }) {
   );
 }
 
-/** 未算出をひとところに寄せる。'未算出' の文字列が散らないように。 */
+/** 未算出の値の表示をここに集約する。'未算出' の文字列を各所に書かないため。 */
 function shown(value: number | null | undefined, format: (n: number) => string): string {
   return value == null ? '未算出' : format(value);
 }
@@ -157,7 +157,7 @@ export function ModelDetail() {
               <SectionHeading className="gap-3">
                 {title}
                 {/* 役割は 2 つある: Active = 買い目を決める / 確率 = 確からしさを出す。
-                    兼務もありうるので併記する。 */}
+                    1 つのモデルが兼ねる場合もあるため、両方を表示できるようにする。 */}
                 {model.is_active ? (
                   <Badge tone="success">Active</Badge>
                 ) : (
@@ -203,8 +203,8 @@ export function ModelDetail() {
             </CardContent>
           </Card>
 
-          {/* 成績。**回収率を先に、順位精度は下に小さく。** 順位精度は上げても
-              回収率が上がらないことが実測で分かっているので、判断に使う数字を上に置く。 */}
+          {/* 成績。**回収率を先に、順位精度は下に小さく表示する。** 順位精度を上げても
+              回収率が上がらないことを実測で確認しているため、判断に使う数値を上に置く。 */}
           <ModelScoreBand model={model} />
 
           {/* このモデルのバックテスト */}

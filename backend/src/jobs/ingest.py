@@ -78,7 +78,7 @@ def _upsert_race(session: Session, result: ParsedRaceResult) -> None:
             "weather": stmt.excluded.weather,
             "track_condition": stmt.excluded.track_condition,
             "race_class": stmt.excluded.race_class,
-            # name は COALESCE で既存値を保護（refill_race_meta が上書きを担う）
+            # name は COALESCE で既存値を保護する（上書きは refill_race_meta が行う）
             "name": sa.func.coalesce(stmt.excluded.name, Race.name),
             "n_runners": stmt.excluded.n_runners,
             "payout_win": stmt.excluded.payout_win,
@@ -177,11 +177,11 @@ def _insert_entries(session: Session, result: ParsedRaceResult) -> None:
 def _upsert_payouts(session: Session, race_id: str, html: str) -> int:
     """払戻テーブルを DELETE → INSERT で冪等に更新する。
 
-    既存 race の再 ingest 時に重複行が生じないよう、対象 race_id の全
-    payouts 行を先に削除してから parse_payouts() 結果を INSERT する。
+    既存 race の再 ingest 時に重複行が生じないよう、対象 race_id の payouts 行を
+    すべて削除してから parse_payouts() の結果を INSERT する。
 
     Returns:
-        挿入した行数（0 の場合は払戻データが取得できなかったことを意味する）
+        挿入した行数（0 は払戻データを取得できなかったことを意味する）
     """
     session.execute(
         Payout.__table__.delete().where(Payout.race_id == race_id)
@@ -201,8 +201,8 @@ def _upsert_payouts(session: Session, race_id: str, html: str) -> int:
 def _parse_result_or_none(html: str, race_id: str):
     """結果ページを解析する。結果テーブルがまだ無ければ None。
 
-    quiet=True: 直近レースは db.netkeiba のアーカイブ反映が遅れて結果テーブルが
-    まだ無いことがある。想定内なので ERROR を出さない。
+    直近のレースは db.netkeiba のアーカイブ反映が遅れ、結果テーブルがまだ無い
+    ことがある。これは想定内のため、quiet=True を指定して ERROR を記録しない。
     """
     try:
         return parse_race_result(html, race_id, quiet=True)
@@ -225,13 +225,13 @@ async def ingest_one_race_result(
     """Fetch + ingest one race RESULT page (db.netkeiba).
 
     Returns one of:
-      - "skipped"     既に結果取込済み (scrape_log ok)
-      - "no_results"  結果未掲載（発走前 / 確定前）。**ok は記録せず**後で再取得可能
-      - "fetched"     結果を取込み・bet 突合せ済み
-      - "error"       取得/解析失敗
+      - "skipped"     結果を取り込み済み (scrape_log ok)
+      - "no_results"  結果未掲載（発走前 / 確定前）。**ok は記録せず**、後で再取得できる
+      - "fetched"     結果の取り込みと bet の確定が完了
+      - "error"       取得または解析に失敗
 
-    結果未確定のレースに ok を付けて二度と取り直せなくなる事故を防ぐため、
-    finish_position が 1 つも無いページは "no_results" として確定扱いしない。
+    結果未確定のレースに ok を記録すると、以後は再取得できなくなる。これを防ぐため、
+    finish_position が一つも無いページは確定とみなさず "no_results" を返す。
     """
     result_url = _RESULT_URL.format(race_id=race_id)
 
@@ -242,10 +242,10 @@ async def ingest_one_race_result(
         html = await client.fetch(result_url, cache_max_age_hours=24 * 30)
         parsed = _parse_result_or_none(html, race_id)
         if parsed is None or not _has_results(parsed):
-            # **結果未掲載のページが 30 日キャッシュに残ると、その間ずっと取り込めない。**
-            # ok を記録しないだけでは足りず (再取得しても同じキャッシュを読む)、
-            # キャッシュを迂回して 1 度だけ取り直す。実際 2026-08-22 の 15 レースが
-            # 未確定版のキャッシュを掴み続け、9 日後も結果が入らなかった。
+            # **結果未掲載のページが 30 日キャッシュに残ると、その間は取り込めない。**
+            # ok を記録しないだけでは不十分で (再取得しても同じキャッシュを読み込む)、
+            # キャッシュを使用せずに 1 度だけ再取得する。実際に 2026-08-22 の 15 レースで
+            # 未確定時点のキャッシュが参照され続け、9 日後も結果が取り込まれていなかった。
             html = await client.fetch(result_url, cache_max_age_hours=0)
             parsed = _parse_result_or_none(html, race_id)
             if parsed is None or not _has_results(parsed):

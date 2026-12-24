@@ -42,9 +42,9 @@ import type {
 /**
  * est_odds の出所を視覚的に区別するためのバッジ。
  *
- * 出所は「外から取ってきた事実」のメタ情報なので色相を使わない
- * (緑は「買い」、赤は「マイナス」、青は「AI の出力」に予約している)。
- * 確定 / 実 は無彩色の実体バッジ、推定だけ枠線バッジで弱める。
+ * 出所は「外部から取得した事実」のメタ情報なので、色相を使用しない
+ * (緑は「買い」、赤は「マイナス」、青は「AI の出力」に割り当てている)。
+ * 確定 / 実 は無彩色の実体バッジとし、推定のみ枠線バッジにして目立たせない。
  */
 function OddsSourceBadge({ source }: { source: 'confirmed' | 'scraped' | 'implied' | 'unknown' }) {
   if (source === 'confirmed') {
@@ -63,7 +63,7 @@ function OddsSourceBadge({ source }: { source: 'confirmed' | 'scraped' | 'implie
       <Badge
         variant="outline"
         className="ml-1 px-1"
-        title="実市場オッズ（odds.db に取り込んだ全 combo 確定オッズ）"
+        title="実市場オッズ（odds.db に取り込んだ全組合せの確定オッズ）"
       >
         実
       </Badge>
@@ -85,7 +85,7 @@ function OddsSourceBadge({ source }: { source: 'confirmed' | 'scraped' | 'implie
 
 /**
  * 買い目 (`3-7` `1-5-8` `4` など) を枠色の馬番チップで並べる。
- * 区切り記号はそのまま残し、数字だけをチップにする。
+ * 区切り記号はそのまま残し、数字のみをチップにする。
  */
 function ComboMarks({ combo, runners }: { combo: string; runners: number }) {
   const parts = combo.split(/([^0-9]+)/).filter((t) => t !== '');
@@ -114,10 +114,10 @@ interface StakeInputAndBuyProps {
 /**
  * 賭け金の入力フィールドと「買う」ボタンを横並びで表示する。
  *
- * - default は AI 推奨 stake (`candidate.stake`)
- * - ユーザは 100 円単位で自由に変更可能 (例: 推奨 0 でも 100 円で勝負試したい等)
- * - 0 円 / 空欄 / 100 円未満は「買う」を disable
- * - 入力は 100 円刻みに自動 round (snap)
+ * - 既定値は AI が推奨する賭け金 (`candidate.stake`)
+ * - ユーザは 100 円単位で自由に変更できる (例: 推奨が 0 円でも 100 円だけ買う)
+ * - 0 円 / 空欄 / 100 円未満のときは「買う」を無効にする
+ * - 入力は 100 円単位に自動で切り捨てる
  */
 function StakeInputAndBuy({ candidate, raceId }: StakeInputAndBuyProps) {
   const [stake, setStake] = useState<number>(candidate.stake);
@@ -129,7 +129,7 @@ function StakeInputAndBuy({ candidate, raceId }: StakeInputAndBuyProps) {
       setStake(0);
       return;
     }
-    // Snap to 100 円 単位
+    // 100 円単位に切り捨てる
     setStake(Math.floor(raw / 100) * 100);
   }
 
@@ -173,12 +173,12 @@ function StakeInputAndBuy({ candidate, raceId }: StakeInputAndBuyProps) {
 const BET_TYPE_PRIORITY: Record<string, number> = { 単勝: 0, 複勝: 1 };
 
 /**
- * **エンジンが賭ける順序をそのまま出す**: 買う → 単勝 → 複勝 → 連系 → 確信度の高い順。
+ * **エンジンが賭ける順序のまま表示する**: 買う → 単勝 → 複勝 → 連系 → 確信度の高い順。
  *
- * 以前は EV の降順で並べていたが、エンジンは EV を見ていない。表の順序と実際の
- * 買い方が違うと「上から順に買えばよい」という読み方ができなくなる。EV 順は
- * とくに危険で、較正済みの確率だと単勝の EV が連系より低く出るため、
- * 回収率の推定が最も確かな単複が下に沈む。
+ * 以前は EV の降順で並べていたが、エンジンは EV を使用していない。表の順序が実際の
+ * 買い方と異なると「上から順に買えばよい」という読み方ができなくなる。EV 順は
+ * 特に問題があり、較正済みの確率では単勝の EV が連系より低くなるため、
+ * 回収率の推定が最も確かな単複が下位に並ぶ。
  */
 function sortCandidates(candidates: RecommendationCandidate[]): RecommendationCandidate[] {
   return [...candidates].sort((a, b) => {
@@ -198,18 +198,18 @@ interface RecommendationsCardProps {
   isPending: boolean;
   isError: boolean;
   error: unknown;
-  /** 枠色の導出に使う出走頭数。0 なら枠色なしの素のチップになる。 */
+  /** 枠色の導出に使用する出走頭数。0 なら枠色の無いチップになる。 */
   runners?: number;
-  /** このレースだけの上書き条件 (券種・予算)。 */
+  /** このレースのみに適用する上書き条件 (券種・予算)。 */
   overrides?: RecommendationOverrides;
   onOverridesChange?: (next: RecommendationOverrides) => void;
-  /** 全券種の確定払戻。あれば「答え合わせ」タブを出す。 */
+  /** 全券種の確定払戻。あれば「答え合わせ」タブを表示する。 */
   payouts?: PayoutEntry[];
   /**
    * 出走馬一覧。渡すと 1 つ目のタブになる。
    *
-   * **タブが出るのは買い目が取れているときだけ** なので、取れないときは
-   * 呼び出し側が出走馬一覧を単独で描くこと (ここに渡すと消えてしまう)。
+   * **タブを表示するのは買い目を取得できたときのみ** なので、取得できないときは
+   * 呼び出し側が出走馬一覧を単独で描画すること (ここに渡しても表示されない)。
    */
   entriesTab?: ReactNode;
 }
@@ -226,11 +226,11 @@ export function RecommendationsCard({
   payouts = [],
   entriesTab,
 }: RecommendationsCardProps) {
-  // 1 点あたりの金額。賭け金は必ずこの倍数なので、点数は stake / unit で戻せる。
+  // 1 点あたりの金額。賭け金は必ずこの倍数なので、点数は stake / unit で求められる。
   const unit = data?.stake_unit || 100;
   return (
-    // 罫線を持たない。RaceDetail ではこの節がレース概要の面の直後に来るので、
-    // 線を引くと面の下端と罫線が二重になる。区切りは余白と見出しが持つ。
+    // 罫線は引かない。RaceDetail ではこの節がレース概要の面の直後に来るため、
+    // 線を引くと面の下端と罫線が二重になる。区切りは余白と見出しで示す。
     <Card className="pt-6">
       <CardHeader>
         <SectionHeading>推奨買目</SectionHeading>
@@ -239,8 +239,8 @@ export function RecommendationsCard({
         {overrides != null && onOverridesChange != null && (
           <>
             <RecommendationParamsBar value={overrides} onChange={onOverridesChange} />
-            {/* 買い方は「買う馬券」の直下に置く。何を買うかを決めたすぐ後に
-                「どういう条件で買うのか」を読めるようにする。 */}
+            {/* 買い方は「買う馬券」の直下に置く。何を買うかを決めた直後に、
+                「どういう条件で買うのか」を読めるようにするため。 */}
             <BettingRuleDetails />
           </>
         )}
@@ -251,7 +251,7 @@ export function RecommendationsCard({
             message="推奨買目を取得できません"
             description={
               isServiceUnavailableError(error)
-                ? 'active モデルが見つかりません。Models 画面から train を実行してください。'
+                ? 'active モデルが見つかりません。Models 画面で再学習を実行してください。'
                 : isNotFoundError(error)
                   ? 'このレースの推奨買目はありません。'
                   : formatErrorMessageSync(error)
@@ -261,18 +261,18 @@ export function RecommendationsCard({
           <EmptyState
             icon={Wallet}
             message="このレースの買い目がありません"
-            description="オッズが取れないか、買う馬券の設定で絞り込まれています。"
+            description="オッズを取得できないか、買う馬券の設定で候補が除外されています。"
           />
         ) : (
           <>
-            {/* 出馬表を先頭かつ既定にする。まず何が走るかを見て、それから
-                買い目に進むのが読む順序。 */}
+            {/* 出馬表を先頭に置き、既定のタブにする。まず出走馬を確認し、それから
+                買い目に進むのが読む順序のため。 */}
             <Tabs defaultValue={entriesTab != null ? 'entries' : 'detail'}>
               <TabsList>
                 {entriesTab != null && <TabsTrigger value="entries">出馬表</TabsTrigger>}
                 <TabsTrigger value="detail">1 点ずつ</TabsTrigger>
                 <TabsTrigger value="purchase">購入用</TabsTrigger>
-                {/* 結果が出ているレースだけ。買い目と同じ場所で振り返れるようにする */}
+                {/* 結果が出ているレースでのみ表示する。買い目と同じ場所で振り返れるようにする */}
                 {payouts.length > 0 && <TabsTrigger value="review">答え合わせ</TabsTrigger>}
               </TabsList>
 
@@ -303,13 +303,13 @@ export function RecommendationsCard({
                   <TableHead>組合せ</TableHead>
                   <TableHead
                     className="text-right"
-                    title="その買い目が当たる確率。単勝=1着 / 複勝=3着以内 / 連系=その組合せ。買う順序はこれで決めている"
+                    title="その買い目が当たる確率。単勝=1着 / 複勝=3着以内 / 連系=その組合せ。買う順序はこの値で決まる"
                   >
                     確信度
                   </TableHead>
                   <TableHead
                     className="text-right"
-                    title="同じ確信度を、確率専用モデルが答えたもの。複勝を買うかと厚みはこれで決める。連系はもともと確率モデルが出しているので「同じ」と表示する"
+                    title="同じ確信度を、確率専用モデルで算出した値。複勝を買うかどうかと点数はこの値で決まる。連系の確信度はもともと確率モデルが算出しているため、「同じ」と表示する"
                   >
                     確率モデル
                   </TableHead>
@@ -322,7 +322,7 @@ export function RecommendationsCard({
                   </TableHead>
                   <TableHead
                     className="text-right text-subtle-foreground"
-                    title="参考値。確信度 × オッズ。買う / 買わないの判定には使っていない (使うと大穴に寄り、実測で回収率が落ちる)"
+                    title="参考値。確信度 × オッズ。買う / 買わないの判定には使用していない (使用すると大穴に偏り、実測で回収率が低下する)"
                   >
                     参考 EV
                   </TableHead>
@@ -342,10 +342,10 @@ export function RecommendationsCard({
                       <TableCell className="text-right">{formatPercent(c.confidence)}</TableCell>
                       <TableCell className="text-right tabular-nums">
                         {isComboBetType(c.bet_type) ? (
-                          // 連系の確信度は確率モデルが直接出したもの。左の列と同じ値
+                          // 連系の確信度は確率モデルが直接算出したもので、左の列と同じ値
                           <span
                             className="text-subtle-foreground"
-                            title="連系の確信度は確率モデルが直接出しているので、左と同じ数字です"
+                            title="連系の確信度は確率モデルが直接算出しているため、左の列と同じ値です"
                           >
                             同じ
                           </span>

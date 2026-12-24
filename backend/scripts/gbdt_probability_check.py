@@ -1,24 +1,25 @@
-"""LightGBM の勝率が、市場 (1/オッズ) より正しいかを測る。
+"""LightGBM の勝率が、市場 (1/オッズ) より正確かを評価する。
 
-**回収率は見ない。確率だけを見る。** 理由:
+**回収率は評価せず、確率のみを評価する。** 理由:
 
-1 を超えるには「市場が間違っているところだけ買う」しかない。全レース買えば控除率
-(単勝 20%) に算術的に負ける。そして選別するには「自分の確率が市場より正しい」と
-言えなければならない。いまの active はそれが言えない — 本命の win_prob と勝敗の
-相関が 0.073、市場 (1/オッズ) は 0.354。ROI 志向の損失は順序しか最適化しないため。
+回収率が 1 を超えるには「市場の評価が誤っている馬だけを買う」しかない。全レースを
+買えば、計算上、控除率 (単勝 20%) の分だけ損失になる。そして選別するには「自分の
+確率が市場より正確」と言えなければならないが、現在の active はこれを満たさない。
+本命の win_prob と勝敗の相関は、市場 (1/オッズ) の 0.354 に対して 0.073 である。
+ROI 志向の損失は順序しか最適化しないため。
 
-だからここで測るのは log-loss だけ。ROI は seed 間で ±0.11 も動いて、この規模では
-0.02〜0.05 の効果を解像できない (2026-09-02 の A/B 4 本で確認)。log-loss は安定して
-いるので、少ない試行で判定できる。
+そのため、ここで計測するのは log-loss のみとする。ROI は seed 間で ±0.11 変動し、
+この規模では 0.02〜0.05 の効果を検出できない (2026-09-02 の A/B 4 本で確認)。
+log-loss は安定しているため、少ない試行で判定できる。
 
-出す数字:
+出力する値:
   field NLL   レース内で正規化した勝率の -log p(勝ち馬)。真の proper scoring rule
   top NLL     モデルの本命 1 頭についての二値 NLL。backtest の log_loss と同じ量
               (CLAUDE.md 記載の active 0.574 / 市場 0.483 と直接比べられる)
   corr        本命の予測確率と実際の勝敗の相関 (active 0.073 / 市場 0.354)
 
-odds あり / なしの 2 本を出す。**なし** の方が本題で、市場を見ずに市場を上回れるか
-= 独立な情報を持っているか、を測る。あり は上限の目安。
+odds あり / なしの 2 本を出力する。主な検証対象は **なし** で、市場のオッズを使用せずに
+市場を上回れるか、つまり独立した情報を持っているかを評価する。あり は上限の目安。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.gbdt_probability_check
@@ -57,7 +58,7 @@ def _split(frame: pd.DataFrame, train_end: str, valid_end: str):
 
 
 def _prepare(frame: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
-    """LightGBM に渡す X。カテゴリは category dtype にして native 扱いさせる。"""
+    """LightGBM に渡す X。カテゴリは category dtype に変換し、LightGBM に直接処理させる。"""
     x = frame[cols].copy()
     for c in cols:
         if c in CATEGORICAL_FEATURES:
@@ -66,13 +67,13 @@ def _prepare(frame: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
 
 
 def _race_normalised(frame: pd.DataFrame, raw: np.ndarray) -> pd.Series:
-    """per-horse スコアをレース内で合計 1 に正規化する。"""
+    """馬ごとのスコアをレース内で合計 1 に正規化する。"""
     s = pd.Series(np.clip(raw, _EPS, None), index=frame.index)
     return s / s.groupby(frame["race_id"]).transform("sum")
 
 
 def _market_probs(frame: pd.DataFrame) -> pd.Series:
-    """1/オッズ をレース内で正規化した市場の勝率 (控除率を割り戻した形)。"""
+    """1/オッズ をレース内で正規化した市場の勝率 (控除率の影響を除いた値)。"""
     inv = 1.0 / frame["odds_win"].clip(lower=1.0)
     return _race_normalised(frame, inv.to_numpy())
 
@@ -80,9 +81,9 @@ def _market_probs(frame: pd.DataFrame) -> pd.Series:
 def _scores(frame: pd.DataFrame, probs: pd.Series, label: str, market: pd.Series) -> dict:
     """field NLL / top NLL / corr と、レースごとの市場との差を返す。
 
-    top NLL は **同じ馬 (モデルの本命) について model と市場の両方を測る**。
-    各モデルが自分の本命を採点すると別々の馬を比べることになり、意味を持たない。
-    backtest の log_loss / market_log_loss も同じ組み方をしている。
+    top NLL は **同じ馬 (モデルの本命) についてモデルと市場の両方を評価する**。
+    それぞれが自分の本命を評価すると、別々の馬を比較することになり、意味を持たない。
+    backtest の log_loss / market_log_loss も同じ方法で算出している。
     """
     won = (frame["finish_position"] == 1).to_numpy()
     p = probs.to_numpy()
@@ -91,12 +92,12 @@ def _scores(frame: pd.DataFrame, probs: pd.Series, label: str, market: pd.Series
     field, field_mkt, top, top_mkt, corr_p, corr_y, keys = [], [], [], [], [], [], []
     for race_id, idx in frame.groupby("race_id", sort=False).indices.items():
         w = won[idx]
-        if w.sum() != 1:  # 同着・着順欠損のレースは確率評価から外す
+        if w.sum() != 1:  # 同着・着順欠損のレースは確率評価から除外する
             continue
         pi, mi = p[idx], m[idx]
         field.append(-math.log(max(float(pi[w][0]), _EPS)))
         field_mkt.append(-math.log(max(float(mi[w][0]), _EPS)))
-        j = int(np.argmax(pi))  # モデルの本命。市場も**この馬**で測る
+        j = int(np.argmax(pi))  # モデルの本命。市場も**この馬**で評価する
         q = min(max(float(pi[j]), _EPS), 1 - _EPS)
         qm = min(max(float(mi[j]), _EPS), 1 - _EPS)
         top.append(-math.log(q if w[j] else 1 - q))
@@ -119,12 +120,12 @@ def _scores(frame: pd.DataFrame, probs: pd.Series, label: str, market: pd.Series
 
 
 def _slices(frame: pd.DataFrame, diff: pd.Series) -> None:
-    """市場に勝てる部分集合があるか。diff = model NLL - market NLL (負なら勝ち)。"""
+    """市場を上回る部分集合があるか。diff = model NLL - market NLL (負ならモデルが上)。"""
     fav = frame.loc[frame.groupby("race_id")["odds_win"].idxmin()].set_index("race_id")
     fav = fav.loc[fav.index.intersection(diff.index)]
     d = diff.loc[fav.index]
 
-    print("\n市場との差 (負 = モデルが上) を切り口ごとに:")
+    print("\n条件別の市場との差 (負 = モデルが上):")
     bands = pd.cut(fav["odds_win"], [0, 2, 3, 5, 10, 1e9],
                    labels=["1番人気 〜2.0", "〜3.0", "〜5.0", "〜10.0", "10.0〜"])
     for name, g in d.groupby(bands, observed=True):
@@ -173,7 +174,7 @@ def main() -> int:
         y_va = (valid["finish_position"] == 1).astype(int)
         booster = lgb.train(
             {
-                "objective": "binary",      # proper scoring rule。順序だけでなく確率を合わせる
+                "objective": "binary",      # proper scoring rule。順序だけでなく確率も最適化する
                 "metric": "binary_logloss",
                 "learning_rate": 0.03,
                 "num_leaves": 63,
@@ -201,8 +202,8 @@ def main() -> int:
     print(
         "\nfield NLL = レース内で正規化した勝率の -log p(勝ち馬)。小さいほど良い。"
         "\ntop NLL   = **モデルの本命 1 頭**についての二値 NLL。(市場) 列は同じ馬を"
-        " 1/オッズ で採点したもの。backtest の log_loss / market_log_loss と同じ組み方で、"
-        " 別々の馬を比べないようにしている。"
+        " 1/オッズ で評価した値。backtest の log_loss / market_log_loss と同じ方法で、"
+        " 別々の馬の比較になることを避けている。"
         "\ncorr      = 本命の予測確率と勝敗の相関 (active 0.073 / 市場 0.354)。"
     )
     for r in rows:

@@ -11,7 +11,7 @@ vi.mock('../lib/api', () => ({
   createBet: vi.fn(),
   createBetsBulk: vi.fn(),
   fetchRecommendations: vi.fn(),
-  // 買い方の折り畳み (BettingRuleDetails) がオッズ下限・複勝の下限を出すのに使う
+  // 買い方の折り畳み (BettingRuleDetails) がオッズ下限・複勝の下限の表示に使用する
   fetchSettings: vi.fn().mockResolvedValue({ win_min_odds: 1.1, place_min_hit_prob: 0.6 }),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
   formatErrorMessageSync: vi.fn().mockReturnValue('エラーが発生しました'),
@@ -27,7 +27,7 @@ import {
 } from '../lib/api';
 
 beforeEach(() => {
-  // 呼び出し回数と、テスト個別で true にした判定がリークしないようリセット
+  // 呼び出し回数と、個別のテストで true にした判定がリークしないようリセットする
   vi.clearAllMocks();
   vi.mocked(isNotFoundError).mockReturnValue(false);
   vi.mocked(isServiceUnavailableError).mockReturnValue(false);
@@ -135,11 +135,11 @@ describe('RecommendationsCard', () => {
     );
 
     expect(screen.getByText('推奨買目')).toBeInTheDocument();
-    // 券種名は買い方の折り畳みにも出るので、買い目の表に限定して探す
+    // 券種名は買い方の折り畳みにも表示されるため、買い目の表に限定して探す
     const table = screen.getByRole('table', { name: '推奨買目の一覧' });
     expect(within(table).getByText('単勝')).toBeInTheDocument();
     expect(within(table).getByText('馬連')).toBeInTheDocument();
-    // 買い目は枠色の馬番チップで描かれるので、元の文字列は title で持つ
+    // 買い目は枠色の馬番チップで描画されるため、元の文字列は title で保持する
     expect(screen.getByTitle('1')).toBeInTheDocument();
     expect(screen.getByTitle('1-2')).toBeInTheDocument();
   });
@@ -188,7 +188,7 @@ describe('RecommendationsCard', () => {
     );
 
     expect(
-      screen.getByText('active モデルが見つかりません。Models 画面から train を実行してください。')
+      screen.getByText('active モデルが見つかりません。Models 画面で再学習を実行してください。')
     ).toBeInTheDocument();
   });
 
@@ -279,7 +279,7 @@ describe('RecommendationsCard', () => {
       />
     );
 
-    // ユーザがあえて 1200 円に変更（推奨 500 だけど勝負試したい等）
+    // ユーザが意図的に 1200 円へ変更する（推奨の 500 円より多く賭けたい場合など）
     const inputs = screen.getAllByLabelText('賭け金 (円, 100 円単位)');
     fireEvent.change(inputs[0], { target: { value: '1200' } });
 
@@ -541,7 +541,7 @@ describe('RecommendationsCard', () => {
     expect(screen.getByText('推定')).toBeInTheDocument();
   });
 
-  it('購入用タブは連系を流し/ボックスにまとめ、開くと 1 点ずつ出す', async () => {
+  it('購入用タブは連系を流し/ボックスにまとめ、開くと 1 点ずつ表示する', async () => {
     const user = userEvent.setup();
     const data: RecommendationsResponse = {
       ...mockData,
@@ -585,13 +585,13 @@ describe('RecommendationsCard', () => {
     expect(screen.getByText('軸から')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'すべて開く' })).toBeInTheDocument();
 
-    // 開くまでは 1 点ずつの購入 UI を出さない
+    // 開くまでは 1 点ずつの購入 UI を表示しない
     expect(screen.queryByRole('button', { name: '買う' })).not.toBeInTheDocument();
     await user.click(screen.getByText('軸1頭流し'));
     expect(await screen.findAllByRole('button', { name: '買う' })).toHaveLength(2);
   });
 
-  it('購入用タブは賭ける点だけを合計する (stake=0 は入れない)', async () => {
+  it('購入用タブは賭ける点のみを合計する (stake=0 は含めない)', async () => {
     const user = userEvent.setup();
     wrap(
       <RecommendationsCard
@@ -663,7 +663,7 @@ describe('RecommendationsCard', () => {
     });
   });
 
-  it('確信度を券種横断の列として出す (単勝=1着 / 複勝=3着以内 / 連系=組合せ的中)', async () => {
+  it('確信度を券種横断の列として表示する (単勝=1着 / 複勝=3着以内 / 連系=組合せ的中)', async () => {
     const data: RecommendationsResponse = {
       ...mockData,
       candidates: [
@@ -720,9 +720,9 @@ describe('RecommendationsCard', () => {
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
   });
 
-  it('予算・候補数・オッズの出所は本文に出さない', async () => {
-    // 買い目そのものが主役なので、前提の数字を上に積むと表が下へ押しやられる。
-    // 予算はレースごとの条件バーで、オッズの出所は各行のバッジで分かる。
+  it('予算・候補数・オッズの出所は本文に表示しない', async () => {
+    // 画面の中心は買い目であり、前提の数値を上に並べると買い目の表が下にずれる。
+    // 予算はレースごとの条件バーで、オッズの出所は各行のバッジで確認できる。
     wrap(
       <RecommendationsCard
         raceId="202406010101"

@@ -50,9 +50,9 @@ class RaceSummary(BaseModel):
 class PayoutEntry(BaseModel):
     """確定払戻 1 行 (100 円あたり)。
 
-    答え合わせで **推奨買目を全部買った場合** を計算するために返す。単勝だけを
-    races.payout_win で見ていたときは、実際に推奨している複勝・連系の結果が
-    画面に出なかった。
+    答え合わせで **推奨買い目をすべて買った場合** の収支を計算するために返す。
+    races.payout_win で単勝のみを参照していたときは、実際に推奨している複勝・連系の
+    結果が画面に表示されなかった。
     """
 
     bet_type: str
@@ -96,10 +96,10 @@ class CombinationPredictions(BaseModel):
 
 
 class RaceInfoCoverageOut(BaseModel):
-    """このレースについて手元にどれだけ情報があるか。
+    """このレースについて、予想に使用できる情報がどれだけあるか。
 
-    出走馬全員が初出走 (新馬戦など) だと履歴特徴が全滅し、枠順・馬体重・騎手・血統・
-    オッズだけの予想になる。同じモデルでも入力の質が別物なので画面で明示する。
+    出走馬がすべて初出走 (新馬戦など) の場合は履歴特徴を使用できず、枠順・馬体重・騎手・
+    血統・オッズのみの予想になる。同じモデルでも入力の質が大きく異なるため、画面で明示する。
     """
 
     n_runners: int
@@ -118,11 +118,11 @@ class PredictionResponse(BaseModel):
 
 
 class GradedRace(BaseModel):
-    """カレンダーのセルに出す重賞 1 本分。
+    """カレンダーのセルに表示する重賞 1 レース分。
 
-    G3 以上は「その日に何があるか」を決める情報なので、1 日に何本あっても
-    全部出す (最大 4 本の日がある)。格が読めないと重みが分からないため
-    ``race_class`` を必ず添える。
+    G3 以上はその日の主要なレースを示す情報のため、1 日に何レースあっても
+    すべて表示する (最大 4 レースの日がある)。格が分からないと重要度を判断
+    できないため、``race_class`` を必ず含める。
     """
 
     race_id: str
@@ -132,40 +132,40 @@ class GradedRace(BaseModel):
 
 
 class CalendarDay(BaseModel):
-    """カレンダー 1 日分の取込状況。
+    """カレンダー 1 日分の取り込み状況。
 
-    「どの日のデータが手元にあるか」を月表示で示すためのサマリ。
+    「どの日のデータを取り込み済みか」を月表示で示すためのサマリ。
     race_count は取り込んだレース数、result_count は着順が確定している
-    レース数 (= 結果まで取り込めている数)。両者が一致していれば完了、
-    result_count が 0 なら出馬表だけ取れている状態。
+    レース数 (= 結果まで取り込み済みの数)。両者が一致していれば完了、
+    result_count が 0 なら出馬表のみ取り込み済みの状態。
     """
     date: str
     race_count: int
     result_count: int
     courses: list[str]
-    #: その日の G3 以上。格上から並び、同格は race_id 順 = 開催場コード →
-    #: レース番号 (レース番号順ではない。同格が 2 場にあると場ごとに固まる)。
-    #: 無い日は空。
+    #: その日の G3 以上。格の高い順に並び、同格は race_id 順 = 開催場コード →
+    #: レース番号 (レース番号順ではない。同格が 2 場にあると場ごとにまとまる)。
+    #: 該当するレースが無い日は空。
     graded: list[GradedRace] = []
-    # その日の主要レース (重賞に限らない)。graded が空の日にセルへ 1 つだけ出す用。
+    # その日の主要レース (重賞に限らない)。graded が空の日に、セルへ 1 レースのみ表示する。
     highlight_race_id: str | None = None
     highlight_name: str | None = None
     highlight_class: str | None = None
 
 
 class CalendarResponse(BaseModel):
-    """期間内で 1 レース以上取り込めている日だけを返す (無い日は含めない)。"""
+    """期間内で 1 レース以上取り込み済みの日のみを返す (無い日は含めない)。"""
     days: list[CalendarDay]
 
 
 class DataCoverage(BaseModel):
-    """取込済みデータ全体の状況。「何がどこまで入っているか」の一望用。"""
+    """取り込み済みデータ全体の状況。何をどこまで取り込んだかの一覧に使用する。"""
     first_date: str | None
     last_date: str | None
     race_count: int
     result_count: int
     entry_count: int
-    # 直近 30 日 / 90 日に開催日が何日あり、そのうち何日取り込めているか
+    # 直近 30 日 / 90 日に開催日が何日あり、そのうち何日を取り込み済みか
     recent_days_with_data: int
     recent_days_span: int
 
@@ -175,13 +175,13 @@ class TopHorse(BaseModel):
     post_position: int | None
     horse_name: str | None
     win_prob: float
-    # 表示用。EV は買う/買わないの判定には使わない (docs/ai-model.md「推奨ベットルール」)。
+    # 表示用。EV は買う/買わないの判定には使用しない (docs/ai-model.md「推奨ベットルール」)。
     odds_win: float | None = None
     win_ev: float | None = None
 
 
 class RacePredictionSummary(BaseModel):
-    """1 レース分の top-N 馬情報。entries が無い or モデル無しは top_horses=[]。"""
+    """1 レース分の top-N 馬情報。entries またはモデルが無い場合は top_horses=[]。"""
     top_horses: list[TopHorse]
 
 
@@ -189,7 +189,7 @@ class BulkPredictionsResponse(BaseModel):
     """GET /api/predictions/bulk レスポンス。
 
     race_id → RacePredictionSummary のマップ。
-    active モデルが無い場合は全 race を空の RacePredictionSummary で返す。
+    active モデルが無い場合は、すべての race に空の RacePredictionSummary を返す。
     """
     predictions: dict[str, RacePredictionSummary]
 
@@ -199,11 +199,11 @@ class BulkPredictionsResponse(BaseModel):
 class MetricsSummary(BaseModel):
     """Dashboard の KPI。
 
-    `source` は数字の出所で、これが無いと画面のラベルが嘘になる:
-      - "backtest" … `backtest --persist` が実運用の賭けルールで測った実測。
-      - "training" … 学習ループが test split で測った値。**複勝的中率は別量**
+    `source` は数値の出所で、これが無いと画面のラベルが実際の値と食い違う:
+      - "backtest" … `backtest --persist` が実運用の賭けルールで計測した実測値。
+      - "training" … 学習ループが test split で計測した値。**複勝的中率は定義が異なる**
         (backtest=上位3頭のうち1頭以上が3着以内 / training=予想1位が3着以内。
-        実測 0.885 vs 0.503)。
+        実測値はそれぞれ 0.885 と 0.503)。
     """
 
     ndcg1: float | None
@@ -212,8 +212,8 @@ class MetricsSummary(BaseModel):
     place_hit: float | None
     payback_win: float | None
     payback_place: float | None
-    # 本命の二値 log-loss と、市場 (1/オッズ) の同じ量。小さいほど良い。
-    # 確率の質はこれで見る (回収率よりノイズに強い proper scoring rule)。
+    # 本命の二値 log-loss と、市場 (1/オッズ) の同じ指標。小さいほど良い。
+    # 確率の質はこの指標で評価する (回収率よりノイズに強い proper scoring rule)。
     log_loss: float | None
     market_log_loss: float | None
     n_races: int | None
@@ -246,7 +246,7 @@ class ModelMeta(BaseModel):
     metrics: dict[str, Any] | None
     is_active: bool
     #: 確率モデル (複勝の確信度 / 連系の確率) として設定されているか。
-    #: active とは別の役割で、両方 True になることもありうる。
+    #: active とは別の役割で、両方が True になることもある。
     is_probability_model: bool = False
 
 
@@ -297,11 +297,11 @@ class SettingsResponse(BaseModel):
     scraper_stopped: bool
     race_budget: int
     probability_model_path: str | None = None
-    #: 複勝を買う下限。確率モデルが本命に付けた **3 着内率**。
-    #: 旧 `place_min_confidence` (1 着確率・0.30) とは目盛りが違う。
+    #: 複勝を買う下限。本命に対して確率モデルが算出した **3 着内率** で指定する。
+    #: 旧 `place_min_confidence` (1 着確率・0.30) とは尺度が異なる。
     place_min_hit_prob: float = 0.60
-    #: 連系を買う的中確率の下限 (券種ごと)。線を超えた買い目だけを買うので、
-    #: **買う点数がレースごとに変わる** (確信度の高いレースほど深く買う)。
+    #: 連系を買う的中確率の下限 (券種ごと)。下限を超えた買い目のみを買うため、
+    #: **買う点数がレースごとに変わる** (確信度の高いレースほど点数が増える)。
     combo_min_hit_prob: dict[str, float] = {}
 
 
@@ -320,7 +320,7 @@ class SettingsUpdate(BaseModel):
     @field_validator("place_min_hit_prob")
     @classmethod
     def place_hit_prob_in_range(cls, v: float | None) -> float | None:
-        # 確率なので 0〜1。0 なら実質フィルタ無効。
+        # 確率のため 0〜1。0 の場合、フィルタは実質的に無効。
         if v is not None and not (0.0 <= v <= 1.0):
             raise ValueError("place_min_hit_prob は 0.0〜1.0 の範囲で指定してください")
         return v
@@ -328,7 +328,7 @@ class SettingsUpdate(BaseModel):
     @field_validator("combo_min_hit_prob")
     @classmethod
     def combo_floor_in_range(cls, v: dict[str, float] | None) -> dict[str, float] | None:
-        # 確率なので 0〜1。空 dict は「下限なし」= 上限点数まで買う。
+        # 確率のため 0〜1。空 dict は「下限なし」= 上限点数まで買う。
         if v is None:
             return v
         for bet_type, prob in v.items():
@@ -368,7 +368,7 @@ _RACE_ID_RE = re.compile(r"^\d{12}$")
 class ScraperRunShutubaRequest(BaseModel):
     """POST /api/scraper/run_shutuba リクエストボディ。
 
-    date か race_ids のいずれか必須。両方指定した場合は race_ids 優先（CLI 仕様と一致）。
+    date か race_ids のいずれかが必須。両方を指定した場合は race_ids を優先する（CLI の仕様と同じ）。
     """
     date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD")
     race_ids: list[str] | None = Field(default=None, description="12 桁 race_id のリスト")
@@ -393,8 +393,8 @@ class ScraperRunShutubaRequest(BaseModel):
 class ScraperRunResultsRequest(BaseModel):
     """POST /api/scraper/run_results リクエストボディ。
 
-    期間内の確定レース（結果＋確定オッズ）を未取得分だけ取り込む。from/to を指定すれば
-    その範囲、未指定なら直近 days 日（昨日まで）。今日は未確定のため自動除外される。
+    期間内の確定レース（結果と確定オッズ）のうち、未取得分のみを取り込む。対象は from/to を
+    指定すればその範囲、未指定なら直近 days 日（昨日まで）。当日は未確定のため自動的に除外される。
     """
     from_: str | None = Field(
         default=None, alias="from", pattern=r"^\d{4}-\d{2}-\d{2}$", description="開始日 YYYY-MM-DD"
@@ -421,7 +421,7 @@ class DiscoverThisWeekendRaceIdsResponse(BaseModel):
     race_ids: list[str]
     saturday_date: str        # YYYY-MM-DD
     sunday_date: str          # YYYY-MM-DD
-    total_kaisai_days_probed: int  # 発見した unique 開催日キー (race_id[:10]) 数
+    total_kaisai_days_probed: int  # 検出した一意の開催日キー (race_id[:10]) の数
     discovered_at: str        # ISO 8601
 
 
@@ -463,9 +463,9 @@ class BetComboIn(BaseModel):
 class BetRecordBulkIn(BaseModel):
     """POST /api/bets/bulk リクエストボディ。
 
-    流し / ボックス / フォーメーション など 1 つの買い方を、展開後の各点
+    流し / ボックス / フォーメーションなど一つの買い方を、展開後の各点
     (combo, stake) のリストとして受け取り、1 トランザクションでまとめて登録する。
-    各点は独立した bet_record として保存し、それぞれ即時突合せを試みる。
+    各点は独立した bet_record として保存し、それぞれその場で結果との照合を試みる。
     """
     race_id: str
     bet_type: BetType
@@ -498,13 +498,13 @@ class BetRecordOut(BaseModel):
     payout: int | None
     profit: int | None
     notes: str | None
-    #: この買い目が出たときの条件 (買い目を決めたモデル・確率モデルの有無・
-    #: 確信度のしきい値など)。0014 より前の記録は None。
+    #: この買い目を登録した時点の条件 (買い目を決めたモデル・確率モデルの有無・
+    #: 確信度のしきい値など)。migration 0014 より前の記録は None。
     conditions: dict | None = None
 
 
 class BetRecordList(BaseModel):
-    """GET /api/bets リストレスポンスラッパー。"""
+    """GET /api/bets の一覧レスポンスのラッパー。"""
     total: int
     items: list[BetRecordOut]
 
@@ -514,8 +514,8 @@ class BetRecordList(BaseModel):
 class BetSummary(BaseModel):
     """GET /api/bets/summary レスポンス。
 
-    - range_from / range_to は settled_at（確定日）期間を示す。
-    - 期間フィルタは settled_at ベース。未確定（pending）bet は期間指定時に除外される。
+    - range_from / range_to は settled_at（確定日）の期間を示す。
+    - 期間フィルタは settled_at を基準とする。期間を指定すると未確定（pending）の bet は除外される。
     """
     total_bets: int
     settled_bets: int

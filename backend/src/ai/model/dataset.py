@@ -50,13 +50,13 @@ class RaceDataset(Dataset):
         self.label_col = label_col
         self.time_col = time_col
         # odds-at-scoring head 用の標準化済み odds 列。空 (exclude-odds) なら
-        # odds_features キーを足さず forward は ability-only で評価する。
+        # odds_features キーを追加せず、forward は ability-only で評価する。
         self.odds_feature_cols = [c for c in (odds_feature_cols or []) if c in frame.columns]
         # Raw (un-standardised) 単勝 odds for the betting-return losses.  Kept as
         # a separate non-feature column so NNPreprocessor never standardises it.
         self.odds_col = odds_col
         # 複勝の実現リターン (払戻/100、3 着圏外は 0.0)。単勝と同じく **標準化しない**
-        # 非特徴列として通す。複勝の回収率損失 (place_growth) が使う。
+        # 非特徴列として渡す。複勝の回収率損失 (place_growth) で使用する。
         self.place_ret_col = place_ret_col
         # per-race 履歴エンコーダ用の系列キャッシュ。None なら履歴系列を付与しない。
         self.history_cache = history_cache
@@ -115,8 +115,8 @@ class RaceDataset(Dataset):
     def _history_for_race(self, race: pd.DataFrame) -> tuple[torch.Tensor, torch.Tensor]:
         """Build [n_horses, L_max, Hf] normalized history + [n_horses] lengths.
 
-        過去走 0 件の馬は length=0 (history_seq は zero 行)。raw トークンを
-        train fit の (mean, std) で標準化し NaN→0。
+        過去走 0 件の馬は length=0 (history_seq は zero 行)。raw トークンを、
+        train で fit した (mean, std) で標準化し、NaN は 0 にする。
         """
         cache = self.history_cache
         assert cache is not None

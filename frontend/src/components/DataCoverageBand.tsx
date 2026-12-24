@@ -5,10 +5,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { formatCount, formatDate, formatPercent } from '@/lib/formatters';
 
 /**
- * 取込済みデータの状況を 1 行で出す。
+ * 取込済みデータの状況を 1 行で表示する。
  *
- * 「どこからどこまで、何レース入っていて、結果まで取れているのはどれだけか」が
- * 分からないと、予想が古いデータで出ているのか判断できない。
+ * 取込期間、レース数、結果まで取得できている件数が分からないと、
+ * 予想が古いデータに基づくものかどうかを判断できない。
  */
 export function DataCoverageBand() {
   const { data, isPending, isError } = useDataCoverage();

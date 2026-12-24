@@ -25,7 +25,7 @@ function isFinite(value: number | null | undefined): value is number {
 }
 
 /**
- * 小数 3 桁固定でランキングスコア・回収率の表示に使う。
+ * 小数 3 桁固定。ランキングスコア・回収率の表示に使用する。
  * NaN / Infinity / null / undefined は PLACEHOLDER。
  */
 export function formatScore(value: number | null | undefined, digits = 3): string {
@@ -35,7 +35,7 @@ export function formatScore(value: number | null | undefined, digits = 3): strin
 
 /**
  * 回収率・倍率系。「1.05」「0.882」のように小数 2 桁固定。
- * 1.0 が損益分岐なのでそれが直感的に読める桁数。
+ * 損益分岐の 1.0 との差が直感的に読み取れる桁数にしている。
  */
 export function formatRatio(value: number | null | undefined, digits = 2): string {
   if (!isFinite(value)) return PLACEHOLDER;
@@ -70,8 +70,8 @@ export function formatYen(value: number | null | undefined): string {
 }
 
 /**
- * 符号つきの金額。**損益はプラスかマイナスかが情報**なので符号を必ず出す。
- * マイナスはハイフンではなく U+2212 (−) を使い、桁区切りと見分けやすくする。
+ * 符号つきの金額。**損益はプラスかマイナスかが重要**なため、符号を必ず表示する。
+ * マイナスにはハイフンではなく U+2212 (−) を使用し、桁区切りと見分けやすくする。
  */
 export function formatSignedYen(value: number | null | undefined): string {
   if (!isFinite(value)) return PLACEHOLDER;
@@ -102,8 +102,8 @@ export function formatDateTime(iso: string | null | undefined): string {
 }
 
 /**
- * 「2024-12-28」のような日付のみ表示。
- * ISO 文字列を受けたら頭 10 文字を取る。
+ * 「2024-12-28」のように日付のみを表示する。
+ * ISO 文字列を受け取った場合は先頭 10 文字を返す。
  */
 export function formatDate(value: string | null | undefined): string {
   if (!value || typeof value !== 'string' || value.length < 10) return PLACEHOLDER;

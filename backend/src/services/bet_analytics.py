@@ -1,9 +1,9 @@
-"""Bet record aggregation logic (pure, DB/HTTP 非依存).
+"""Bet record aggregation logic (純粋関数のみ、DB/HTTP に非依存).
 
 api/routers/bets.py から集計アルゴリズムを切り出したもの。
-- 入力は読み出し済みの BetRecord シーケンス（SQL は呼び出し側 router が担当）。
-- 戻り値は素の dict / list[dict]。api.schemas には依存しない（依存方向 api → services を保つ）。
-- 期間フィルタは settled_at（確定日）ベースという呼び出し側の規約をそのまま受ける。
+- 入力は取得済みの BetRecord のシーケンス（SQL の実行は呼び出し側の router が担当）。
+- 戻り値は dict / list[dict]。依存方向 api → services を保つため、api.schemas には依存しない。
+- 期間フィルタは、呼び出し側の規約に従い settled_at（確定日）を基準とする。
 """
 
 from __future__ import annotations
@@ -28,8 +28,8 @@ def apply_bet_filters(
 ) -> sa.Select:
     """集計エンドポイント共通の WHERE 句。
 
-    期間フィルタは settled_at（確定日）ベース。settled_at IS NULL の bet（未確定）は
-    from/to 指定時に除外される。
+    期間フィルタは settled_at（確定日）を基準とする。from/to を指定した場合、
+    未確定の bet（settled_at IS NULL）は除外される。
     """
     if from_ is not None:
         stmt = stmt.where(BetRecord.settled_at >= from_)
@@ -44,9 +44,9 @@ def apply_bet_filters(
 
 
 def summarize(records: Sequence[BetRecord]) -> dict:
-    """累計損益サマリを集計する。
+    """累計損益のサマリを集計する。
 
-    payout / profit は未確定 bet では None なので 0 として扱う。
+    未確定の bet は payout / profit が None のため、0 として扱う。
     """
     total_bets = len(records)
     settled = [r for r in records if r.settled_at is not None]
@@ -85,7 +85,7 @@ def _bucket_date(settled_at: str, bucket: BucketType) -> str:
 
 
 def _iter_buckets(start: datetime.date, end: datetime.date, bucket: BucketType) -> list[str]:
-    """[start, end] の範囲をカバーする bucket key を昇順に列挙する。"""
+    """[start, end] の範囲に対応する bucket key を昇順に列挙する。"""
     keys: list[str] = []
     if bucket == "day":
         cur = start
@@ -96,7 +96,7 @@ def _iter_buckets(start: datetime.date, end: datetime.date, bucket: BucketType) 
         return keys
 
     if bucket == "week":
-        # ISO 週の月曜にアラインしてから 1 週ずつ進める
+        # ISO 週の月曜日にそろえてから 1 週ずつ進める
         cur = start - datetime.timedelta(days=start.weekday())
         step = datetime.timedelta(days=7)
         while cur <= end:
@@ -104,7 +104,7 @@ def _iter_buckets(start: datetime.date, end: datetime.date, bucket: BucketType) 
             cur += step
         return keys
 
-    # month: 年月を 1 ずつインクリメント
+    # month: 1 か月ずつ進める
     year, month = start.year, start.month
     end_ym = (end.year, end.month)
     while (year, month) <= end_ym:
@@ -124,11 +124,11 @@ def timeseries_points(
 ) -> list[dict]:
     """時系列損益データの points を構築する。
 
-    - records は settled_at 昇順に並んでいること（未確定 bet は呼び出し側で除外済み）。
-    - from/to 指定時は期間内の全 bucket を 0 で初期化し、空 bucket を含む連続データを返す。
-    - cumulative_profit は前 bucket の累計を持ち越す。
+    - records は settled_at 昇順に並んでいること（未確定の bet は呼び出し側で除外済み）。
+    - from/to 指定時は、bet のない bucket も 0 で補い、期間内の全 bucket を連続データとして返す。
+    - cumulative_profit は前の bucket の累計を引き継ぐ。
     """
-    # Group by bucket key (settled_at ベース)
+    # Group by bucket key (settled_at 基準)
     data_buckets: dict[str, dict] = {}
     for r in records:
         key = _bucket_date(r.settled_at, bucket)  # type: ignore[arg-type]
@@ -188,10 +188,10 @@ def breakdown_rows(
     group_by: GroupByType,
     race_class_map: Mapping[str, str] | None = None,
 ) -> list[dict]:
-    """グルーピング別の損益ブレイクダウンを集計する。
+    """グループ別の損益の内訳を集計する。
 
-    race_class グルーピング時は race_id → race_class の辞書を race_class_map で受ける
-    （N+1 回避のため SQL 一括ロードは呼び出し側 router が担当）。
+    race_class でグループ化する場合は、race_id → race_class の辞書を race_class_map で受け取る
+    （N+1 を避けるため、SQL による一括取得は呼び出し側の router が担当）。
     """
     race_class_map = race_class_map or {}
 
@@ -201,7 +201,7 @@ def breakdown_rows(
         if group_by == "source":
             return r.source
         if group_by == "month":
-            # settled_at ベースで月集計。NULL は apply_bet_filters で除外されるが念のため
+            # settled_at を基準に月別に集計する。NULL は apply_bet_filters で除外されるが、念のため created_at で補う
             date_src = r.settled_at or r.created_at
             return date_src[:7]  # "YYYY-MM"
         # race_class: use bulk-loaded map

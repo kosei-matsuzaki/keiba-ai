@@ -12,8 +12,8 @@ from core.logging import get_logger
 logger = get_logger(__name__)
 
 # 馬 ID は日本馬が 10 桁数字 (例: 2008103552)、外国馬が 10 文字英数字 (例: 000a01b93e)。
-# /horse/ped/<id>/ や /horse/sire/<id>/ はラベル文字列が間に入るので、{10} 制約で
-# 直接マッチしない（ped は 3 文字なので 10 文字契約に合わない）。
+# /horse/ped/<id>/ や /horse/sire/<id>/ は間にラベル文字列が入るため、{10} の制約により
+# マッチしない（ped は 3 文字で、10 文字の条件を満たさない）。
 _HORSE_HREF_RE = re.compile(r"/horse/([0-9a-zA-Z]{10})/?")
 
 
@@ -29,7 +29,7 @@ class ParsedPedigree:
 def parse_horse_pedigree(html: str, horse_id: str) -> ParsedPedigree:
     """Parse pedigree page. Identifies sire and dam from blood_table tr/rowspan layout.
 
-    blood_table の典型レイアウト:
+    blood_table の典型的なレイアウト:
         行 0:           父(rowspan=N)  | 父父(rowspan=N/2) | 父父父...
         行 1:                                                | 父父母...
         ...
@@ -37,7 +37,7 @@ def parse_horse_pedigree(html: str, horse_id: str) -> ParsedPedigree:
         行 N/2:         母(rowspan=N)  | 母父              | ...
         ...
 
-    「行 0 の最初の <td> = 父」「その rowspan 番目の <tr> の最初の <td> = 母」で
+    行 0 の最初の <td> を父、父の rowspan 番目の <tr> の最初の <td> を母とみなす。
     3 代血統表（父 rowspan=4）でも 5 代（rowspan=16）でも確実に識別できる。
     """
     soup = BeautifulSoup(html, "lxml")
@@ -48,7 +48,7 @@ def parse_horse_pedigree(html: str, horse_id: str) -> ParsedPedigree:
         logger.warning("blood_table not found for horse %s", horse_id)
         return result
 
-    # blood_table は <tr> + <td rowspan> による世代構造。レイアウトの典型:
+    # blood_table は <tr> + <td rowspan> で世代を表す。典型的なレイアウト:
     #
     #   行 0:    父(rowspan=N) | 父父(rowspan=N/2) | 父父父...
     #   行 1:                                       | 父父母...
@@ -56,8 +56,8 @@ def parse_horse_pedigree(html: str, horse_id: str) -> ParsedPedigree:
     #   行 N/2:  母(rowspan=N) | 母父              | ...
     #   ...
     #
-    # 「最初の <tr> の最初の <td> = 父」「その rowspan 番目の <tr> の最初の
-    # <td> = 母」というロジックで、3 代 (父 rowspan=4) でも 5 代 (rowspan=16) でも
+    # 最初の <tr> の最初の <td> を父、父の rowspan 番目の <tr> の最初の <td> を
+    # 母とみなすことで、3 代 (父 rowspan=4) でも 5 代 (rowspan=16) でも
     # 確実に父・母を識別できる。
     trs = table.find_all("tr")
     if not trs:
@@ -70,7 +70,7 @@ def parse_horse_pedigree(html: str, horse_id: str) -> ParsedPedigree:
         logger.warning("first <tr> has no <td> for horse %s", horse_id)
         return result
 
-    # 父の rowspan を取って母の行 index を決定
+    # 父の rowspan から母の行番号を決定
     rs_str = sire_td.get("rowspan", "1") or "1"
     try:
         sire_rowspan = int(rs_str)

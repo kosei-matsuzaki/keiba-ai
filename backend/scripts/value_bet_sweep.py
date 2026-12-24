@@ -30,7 +30,7 @@ def collect(model_path: Path, start: str, end: str) -> pd.DataFrame:
     engine = make_engine(db_path())
     bundle = load_model_full(model_path)
     rows = []
-    # 履歴エンコーダ (arch-3) は推論時に DB を引くため session を開いたままにする
+    # 履歴エンコーダ (arch-3) は推論時にデータベースを参照するため、session を開いたままにする
     with session_scope(engine) as session:
         frame = build_training_frame(session, train_start=start, train_end=end)
         for race_id, rf in frame.groupby("race_id"):

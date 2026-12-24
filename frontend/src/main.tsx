@@ -7,8 +7,8 @@ import { queryClient } from './lib/query-client';
 import { Toaster } from '@/components/ui/toaster';
 import './globals.css';
 
-// First-paint テーマ適用 (FOUC 回避): React レンダリング前に localStorage から
-// 復元して html.classList に反映する。useTheme hook は以後の切替を担当。
+// 初回描画前のテーマ適用 (FOUC 回避): React のレンダリング前に localStorage から
+// 復元して html.classList に反映する。以後の切り替えは useTheme hook が担当する。
 (() => {
   try {
     const saved = window.localStorage.getItem('keiba-ai:theme');

@@ -41,7 +41,7 @@ def _make_bundle(tmp_path: Path, n_horses_in_model: int = 4) -> ModelBundle:
     pt_path = model_dir / "model.pt"
     torch.save(model.state_dict(), pt_path)
 
-    # 推論には fitted preprocessor が必須。course は数値で fit (cat 埋め込みなし)。
+    # 推論には fit 済みの preprocessor が必須。course は数値として fit する (cat 埋め込みなし)。
     train_like = pd.DataFrame(
         {
             "feat_a": [0.0, 1.0, 2.0, 3.0],

@@ -5,35 +5,35 @@ import { formatOdds } from '@/lib/formatters';
 import { cn } from '@/lib/cn';
 
 /**
- * その馬の**このレースより前**の成績。出走馬一覧の行を開くと出る。
+ * その馬の**このレースより前**の成績。出走馬一覧の行を開くと表示する。
  *
- * AI が履歴 GRU で食べているのと同じ範囲 (前走まで) を人も見られるようにする。
- * 当日以降は返らない (API 側で `before` より厳密に過去だけに絞っている)。
+ * AI が履歴 GRU の入力に使用するのと同じ範囲 (前走まで) を、人も確認できるようにする。
+ * 当日以降の成績は返らない (API 側で `before` より厳密に前のものに限定している)。
  *
- * 列は「いつ・どこで・どう走ったか」に絞る。馬体重や斤量まで並べると、
- * 出走馬一覧の中に 2 つ目の表ができてしまい、開いた意味が薄れる。
+ * 列は「いつ・どこで・どう走ったか」に限定する。馬体重や斤量まで並べると、
+ * 出走馬一覧の中に 2 つ目の表ができ、行を開く意味が薄れる。
  */
 interface HorsePastRunsProps {
   horseId: string;
-  /** このレースの日。これより前の走りだけを出す。 */
+  /** このレースの開催日。この日より前の過去走のみを表示する。 */
   before: string;
-  /** 何走まで出すか。 */
+  /** 何走まで表示するか。 */
   limit?: number;
 }
 
 /**
  * 順位 1〜3 に色を付ける。**netkeiba / JRA の馬柱と同じ 1 位=赤・2 位=青・3 位=緑**。
  *
- * 見慣れた配色に合わせるほうが速く読めるので、このアプリの意味体系より
- * 競馬側の語彙を優先している（枠色と同じ扱い＝「データの色」）。
- * `--destructive` / `--info` / `--success` を使い回すので色数は増えない。
- * 過去走の表には損益の値が無いため、赤＝マイナス収支との取り違えは起きない。
+ * 見慣れた配色のほうが速く読めるため、このアプリでの色の意味づけより
+ * 競馬の慣例を優先している（枠色と同じく「データの色」として扱う）。
+ * 既存の `--destructive` / `--info` / `--success` を使用するため、色数は増えない。
+ * 過去走の表には損益の値が無いため、赤をマイナス収支と取り違えることはない。
  *
- * 4 位以下と、順位が出せないとき (null) は無彩色。
+ * 4 位以下と、順位が得られないとき (null) は無彩色。
  */
 function rankMarker(rank: number | null | undefined): string {
-  // **余白は順位に関わらず常に同じ。**色が付いた行にだけ px を足すと、
-  // 右揃えの数字が色の有無で左右にずれる (馬柱として読めなくなる)。
+  // **余白は順位に関わらず常に同じにする。**色が付いた行にのみ px を加えると、
+  // 右揃えの数字が色の有無で左右にずれ、馬柱として読めなくなる。
   const base = 'rounded-sm px-1 font-medium';
   if (rank === 1) return cn(base, 'bg-destructive/20 text-destructive');
   if (rank === 2) return cn(base, 'bg-info/20 text-info');
@@ -71,10 +71,10 @@ export function HorsePastRuns({ horseId, before, limit = 5 }: HorsePastRunsProps
   }
 
   return (
-    // table-fixed + 列幅の明示が要る。既定の auto レイアウトだと **馬ごとに
-    // 別の table** が描かれ、その馬の中身だけで列幅が決まるため、行を 2 頭ぶん
+    // table-fixed と列幅の明示が必要。**馬ごとに別の table** を描画するため、
+    // 既定の auto レイアウトではその馬の中身だけで列幅が決まり、行を 2 頭分
     // 開くと着順・人気・オッズ・タイムの位置が縦に揃わない。
-    // 幅を書かない「レース」列が余りを吸う。
+    // 残りの幅は、幅を指定しない「レース」列に割り当てられる。
     <table className="w-full table-fixed text-xs">
       <thead className="text-subtle-foreground">
         <tr className="text-left">
@@ -123,8 +123,8 @@ export function HorsePastRuns({ horseId, before, limit = 5 }: HorsePastRunsProps
               {formatRaceTime(r.finish_time)}
             </td>
             {/* 色は値ではなく **そのレースでの順位** で決める。同じ 33.8 でも
-                高速馬場なら平凡、時計のかかる馬場なら最速なので、値の大小に
-                色を付けても意味を持たない。 */}
+                高速馬場なら平凡、時計のかかる馬場なら最速と評価が変わるため、
+                値の大小で色を付けても意味がない。 */}
             <td
               className="py-1 pr-3 text-right font-mono tabular-nums"
               title={r.agari_rank != null ? `このレースで上がり ${r.agari_rank} 位` : undefined}

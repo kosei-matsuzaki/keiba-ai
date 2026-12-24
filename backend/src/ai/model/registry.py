@@ -99,15 +99,15 @@ class ModelBundle:
     nn_preprocessor: NNPreprocessor | None = None
     # 温度スケーリング (optional)
     temperature_scaler: TemperatureScaler | None = None
-    # odds-at-scoring head: odds は encoder でなく head で使う標準化済み列。
+    # odds-at-scoring head: encoder ではなく head で使用する、標準化済みの odds 列。
     # exclude-odds (ability-only) のとき空リスト。
     nn_odds_feature_cols: list[str] | None = None
     # per-race 履歴エンコーダ (serving): 推論時に過去走系列を構築し標準化するための情報。
     nn_history_norm: tuple | None = None  # (mean, std) ndarray
     nn_history_max_len: int = 0
     nn_history_feat_dim: int = 0
-    # B1: 履歴トークンの speed_fig を推論で再構築する train-fit par テーブル。
-    # None なら speed_fig なし (デフォルト 16 次元トークン)。
+    # B1: 履歴トークンの speed_fig を推論時に再構築するための、学習データで fit した
+    # par テーブル。None なら speed_fig なし (デフォルト 16 次元トークン)。
     nn_speed_model: object | None = None
 
 
@@ -145,7 +145,7 @@ def load_model_full(path: Path) -> ModelBundle:
     )
 
 def set_active_by_id(model_id: int, session: Session) -> None:
-    """Activate by ModelRun.id directly. パス比較不要なので最も堅牢。"""
+    """Activate by ModelRun.id directly. パスの比較が不要なため最も堅牢。"""
     runs = session.query(ModelRun).all()
     for run in runs:
         run.is_active = 1 if run.id == model_id else 0
@@ -156,8 +156,8 @@ def delete_model_files(stored_path: str) -> None:
     """data/models/<ts>/ ディレクトリを再帰削除する。
 
     stored_path は ModelRun.model_path の値 (WSL/Windows のいずれで保存されたパスでも可)。
-    _resolve_model_path と同様 basename ベースで現プラットフォーム上に解決し、存在すれば
-    rmtree で消す。存在しなければ no-op。
+    _resolve_model_path と同様に、basename を基準として現在のプラットフォーム上のパスに
+    解決し、存在すれば rmtree で削除する。存在しなければ no-op。
     """
     import shutil
 
@@ -169,16 +169,16 @@ def delete_model_files(stored_path: str) -> None:
 def renumber_model_ids(session: Session) -> None:
     """ModelRun.id を created_at 昇順で 1, 2, 3, ... に振り直す。
 
-    削除を繰り返すと autoincrement のせいで「モデル 1 個しかないのに id=13」のような
-    飛び番が残りがちなので、削除後に呼んで詰める。
+    削除を繰り返すと autoincrement により「モデルが 1 個しかないのに id=13」のような
+    欠番が残りやすいため、削除後に呼び出して連番に戻す。
 
     simulation_runs.model_run_id が ModelRun.id を FK 参照する (ON UPDATE CASCADE)
-    ため、ここで id を振り直すと子の参照も自動追従する。FK enforcement は
-    db/session.py の PRAGMA foreign_keys=ON 前提。
+    ため、ここで id を振り直すと子の参照も自動で更新される。FK enforcement は
+    db/session.py の PRAGMA foreign_keys=ON を前提とする。
 
-    主キー UPDATE で衝突しないよう、一度全 id を +1_000_000 にオフセットしてから
-    1..N の本番値を割り当てる。AUTOINCREMENT を使うテーブルがある場合は
-    sqlite_sequence の seq も併せて更新して、次回 INSERT が N+1 から始まるようにする。
+    主キーの UPDATE で衝突しないよう、一度すべての id に 1_000_000 を加えてから
+    1..N の最終値を割り当てる。AUTOINCREMENT を使用するテーブルがある場合は
+    sqlite_sequence の seq も更新し、次回の INSERT が N+1 から始まるようにする。
     """
     from sqlalchemy import select, text
 
@@ -196,7 +196,7 @@ def renumber_model_ids(session: Session) -> None:
         session.flush()
 
     # sqlite_sequence は AUTOINCREMENT 宣言があるスキーマでのみ存在するため
-    # IF EXISTS 相当のガードを入れる (未使用なら触らない)。
+    # IF EXISTS に相当する確認を行う (存在しなければ更新しない)。
     has_sequence_table = session.execute(
         text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sqlite_sequence'")
     ).first()
@@ -214,13 +214,13 @@ def renumber_model_ids(session: Session) -> None:
 
 
 def _resolve_model_path(stored_path: str) -> Path:
-    """DB に格納された model_path を、現在の data_dir で解決し直す。
+    """DB に格納された model_path を、現在の data_dir を基準に再解決する。
 
     WSL で保存した `/mnt/c/.../data/models/<ts>` のようなパスを Windows サイド
-    カーから扱うとき、Path 解釈で実ファイルにたどり着けないことがある。
+    カーから扱うとき、Path の解釈の違いで実ファイルを参照できないことがある。
     basename (= timestamp ディレクトリ名) を取り出して `data_dir() / "models"
-    / <ts>` に再配置することで、現プラットフォームに依存しない解決ができる。
-    再配置先が存在しなければ元の path をそのまま返す (後方互換)。
+    / <ts>` に組み立て直すことで、プラットフォームに依存せずに解決できる。
+    そのパスが存在しなければ元の path をそのまま返す (後方互換)。
     """
     raw = Path(stored_path)
     fallback = data_dir() / "models" / raw.name

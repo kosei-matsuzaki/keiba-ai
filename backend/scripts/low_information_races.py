@@ -1,7 +1,7 @@
-"""履歴の無いレース (新馬戦など) を除くと回収率が上がるかを測る。
+"""過去走の履歴が無いレース (新馬戦など) を除外すると回収率が上がるかを検証する。
 
-`features/race_info.py` の判定 (出走馬の過去走ゼロ率) でレースを 2 群に分け、
-実運用と同じ買い方 (単勝・複勝ともモデルの本命 1 頭) での回収率を比べる。
+`features/race_info.py` の判定 (過去走の無い出走馬の割合) でレースを 2 群に分け、
+実運用と同じ買い方 (単勝・複勝ともモデルの本命 1 頭) での回収率を比較する。
 
 Usage:
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.low_information_races \\

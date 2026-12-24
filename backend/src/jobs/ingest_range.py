@@ -38,17 +38,16 @@ _RESULT_URL_PREFIX = "https://db.netkeiba.com/race/"
 
 
 def is_date_completed(session: Session, date_str: str) -> bool:
-    """その日が **結果まで** 取り込み済みなら True (= skip してよい)。
+    """その日が **結果まで** 取り込み済みなら True (skip してよい) を返す。
 
     **race_id は日付ではない。** netkeiba の ID は 年+場+回+日+R の構造化文字列で、
-    `2026-07-01` を `race/20260701%` で照合すると **場=07・1回1日目**のレース
-    (実際には 2026-03-14 開催) に当たる。旧実装はこの前方一致で完了判定していた
-    ため、**開催のあった日を丸ごと skip** していた (7〜8 月に穴が空いた原因)。
+    `2026-07-01` を `race/20260701%` で照合すると、場=07・1回1日目のレース
+    (実際には 2026-03-14 開催) に一致する。旧実装はこの前方一致で完了を判定していた
+    ため、**開催のあった日を 1 日分すべて skip** していた (7〜8 月のデータが欠落した原因)。
 
-    判定は `races.date` と結果の有無で行う。出馬表だけ入っている日 (payout 未取得)
-    は未完了として扱い、再実行で結果を埋められるようにする。レース単位の skip は
-    `run_ingest` 側 (`already_scraped`) にあるので、完了済みのレースを取り直す
-    ことはない。
+    判定は `races.date` と結果の有無で行う。出馬表のみ取り込み済みの日 (payout 未取得)
+    は未完了として扱い、再実行で結果を取り込めるようにする。レース単位の skip は
+    `run_ingest` (`already_scraped`) で行うため、完了済みのレースを再取得することはない。
     """
     total = session.execute(
         select(func.count()).select_from(Race).where(Race.date == date_str)

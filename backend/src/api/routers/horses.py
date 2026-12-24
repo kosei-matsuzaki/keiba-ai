@@ -1,10 +1,10 @@
-"""GET /api/horses/{horse_id}/history — その日より前の過去走。
+"""GET /api/horses/{horse_id}/history — 指定日より前の過去走。
 
-出走馬一覧から「この馬は前走どうだったか」をその場で見るための API。
-AI の予想の根拠 (履歴 GRU が食べているもの) と同じ範囲を人も見られるようにする。
+出走馬一覧から、各馬の前走などの成績をその場で確認するための API。
+AI の予想の根拠 (履歴 GRU の入力) と同じ範囲を利用者も確認できるようにする。
 
-**必ず `before` より厳密に過去だけを返す。** 特徴量側と同じ制約で、当日以降の
-情報が混ざると「予想の根拠」として読めなくなる (`features/builder.py` と同じ考え方)。
+**必ず `before` より厳密に過去の走りだけを返す。** 特徴量側と同じ制約であり、当日以降の
+情報が混ざると予想の根拠として扱えなくなる (`features/builder.py` と同じ考え方)。
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ router = APIRouter()
 
 
 class HorsePastRun(BaseModel):
-    """過去走 1 走分。出走馬一覧の行を開いたときに出す。"""
+    """過去走 1 走分。出走馬一覧の行を開いたときに表示する。"""
 
     race_id: str
     date: str
@@ -47,8 +47,8 @@ class HorsePastRun(BaseModel):
     finish_time: float | None
     agari_3f: float | None
     #: そのレースでの上がり 3F の速い順の順位 (1 が最速)。
-    #: netkeiba の馬柱と同じく上位 3 位に色を付けるために使う。
-    #: **同着は同順位**。そのレースの上がりが 1 つも取れていなければ None。
+    #: netkeiba の馬柱と同じく、上位 3 位に色を付けるために使用する。
+    #: **同タイムは同順位**。そのレースの上がりを 1 件も取得できていなければ None。
     agari_rank: int | None
     passing: str | None
     margin: str | None
@@ -67,13 +67,13 @@ def get_horse_history(
     session: Annotated[Session, Depends(get_session)],
     before: Annotated[
         str | None,
-        Query(description="この日より前の走りだけ返す (YYYY-MM-DD)。未指定なら全部"),
+        Query(description="この日より前の走りのみ返す (YYYY-MM-DD)。未指定なら全期間が対象"),
     ] = None,
-    limit: Annotated[int, Query(ge=1, le=30, description="最大何走返すか")] = 6,
+    limit: Annotated[int, Query(ge=1, le=30, description="返す過去走の最大数")] = 6,
 ) -> HorseHistoryResponse:
     """馬の過去走を新しい順に返す。
 
-    レース詳細の出走馬一覧から、その**レース当日より前**の成績を引くのに使う。
+    レース詳細の出走馬一覧で、その**レース当日より前**の成績を取得するために使用する。
     """
     stmt = (
         select(Entry, Race, Jockey.name)
@@ -82,7 +82,7 @@ def get_horse_history(
         .where(Entry.horse_id == horse_id)
     )
     if before is not None:
-        # **厳密に過去**。同日のレースも入れない (当日の結果は根拠にできない)
+        # **厳密に過去のみ**。同日のレースも含めない (当日の結果は予想の根拠にできない)
         stmt = stmt.where(Race.date < before)
     stmt = stmt.order_by(Race.date.desc()).limit(limit)
 
@@ -121,14 +121,14 @@ def get_horse_history(
 def _agari_ranks(
     session: Session, race_ids: list[str]
 ) -> dict[tuple[str, str], int]:
-    """``(race_id, horse_id) -> 上がり 3F の順位`` を作る。
+    """``(race_id, horse_id) -> 上がり 3F の順位`` を返す。
 
-    上がりの速さは「そのレースの中で何番目か」で読むものなので、値だけでは
-    色を付けられない (同じ 33.8 でも高速馬場なら平凡、時計のかかる馬場なら最速)。
-    返すのは過去走に出てくるレースぶんだけで、1 クエリにまとめる。
+    上がりの速さはそのレース内の順位で評価するため、値だけでは色を付けられない
+    (同じ 33.8 でも、高速馬場なら平凡、時計のかかる馬場なら最速になる)。
+    過去走に含まれるレースのみを対象とし、1 クエリにまとめて取得する。
 
-    **同着は同順位**（33.5 が 2 頭なら両方 1 位、次は 3 位）。上がりが欠けている
-    馬は順位を持たない (競走中止などで計測が無い)。
+    **同タイムは同順位**（33.5 が 2 頭なら両方 1 位、次は 3 位）。上がりが欠けている
+    馬には順位を付けない (競走中止などで計測値が無い)。
     """
     if not race_ids:
         return {}

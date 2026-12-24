@@ -4,9 +4,9 @@ Revision ID: 0011
 Revises: 0010
 Create Date: 2026-06-10
 
-GBDT を撤去し NN 専用化したため、model_type のデフォルトを "nn" に揃える。
-既存行はすべて model_type を明示設定済みのため値の書き換えは不要で、新規行の
-デフォルトのみを切り替える。列自体は履歴互換のため残置する。
+GBDT を撤去して NN 専用としたため、model_type のデフォルトを "nn" に変更する。
+既存行はすべて model_type を明示的に設定済みのため、値の書き換えは不要で、新規行の
+デフォルトのみを切り替える。列自体は履歴との互換性を保つために残す。
 """
 
 from __future__ import annotations

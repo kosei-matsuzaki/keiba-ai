@@ -67,7 +67,7 @@ def get_bulk_predictions(
 ) -> BulkPredictionsResponse:
     """複数レースの上位 top_n 馬予想を一括取得する。
 
-    - active モデルが無い場合は全 race を空の RacePredictionSummary で返す（503 ではなく空）。
+    - active モデルが無い場合も 503 にはせず、全 race を空の RacePredictionSummary で返す。
     - entries が無い race も空の RacePredictionSummary を返す。
     - 最大 _BULK_MAX_RACE_IDS 件まで処理する。
     """
@@ -77,7 +77,7 @@ def get_bulk_predictions(
     parsed_ids = [rid.strip() for rid in race_ids.split(",") if rid.strip()]
     parsed_ids = parsed_ids[:_BULK_MAX_RACE_IDS]
 
-    # active モデルが無ければ全レースを空で返す
+    # active モデルが無ければ、全レースの予想を空にして返す
     active_path = get_active(session)
     if active_path is None:
         log.info("No active model; returning empty bulk predictions for %d races", len(parsed_ids))
@@ -87,7 +87,7 @@ def get_bulk_predictions(
 
     bundle = load_model_full(active_path)
 
-    # horse_id → horse_name マップをキャッシュ（per-request）
+    # horse_id → horse_name のマップをリクエスト単位でキャッシュする
     horse_name_cache: dict[str, str | None] = {}
 
     def _horse_name(horse_id: str) -> str | None:
@@ -116,7 +116,7 @@ def get_bulk_predictions(
             result[race_id] = RacePredictionSummary(top_horses=[])
             continue
 
-        # 上位 top_n 馬を抽出（score 降順ですでにソート済み）
+        # 上位 top_n 馬を抽出する（score の降順にソート済み）
         top_rows = pred_df.head(top_n)
 
         # post_position は feature frame から取得する
@@ -127,8 +127,8 @@ def get_bulk_predictions(
                 pp = frow.get("post_position")
                 post_pos_map[hid] = int(pp) if pp is not None else None
 
-        # 単勝オッズは DB の entries から取る（feature frame の odds_win は
-        # モデル側で標準化される可能性があるため、生値を使う）
+        # 単勝オッズは DB の entries から取得する（feature frame の odds_win は
+        # モデル側で標準化される可能性があるため、標準化前の値を使用する）
         odds_map = _odds_win_map(session, race_id)
 
         top_horses = []
@@ -200,7 +200,7 @@ def get_predictions(
             sanrentan=combo_map.get("三連単", []),
         )
 
-    # このレースの情報量 (新馬戦などは履歴が全滅するので画面で明示する)
+    # このレースの情報量 (新馬戦などは全馬の履歴が無いため、画面で明示する)
     cov = race_info_coverage(frame)
 
     return PredictionResponse(

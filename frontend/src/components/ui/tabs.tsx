@@ -7,15 +7,15 @@ const Tabs = TabsPrimitive.Root;
 /**
  * 見出し風のタブ。
  *
- * 「ボタンが並んでいる」のではなく「見出しが並んでいる」見た目にする:
- * - 幅は文字数に任せる (旧実装の min-w-32 = 128px 固定を撤去。2 文字のタブまで
- *   128px 占有し、5 タブで 640px をラベルの並びに費やしていた)
- * - 区切りはタブ同士の間隔 (gap-6) で作る
- * - ラベルは等幅・字間広め。Topbar・表ヘッダ・KPI ラベルと揃い、
- *   「分類ラベルは等幅」という規則が全画面で通る
- * - active の指示子は角丸をやめ、タブ幅いっぱいの 1px 直線
+ * 「ボタンの並び」ではなく「見出しの並び」に見えるようにする:
+ * - 幅は文字数に応じて決まる (旧実装の min-w-32 = 128px 固定を廃止。2 文字のタブも
+ *   128px を占有し、5 タブではラベルの並びに 640px を使用していた)
+ * - 区切りはタブ間の間隔 (gap-6) で示す
+ * - ラベルは等幅・字間広め。Topbar・表ヘッダ・KPI ラベルと揃え、
+ *   「分類ラベルは等幅」という規則を全画面で統一する
+ * - active の指示子は角丸にせず、タブ幅いっぱいの 1px の直線にする
  *
- * 高さは固定せず中身に任せる (旧 h-10)。下端の罫線は TabsList が持ち、
+ * 高さは固定せず、中身に応じて決まる (旧 h-10)。下端の罫線は TabsList が持ち、
  * 指示子はその罫線の上にちょうど重なる。
  */
 const TabsList = React.forwardRef<
@@ -64,7 +64,7 @@ const TabsContent = React.forwardRef<
   <TabsPrimitive.Content
     ref={ref}
     className={cn(
-      // 注: 上 margin はデフォルト 0。親 (Tabs) の flex gap で TabsList との
+      // 注: 上 margin は既定で 0。親 (Tabs) の flex gap で TabsList との
       // 間隔を制御し、タブごとに余分な余白が入らないようにする。
       'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary',
       className

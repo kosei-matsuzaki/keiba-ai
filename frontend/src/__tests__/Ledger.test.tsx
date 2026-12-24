@@ -12,7 +12,7 @@ vi.mock('../lib/api', () => ({
   fetchBetBreakdown: vi.fn(),
   fetchBetList: vi.fn(),
   buildBetExportUrl: vi.fn().mockResolvedValue('http://localhost:8765/api/bets/export.csv'),
-  // AddBetDialog / DetailTable が間接的に使う API（手動購入記録・削除・レース選択）
+  // AddBetDialog / DetailTable が間接的に使用する API（購入の手動記録・削除・レース選択）
   fetchRacesByDate: vi.fn(),
   fetchRaceDetail: vi.fn(),
   createBet: vi.fn(),
@@ -127,33 +127,33 @@ describe('Ledger', () => {
     expect(await screen.findByText('累計投資')).toBeInTheDocument();
     expect(screen.getByText('累計払戻')).toBeInTheDocument();
     expect(screen.getByText('純利益')).toBeInTheDocument();
-    // 回収率 / 的中率 はブレイクダウン表のヘッダにも出るため複数一致を許容
+    // 回収率 / 的中率 は内訳の表のヘッダにも表示されるため、複数一致を許容する
     expect(screen.getAllByText('回収率').length).toBeGreaterThan(0);
     expect(screen.getAllByText('的中率').length).toBeGreaterThan(0);
   });
 
   it('renders cumulative profit chart section', async () => {
     renderLedger();
-    // 節の見出しは全画面で同じ形 (SectionHeading = h2 + text-base + 右へ伸びる罫線)。
-    // 旧 CardTitle は text-label-ja を重ねていたが、レイヤ順で 18px のまま色だけ
-    // subtle になり、Model / Settings の見出しと違って見えていた。
+    // 節の見出しは全画面で同じ形式 (SectionHeading = h2 + text-base + 右へ伸びる罫線)。
+    // 旧 CardTitle は text-label-ja を重ねていたが、レイヤ順により 18px のまま色だけが
+    // subtle になり、Model / Settings の見出しと異なる見た目になっていた。
     const heading = await screen.findByRole('heading', { name: '累計損益推移', level: 2 });
     expect(heading).toHaveClass('text-base');
-    // 横線は既定で引かない (縦に積むと縞になる)
+    // 横線は既定では引かない (縦に並べると縞模様に見えるため)
     expect(heading.nextElementSibling).not.toHaveClass('bg-border');
   });
 
   it('renders breakdown table with correct rows', async () => {
     renderLedger();
     expect(await screen.findByText('内訳')).toBeInTheDocument();
-    // 切り口はタブで切り替える (シミュレーションの結果と同じ作り)
+    // 集計の切り口はタブで切り替える (シミュレーションの結果と同じ構成)
     expect(screen.getByRole('tab', { name: '馬券種別' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'レース格別' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '月別' })).toBeInTheDocument();
-    // 券種は購入明細 (デフォルト展開) の行にも出るため複数一致を許容
+    // 券種は購入明細 (デフォルト展開) の行にも表示されるため、複数一致を許容する
     expect((await screen.findAllByText('単勝')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('複勝').length).toBeGreaterThan(0);
-    // ブレイクダウン固有の値 (回収率 1.08 / 0.84) が行として描画されている
+    // 内訳に固有の値 (回収率 1.08 / 0.84) が行として描画されている
     expect(screen.getByText('108.0%')).toBeInTheDocument();
     expect(screen.getByText('84.0%')).toBeInTheDocument();
   });
@@ -203,10 +203,10 @@ describe('Ledger', () => {
     vi.restoreAllMocks();
   });
 
-  it('既定は全期間で、日数の窓は置かない', async () => {
-    // JRA は土日開催なので 7 日 = 1〜3 開催日にしかならず、画面の主役である
-    // 回収率がそこでは読めない。実測で直近 7 日は 1.073・全期間は 0.835 と、
-    // **短い窓だけが黒字に見えた**。読みたいときはカスタムで日付を入れる。
+  it('既定は全期間とし、日数で区切る窓は設けない', async () => {
+    // JRA は土日開催のため、7 日間では 1〜3 開催日にしかならず、この画面の中心となる
+    // 回収率を評価できない。実測では直近 7 日が 1.073、全期間が 0.835 となり、
+    // **短い窓だけが黒字に見えた**。短い期間を確認するときはカスタムで日付を指定する。
     renderLedger();
     await screen.findByText('累計投資');
 
@@ -217,7 +217,7 @@ describe('Ledger', () => {
     expect(params.to).toBeUndefined();
   });
 
-  it('カスタムで期間を絞れる', async () => {
+  it('カスタムで期間を絞り込める', async () => {
     renderLedger();
     await screen.findByText('累計投資');
 
@@ -233,7 +233,7 @@ describe('Ledger', () => {
     renderLedger();
     await screen.findByText('累計投資');
 
-    // Radix Select は pointer イベント主導なので userEvent で操作する
+    // Radix Select は pointer イベントで動作するため、userEvent で操作する
     const selectTrigger = await screen.findByRole('combobox');
     await user.click(selectTrigger);
     const option = await screen.findByRole('option', { name: '推奨のみ' });

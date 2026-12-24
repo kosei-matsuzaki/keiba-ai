@@ -1,12 +1,12 @@
 """NN preprocessing: categorical encoding + numeric standardization.
 
-NN は train で fit してから valid / test / inference の特徴量を同じ統計量で
-変換する必要がある (NN は scale 不変ではないため)。
+NN は scale 不変ではないため、train で fit した統計量で valid / test / inference の
+特徴量も変換する必要がある。
 
 このクラスは:
     - カテゴリ列を train で見た値のみで int にマップする
-      (split をまたいで同じカテゴリは必ず同じ整数 — これをやらないと
-       train で `Tokyo=5`, valid で `Tokyo=2` のように別物として学習される)
+      (split をまたいでも、同じカテゴリは必ず同じ整数にする。揃えないと
+       train で `Tokyo=5`, valid で `Tokyo=2` のように別のカテゴリとして扱われる)
     - 数値列を train mean/std で標準化する
     - 未知カテゴリ / NaN は -1 へ、NaN な数値は標準化後 0 (= 平均) へ
 
@@ -28,12 +28,12 @@ from features.builder import CATEGORICAL_FEATURES
 
 _STD_EPS = 1e-6
 
-# log1p を噛ませる歪んだ正の量 (A2)。odds_win は対数正規で、生のまま z-score すると
-# 100 倍の人気薄 1 頭がスケールを支配し NN の勾配学習を歪める。days_since_last_race /
-# recent_n_starts も右に長い裾を持つ。tree の gain では log_odds_win が冗長と判定された
-# が、NN は相関が高くても *表現 (幾何)* が変わるため別問題なので再検証する。
-# KEIBA_LOG_FEATURES=1 で有効化。標準化の前段で適用し、適用列を preprocessor に保存して
-# 推論時も同じ変換を再現する。
+# log1p を適用する、分布の歪んだ正の量 (A2)。odds_win は対数正規で、変換せずに z-score に
+# すると 100 倍の人気薄 1 頭がスケールを支配し、NN の勾配学習を歪める。
+# days_since_last_race / recent_n_starts も右に長い裾を持つ。tree の gain では log_odds_win が
+# 冗長と判定されたが、NN では相関が高くても *表現 (幾何)* が変わり、同じ結論になるとは
+# 限らないため、再び検証する。KEIBA_LOG_FEATURES=1 で有効化。標準化の前段で適用し、
+# 適用列を preprocessor に保存して推論時も同じ変換を再現する。
 _LOG_FEATURE_CANDIDATES: tuple[str, ...] = (
     "odds_win",
     "days_since_last_race",
@@ -50,8 +50,8 @@ def _log_features_flag_set() -> bool:
 def _log_feature_candidates() -> tuple[str, ...]:
     """log1p 候補列。KEIBA_LOG_FEATURE_COLS (カンマ区切り) で上書き可。
 
-    ablation 用: odds_win を外して days_since/recent_n_starts のみ log にする等を
-    コード変更なしで試せる。未設定なら既定の _LOG_FEATURE_CANDIDATES。
+    ablation 用: odds_win を外して days_since/recent_n_starts のみ log にするなどの
+    条件を、コードを変更せずに試せる。未設定なら既定の _LOG_FEATURE_CANDIDATES。
     """
     raw = os.environ.get("KEIBA_LOG_FEATURE_COLS", "").strip()
     if not raw:
@@ -78,9 +78,9 @@ class NNPreprocessor:
     numeric_means: dict[str, float] = field(default_factory=dict)
     numeric_stds: dict[str, float] = field(default_factory=dict)
     # odds-at-scoring head 用の odds 特徴列 (odds_win/popularity)。encoder ではなく
-    # head で使うが、標準化は同じ仕組みで行う。空 = 現行 (odds は horse 側)。
+    # head で使用するが、標準化は同じ仕組みで行う。空 = 現行 (odds は horse 側)。
     odds_feature_cols: list[str] = field(default_factory=list)
-    # log1p を噛ませてから標準化する数値列 (A2)。fit 時に決まり、transform / 推論で
+    # log1p を適用してから標準化する数値列 (A2)。fit 時に決まり、transform / 推論で
     # 同じ列に同じ変換を適用する。空 = 変換なし (KEIBA_LOG_FEATURES 未設定)。
     log_transform_cols: list[str] = field(default_factory=list)
 
@@ -97,7 +97,7 @@ class NNPreprocessor:
         odds_feature_cols = list(odds_feature_cols or [])
         all_cols = list(horse_feature_cols) + list(race_feature_cols) + odds_feature_cols
 
-        # log1p を噛ませる数値列 (A2)。候補のうち all_cols に存在し、かつ非カテゴリのもの。
+        # log1p を適用する数値列 (A2)。候補のうち all_cols に存在し、かつ非カテゴリのもの。
         log_set = set(_log_feature_candidates()) if _log_features_flag_set() else set()
 
         categorical_maps: dict[str, dict[str, int]] = {}
@@ -121,7 +121,7 @@ class NNPreprocessor:
             else:
                 numeric = pd.to_numeric(series, errors="coerce").dropna()
                 if col in log_set:
-                    # 負値ガード後 log1p。mean/std は変換後の分布から取る。
+                    # 負値を 0 に丸めてから log1p を適用。mean/std は変換後の分布から計算する。
                     numeric = np.log1p(numeric.clip(lower=0.0))
                     log_transform_cols.append(col)
                 if numeric.empty:
@@ -158,7 +158,7 @@ class NNPreprocessor:
         result = frame.copy()
         odds_cols = list(self.odds_feature_cols or [])
         all_cols = list(self.horse_feature_cols) + list(self.race_feature_cols) + odds_cols
-        # getattr: 旧 pickle には log_transform_cols 属性が無いので空リストへフォールバック。
+        # getattr: 旧 pickle には log_transform_cols 属性が無いため、空リストにフォールバックする。
         log_cols = set(getattr(self, "log_transform_cols", None) or [])
 
         for col in all_cols:
@@ -179,7 +179,7 @@ class NNPreprocessor:
                     continue
                 numeric = pd.to_numeric(result[col], errors="coerce")
                 if col in log_cols:
-                    # fit と同じ負値ガード + log1p を適用してから標準化。
+                    # fit と同じ負値の丸めと log1p を適用してから標準化する。
                     numeric = np.log1p(numeric.clip(lower=0.0))
                 result[col] = ((numeric - mean) / std).fillna(0.0).astype(float)
 

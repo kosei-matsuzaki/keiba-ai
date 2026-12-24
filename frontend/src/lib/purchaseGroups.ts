@@ -3,17 +3,17 @@ import type { RecommendationCandidate } from '@/types/api';
 /**
  * 買い目を **窓口で買う形** にまとめる。
  *
- * 推奨買目は 1 点ずつ出てくるが、実際に買うときは「馬連 3 から 1,5,8 へ流し」の
- * ように 1 回の操作で複数点を買う。1 点ずつの表をそのまま写すのは手間が多く、
- * 買い間違いも起きる。**同じ集合を最小の操作数で表現し直す**のがこの関数の役目。
+ * 推奨買目は 1 点ずつ並ぶが、実際に買うときは「馬連 3 から 1,5,8 へ流し」の
+ * ように 1 回の操作で複数点を買う。1 点ずつの表をそのまま書き写すと手間が多く、
+ * 買い間違いも起きるため、**同じ買い目の集合を、できるだけ少ない操作数の形に変換する**。
  *
- * **1 券種を 1 つの形に畳めなくても諦めない。** 以前は畳めなければ全部「個別」に
- * 落としていたが、実際には「5-7-a,b,c」と「5-11-a,e」のように**複数の流し**に
- * 分ければほとんど畳める。券種ごとに、覆える点数の多い軸から順に切り出していく
- * (集合被覆の貪欲法)。本当に独立している点だけが単独の行として残る。
+ * **1 券種が 1 つの形に収まらない場合は、複数の形に分ける。** 以前は収まらなければ
+ * すべて「個別」としていたが、実際には「5-7-a,b,c」と「5-11-a,e」のように**複数の流し**に
+ * 分ければほとんどまとめられる。券種ごとに、含む点数の多い軸から順に切り出していく
+ * (集合被覆の貪欲法)。どの軸でもまとめられない点のみが単独の行として残る。
  *
- * 判定は「その形で買うと、いま推奨されている点と過不足なく一致するか」で行う。
- * 一致しないものを流しやボックスと呼ぶと、**買った点数が推奨と変わってしまう**。
+ * 判定は「その形で買うと、現在推奨されている点と過不足なく一致するか」で行う。
+ * 一致しないものを流しやボックスと表示すると、**買う点数が推奨と変わってしまう**。
  */
 export type PurchaseShape =
   | { kind: 'single'; horses: number[] }
@@ -21,7 +21,7 @@ export type PurchaseShape =
   | { kind: 'nagashi'; axes: number[]; partners: number[] }
   | { kind: 'box'; horses: number[] }
   | { kind: 'formation'; legs: number[][] }
-  /** 畳めなかった 1 点。 */
+  /** ほかの点とまとめられなかった 1 点。 */
   | { kind: 'list' };
 
 export interface PurchaseGroup {
@@ -30,14 +30,14 @@ export interface PurchaseGroup {
   shape: PurchaseShape;
   /** 「軸1頭流し」「ボックス」など、買い方の名前。 */
   patternLabel: string;
-  /** 「3 → 1, 5, 8」のような式。窓口・ネット投票にそのまま写せる形。 */
+  /** 「3 → 1, 5, 8」のような式。窓口・ネット投票でそのまま入力できる形。 */
   formula: string;
   points: number;
   totalStake: number;
   candidates: RecommendationCandidate[];
 }
 
-/** 着順が意味を持つ券種。ここだけ combo の並び順を情報として扱える。 */
+/** 着順が意味を持つ券種。combo の並び順を着順として扱えるのは、この 2 券種のみ。 */
 const ORDERED_TYPES = new Set(['馬単', '三連単']);
 /** 単複はまとめる対象ではない (1 頭 1 点)。 */
 const SINGLE_TYPES = new Set(['単勝', '複勝']);
@@ -61,9 +61,9 @@ function permutationCount(n: number, k: number): number {
 }
 
 /**
- * 軸の候補を数え上げる。
+ * 軸の候補を列挙する。
  *
- * - 順序券: **先頭から連続する着順**だけを軸にする（1着固定、1・2着固定）。
+ * - 順序券: **先頭から連続する着順**のみを軸にする（1着固定、1・2着固定）。
  *   「1着と3着だけ固定」は窓口で買えないため。
  * - 順序なし: 買い目から `size - 1` 頭を選ぶ組合せすべて。
  */
@@ -102,9 +102,9 @@ function partnerOf(posts: number[], anchor: number[], ordered: boolean): number[
 /**
  * 券種ごとの買い目を、買える形の集まりに分ける（貪欲法）。
  *
- * 1. まず全体がボックスで表せるならそれ 1 つ
- * 2. そうでなければ「最も多くの点を覆う軸」を選んで流しとして切り出し、残りで繰り返す
- * 3. 2 点以上を覆う軸が無くなったら、残りは 1 点ずつ独立した行にする
+ * 1. 全体をボックスで表せるなら、ボックス 1 つにまとめる
+ * 2. 表せなければ「最も多くの点を含む軸」を選んで流しとして切り出し、残りで繰り返す
+ * 3. 2 点以上を含む軸が無くなったら、残りは 1 点ずつ独立した行にする
  */
 function partition(
   betType: string,
@@ -131,7 +131,7 @@ function partition(
     return [{ shape: { kind: 'box', horses: union }, candidates }];
   }
 
-  // 2. 覆える点数の多い軸から切り出す
+  // 2. 含む点数の多い軸から切り出す
   const groups: { shape: PurchaseShape; candidates: RecommendationCandidate[] }[] = [];
   let remaining = [...candidates];
 
@@ -149,7 +149,7 @@ function partition(
     let best: { anchor: number[]; items: RecommendationCandidate[] } | null = null;
     for (const bucket of buckets.values()) {
       if (bucket.items.length < 2) continue;
-      // 覆える点数が多い方を優先。同点なら軸が多い (= 買い目が絞れている) 方
+      // 含む点数が多い方を優先。同数なら軸の頭数が多い (= 買い目が絞れている) 方
       if (
         best == null ||
         bucket.items.length > best.items.length ||
@@ -160,7 +160,7 @@ function partition(
     }
 
     if (best == null) {
-      // 2 点以上を覆う軸が無い = ここから先は本当に独立した買い目
+      // 2 点以上を含む軸が無いため、残りはすべて独立した買い目として扱う
       for (const c of remaining) groups.push({ shape: { kind: 'list' }, candidates: [c] });
       break;
     }
@@ -210,7 +210,7 @@ function shapeFormula(shape: PurchaseShape, candidates: RecommendationCandidate[
 }
 
 /**
- * 賭ける買い目を券種ごとにまとめ、買い方の形に変換する。
+ * 購入する買い目を券種ごとにまとめ、買い方の形に変換する。
  *
  * `stake === 0` の候補 (予算に入らなかったもの) は購入対象ではないので外す。
  * 券種の並びは推奨と同じ「単勝 → 複勝 → 連系」で、同券種内は確信度の高い順。

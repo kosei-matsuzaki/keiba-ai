@@ -42,7 +42,7 @@ function _dayOfWeek(year: number, month: number, day: number): number {
   return new Date(year, month - 1, day).getDay();
 }
 
-/** JRA は基本土日開催。土曜=青 / 日曜=赤 で見つけやすくする。 */
+/** JRA は原則として土日開催のため、土曜を青、日曜を赤にして見つけやすくする。 */
 function _dowColorClass(dow: number | null): string {
   if (dow === 0) return 'text-destructive';
   if (dow === 6) return 'text-info';
@@ -72,10 +72,10 @@ function _format(year: number, month: number, day: number): string {
 
 /**
  * 年 / 月 / 日 を 3 つの Select で入力するピッカー。
- * native の <input type="date"> がカレンダー UI 起点で過去日選択がしづらい問題への対応。
+ * native の <input type="date"> はカレンダー UI が起点で、過去の日付を選びにくいため用意した。
  *
  * 出力は ISO "YYYY-MM-DD" 文字列で、`value` も同じ形式を期待する。
- * 月末を超える日は自動的にその月の末日へ clamp する (例: 1/31 → 2/28)。
+ * 月末を超える日は自動的にその月の末日に補正する (例: 1/31 → 2/28)。
  */
 export function DateYMDPicker({
   value,
@@ -120,7 +120,7 @@ export function DateYMDPicker({
       if (allowEmpty) onChange('');
       return;
     }
-    // 月末を超える日は clamp (例: 2/31 → 2/28)
+    // 月末を超える日は末日に補正する (例: 2/31 → 2/28)
     const maxDay = _daysInMonth(nextY, nextM);
     const clampedDay = Math.min(nextD, maxDay);
     onChange(_format(nextY, nextM, clampedDay));

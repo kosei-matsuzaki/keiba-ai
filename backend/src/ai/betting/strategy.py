@@ -10,13 +10,13 @@ Supported buy patterns:
   formation  — first/second/third legs specified independently
 
 賭け金の決め方 (定額):
-  `assign_flat_stakes` の docstring を見る。**EV 順には並べない** — その理由
-  (較正後は単勝の EV が連系の後ろに回り、予算が足りないと単複から切り捨てられる)
-  もそこにある。
+  `assign_flat_stakes` の docstring を参照。**EV 順には並べない**。その理由
+  (較正後は単勝の EV が連系を下回り、予算が足りないと単複から切り捨てられる)
+  も同じ docstring に記載している。
 
-  以前は資金比率の fractional Kelly で決めていたが、利用者が扱うのは
+  以前は資金比率の fractional Kelly で決定していたが、利用者が扱うのは
   「このレースに何円使うか」であって「資金の何%か」ではないため、
-  賭け金の決定からは Kelly を外した (学習の目的関数側は別。ai/model/loss.py)。
+  賭け金の決定では Kelly を廃止した (学習の目的関数は別。ai/model/loss.py)。
 
 Notes on three-leg ordered bets (三連単):
   nagashi and formation for 三連単 are deferred to a future issue.  The
@@ -236,19 +236,19 @@ def generate_formation(
 # Flat stake assignment
 # ---------------------------------------------------------------------------
 
-# 買う順番。単勝・複勝は回収率の推定が安定していて市場を上回ることが確認できて
-# いる (5,376 点で 0.931 / 5,402 点で 0.887) 一方、連系は同じ窓で 1,587 点しか
-# 出ず信頼区間が 0.01〜2.6 と測定不能。予算が足りないときに切るべきは連系なので、
+# 買う順番。単勝・複勝は回収率の推定が安定しており、市場を上回ることを確認できている
+# (それぞれ 5,376 点で 0.931 / 5,402 点で 0.887)。一方、連系は同じ窓で 1,587 点しか
+# なく、信頼区間が 0.01〜2.6 と測定不能。予算が足りないときに見送るべきは連系のため、
 # 単複を先に確保する。
 _BET_TYPE_PRIORITY: dict[str, int] = {"単勝": 0, "複勝": 1}
 _DEFAULT_PRIORITY = 9
 
-#: 連系の買い目を組む上位何頭か。**選択肢にはしない。**
+#: 連系の買い目を組む対象とする上位の頭数。**選択肢にはしない。**
 #:
-#: 以前は「狙い方 (本命中心 / 標準 / 穴も拾う)」として 3 / 5 / 8 を選ばせていたが、
-#: 買うかどうかは的中確率の下限 (`combo_min_hit_prob`) が決めるので、頭数を広げても
-#: 線を超えない買い目が候補に増えるだけで**買い目は変わらない**。選べるのに何も
-#: 起きない選択肢を残さない。
+#: 以前は「狙い方 (本命中心 / 標準 / 穴も拾う)」として 3 / 5 / 8 から選択できたが、
+#: 買うかどうかは的中確率の下限 (`combo_min_hit_prob`) で決まるため、頭数を広げても
+#: 下限を超えない買い目が候補に増えるのみで、**買い目は変わらない**。選択しても
+#: 結果が変わらない選択肢は残さない。
 TOP_N_HORSES = 3
 
 #: 1 レースに使う上限 (円) の既定値。**使い切る目標ではない。**
@@ -256,9 +256,9 @@ DEFAULT_RACE_BUDGET = 5_000
 
 #: 1 点あたりの賭け金 (円)。**設定ではない。**
 #:
-#: 券種ごとに 1 点の額を変える仕組み (旧 `stake_units`) は廃止した。厚みは
-#: 「1 点いくらか」ではなく **何点買うか** で表す方が、買い方としても素直で、
-#: 確信度との対応も 1 つの式で書ける (`ai.inference.confidence.points_for_confidence`)。
+#: 券種ごとに 1 点の額を変える仕組み (旧 `stake_units`) は廃止した。賭け金の厚みは
+#: 「1 点いくらか」ではなく **何点買うか** で表す方が、買い方として分かりやすく、
+#: 確信度との対応も一つの式で書ける (`ai.inference.confidence.points_for_confidence`)。
 STAKE_UNIT = 100
 
 
@@ -271,32 +271,32 @@ def assign_flat_stakes(
 ) -> list[BetCandidate]:
     """買い目に賭け金を割り当てる。**1 点 = 100 円**。
 
-      1. 券種ごとの買い条件を満たす買い目だけを対象にする
+      1. 券種ごとの買い条件を満たす買い目のみを対象とする
       2. **単勝 → 複勝 → 連系**の順に並べ、同じ券種内では的中確率の高い順
       3. 券種ごとの点数 × 100 円を、``race_budget`` を超えない範囲で賭ける
 
     **予算は使い切らなくてよい。** 対象が少なければ賭け金の合計も少なくなる。
 
-    厚みは **点数** で表す。単勝・複勝は 1 頭に対する点数を確信度から決め
-    (`points_for_confidence`)、連系は 1 組合せ = 1 点で、**何点買うかは的中確率の
-    下限を超えた買い目の数**が決める。券種ごとの点数上限は持たない — ワイドが効く
-    レース・三連単が効くレースを一律の点数で潰さないため。
+    賭け金の厚みは **点数** で表す。単勝・複勝は 1 頭に対する点数を確信度から決定し
+    (`points_for_confidence`)、連系は 1 組合せを 1 点とし、**的中確率の下限を超えた
+    買い目の数**だけ買う。券種ごとの点数上限は設けない。ワイドが有効なレースや
+    三連単が有効なレースで、買い目を一律の点数に制限しないためである。
 
-    **EV の高い順には並べない。** 確率を正直に較正すると単勝の EV は 0.6 前後に
-    なり、連系 (EV 5〜9) の後ろに回る。その状態で予算が足りないと、回収率の推定が
-    最も確かな単複が真っ先に切り捨てられ、測定不能な連系だけが残る (実測: 2,034
+    **EV の高い順には並べない。** 確率を実際の的中率に合うよう較正すると、単勝の EV は
+    0.6 前後になり、連系 (EV 5〜9) を下回る。その状態で予算が足りないと、回収率の推定が
+    最も確かな単複が最初に切り捨てられ、測定不能な連系のみが残る (実測: 2,034
     レースで単勝 3 点・複勝 1 点)。EV は券種をまたいで比較できる指標ではない。
 
     Args:
         candidates: BetCandidate list (stake field is ignored on input).
         race_budget: このレースに使ってよい上限 (円)。
         points_by_bet_type: 券種ごとの点数 (1 買い目あたり)。未指定の券種は 1 点。
-            単複はここに確信度から出した点数が入る。
+            単複には確信度から算出した点数を渡す。
         keep_zero_stake: True なら賭けない買い目も stake=0 で返す。
-        min_hit_prob_by_bet_type: 券種ごとの **的中確率の下限**。この線を下回る
-            買い目は買わない。**連系の点数はこれだけで決まる** (確信度の高い
-            レースほど深く買い、低いレースでは 0 点)。
-            既定は `DEFAULT_COMBO_MIN_HIT_PROB` (連系のみ・単複には掛けない)。
+        min_hit_prob_by_bet_type: 券種ごとの **的中確率の下限**。下限を下回る
+            買い目は買わない。**連系の点数はこの下限のみで決まる** (確信度の高い
+            レースほど点数が増え、低いレースでは 0 点)。
+            既定は `DEFAULT_COMBO_MIN_HIT_PROB` (連系のみ。単複には適用しない)。
 
     Returns:
         New list of BetCandidate (copies) with updated stake values。
@@ -313,12 +313,12 @@ def assign_flat_stakes(
         return max(1, int(points.get(c.bet_type, 1))) * STAKE_UNIT
 
     if race_budget < STAKE_UNIT:
-        # 1 点分にも満たないなら何も買えない
+        # 予算が 1 点分に満たない場合は何も買えない
         return [c.model_copy(update={"stake": 0}) for c in candidates] if keep_zero_stake else []
 
     def _passes(c: BetCandidate) -> bool:
-        # **EV 閾値は使わない。** est_odds が取れない買い目だけを落とす (値段が
-        # 分からないものは買えないため)。
+        # **EV 閾値は使用しない。** est_odds を取得できない買い目のみを除外する
+        # (オッズが分からないものは買えないため)。
         return c.est_odds is not None
 
     def _sort_key(c: BetCandidate) -> tuple[int, float]:
@@ -331,8 +331,8 @@ def assign_flat_stakes(
     out: list[BetCandidate] = []
     budget_left = race_budget
     for c in eligible:
-        # **確信度が足りない買い目は買わない。** ここが「点数がレースごとに
-        # 変わる」仕組み: 線を超えた買い目の数だけ買う。
+        # **確信度が足りない買い目は買わない。** 下限以上の買い目をすべて対象とする
+        # ため、点数はレースごとに変わる。
         floor = floors.get(c.bet_type)
         if floor is not None and c.prob < floor:
             if keep_zero_stake:
@@ -385,7 +385,7 @@ def recommend_for_race(
         points_by_bet_type: 券種ごとの点数 (1 買い目あたり)。1 点 = 100 円。
             単複は確信度から決めた点数を入れる。未指定の券種は 1 点。
         win_min_odds: **単勝・複勝は EV 条件を使わず「モデルの本命 (1 位) を買う」**。
-            単勝はこのオッズ下限を下回る場合だけ見送る (複勝に下限は無い)。
+            単勝はこのオッズ下限を下回る場合のみ見送る (複勝に下限は無い)。
             理由は較正済み確率での実測 (test 19ヶ月・5,404 レース):
 
             | 券種 | EV 条件 | 本命買い |
@@ -393,11 +393,11 @@ def recommend_for_race(
             | 単勝 | 45,001 点 / 0.698 | 5,376 点 / **0.931** |
             | 複勝 | 43,464 点 / 0.654 | 5,402 点 / **0.887** |
 
-            複勝の EV は狂っているだけでなく **順序が逆**で、EV 帯別の回収率は
-            0.0-0.9 帯 0.832 → 2.0 以上 0.573 と単調減少する。高 EV = 推定オッズの高い
-            穴馬 = 確率もオッズも最大に過大評価される帯、という構造なので、温度や冪
-            (Harville 補正) のような単調変換では直らない (実測: 冪 0.85 で 0.665 止まり)。
-            **1 位買いでも回収率 1.0 未満**なので「+EV だから買う」ではなく
+            複勝の EV は値が不正確なだけでなく **順序が逆**で、EV 帯別の回収率は
+            0.0-0.9 帯の 0.832 から 2.0 以上の 0.573 まで単調減少する。EV が高いのは
+            推定オッズの高い穴馬で、確率もオッズも最も過大評価される帯に当たるため、温度や冪
+            (Harville 補正) のような単調変換では改善しない (実測: 冪 0.85 で 0.665 止まり)。
+            **1 位買いでも回収率は 1.0 未満**のため、「+EV だから買う」ではなく
             「本命はこれ」という意味の推奨である点に注意 (docs/ai-model.md)。
         top_n_horses: Number of top horses (by win_prob) to include in box /
             formation candidates (default 3).
@@ -405,8 +405,8 @@ def recommend_for_race(
             present in combinations_by_type.
 
     Returns:
-        RecommendationResult。stake=0 の候補も含めて返す (UI 側で「基準を
-        超えなかった買い目」も見せられるようにするため)。
+        RecommendationResult。stake=0 の候補も含めて返す (UI で「基準を
+        超えなかった買い目」も表示できるようにするため)。
     """
     if enabled_bet_types is not None:
         active_types = [bt for bt in enabled_bet_types if bt in combinations_by_type]
@@ -414,7 +414,7 @@ def recommend_for_race(
         active_types = list(combinations_by_type.keys())
 
     # 単勝・複勝は EV ではなく「モデルの本命 (1 位)」で選ぶ。候補自体を 1 点に絞り、
-    # EV 閾値は素通しにする (win_min_odds の docstring に理由と実測値)。
+    # EV 閾値は適用しない (理由と実測値は docstring の win_min_odds を参照)。
     combinations_by_type = dict(combinations_by_type)
     tansho = combinations_by_type.get("単勝")
     if tansho:
@@ -482,9 +482,9 @@ def recommend_for_race(
         #
         # **ここの EV は消し忘れではない。** 買う/買わないの判定から EV を外した
         # のは、較正後の EV が券種をまたいで比較できないため (単勝 0.6 に対し
-        # 連系 5〜9)。ここは**同じ券種の中で** nagashi / box / formation を
-        # 選ぶだけなので、その比較は成り立つ。買うかどうかは下の
-        # `assign_flat_stakes` が的中確率の下限で決める。
+        # 連系 5〜9)。ここでは**同じ券種の中で** nagashi / box / formation を
+        # 選ぶだけであり、EV による比較が成り立つ。買うかどうかは後段の
+        # `assign_flat_stakes` が的中確率の下限で判定する。
         # Since stake is not yet assigned, use prob * est_odds (= ev) as a
         # proxy for quality and len(candidates) as coverage.
         # Candidates with ev=None count as 0 for scoring purposes.
@@ -503,7 +503,7 @@ def recommend_for_race(
             all_candidates.extend(pattern_candidates[best_pattern])
 
     # Deduplicate by (bet_type, combo) — keep highest EV (None < any float)。
-    # 同じ券種・同じ組合せどうしの比較なので、上と同じ理由で EV を使ってよい。
+    # 同じ券種・同じ組合せ間の比較のため、上と同じ理由で EV を使用してよい。
     seen: dict[tuple[str, str], BetCandidate] = {}
     for c in all_candidates:
         key = (c.bet_type, c.combo)

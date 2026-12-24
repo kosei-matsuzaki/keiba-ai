@@ -112,10 +112,10 @@ def test_activate_model(
 def test_evaluate_endpoint_returns_job_accepted(
     app_with_temp_db: FastAPI,
 ) -> None:
-    """POST /api/models/{id}/evaluate は即座に job_id を返す (実行は裏)。
+    """POST /api/models/{id}/evaluate は即座に job_id を返す (評価はバックグラウンドで実行)。
 
-    学習時の指標は実運用の賭けルールと別物で、log-loss に至っては学習側に無い。
-    画面の「未算出」をここから埋められるようにしている。
+    学習時の指標は実運用の賭けルールと異なり、log-loss は学習時の指標に含まれない。
+    画面で「未算出」となる指標を、このエンドポイントから算出できるようにしている。
     """
     from db.session import session_scope
 
@@ -123,7 +123,7 @@ def test_evaluate_endpoint_returns_job_accepted(
         patch("api.routers.models.evaluate", return_value={}) as mock_eval,
         TestClient(app_with_temp_db) as client,
     ):
-        # engine は lifespan で作られるので、TestClient に入ってから触る
+        # engine は lifespan で生成されるため、TestClient の開始後に参照する
         with session_scope(app_with_temp_db.state.engine) as session:
             run = ModelRun(
                 created_at="2026-08-30T00:00:00",
@@ -140,7 +140,7 @@ def test_evaluate_endpoint_returns_job_accepted(
         data = resp.json()
         assert "job_id" in data
         assert data["status"] == "running"
-        # persist=True でないと metrics_json に書き戻らない (画面が埋まらない)
+        # persist=True でないと metrics_json に書き戻されない (画面は「未算出」のままになる)
         for _ in range(50):
             if mock_eval.call_count:
                 break

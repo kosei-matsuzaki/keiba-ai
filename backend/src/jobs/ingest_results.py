@@ -1,17 +1,17 @@
-"""確定したレースを期間指定で取り込むジョブ（結果＋確定オッズ、未取得分だけ）。
+"""確定したレースの結果と確定オッズを、指定期間の未取得分のみ取り込むジョブ。
 
-指定期間 [start, end]（JST、今日は未確定のため自動的に昨日までにクランプ）の各開催日について:
-  - db.netkeiba カレンダーからレースを発見し、**レース本体（出走馬・着順・払戻）を取り込む**
-    （keiba.db に未登録のレースも作成される）。
-  - keiba.db に既にあるレースも対象に含める（出馬表だけ取込済みで結果未取得のもの等）。
+指定期間 [start, end]（JST。今日は未確定のため、昨日までに自動で制限する）の各開催日について:
+  - db.netkeiba カレンダーからレースを取得し、**レース本体（出走馬・着順・払戻）を取り込む**
+    （keiba.db に未登録のレースも登録する）。
+  - keiba.db に既にあるレースも対象に含める（出馬表のみ取り込み済みで結果が未取得のものなど）。
   - 各レースの確定オッズ（odds.db）を race.netkeiba API から取り込む。
 
-スキップ方針（範囲内でも取込済みはスキップ）:
-  - 結果は scrape_log=ok のレースをスキップ。
-  - 確定オッズは確定済み（is_confirmed）をスキップし、ライブのみの行は確定値で上書き。
+スキップ方針（範囲内でも取り込み済みのものはスキップする）:
+  - 結果は scrape_log=ok のレースをスキップする。
+  - 確定オッズは確定済み（is_confirmed）の行をスキップし、ライブのみの行は確定値で上書きする。
 
-db.netkeiba は直近レースのアーカイブ反映が数日遅れるため、結果ページ未掲載のうちは
-pending として静かに見送り（ok を残さず後日再取得）、確定オッズだけ先に取り込む。
+db.netkeiba は直近レースのアーカイブ反映が数日遅れる。結果ページが未掲載のレースはエラーに
+せず pending とし（ok を記録せず後日再取得する）、確定オッズのみ先に取り込む。
 
 Usage:
     python -m jobs.ingest_results --start 2026-05-01 --end 2026-06-13
@@ -49,17 +49,17 @@ from scraper.stop_flag import ScraperStopped
 logger = get_logger(__name__)
 
 _DEFAULT_DAYS = 14
-_MAX_SPAN_DAYS = 90  # UI/エンドポイントからの 1 回の取込上限（過大な遡及を防止）
+_MAX_SPAN_DAYS = 90  # UI/エンドポイントからの 1 回の取り込み上限（過大な遡及を防ぐ）
 
 
 def _clamp_range(
     start: datetime.date, end: datetime.date, base_day: datetime.date
 ) -> tuple[datetime.date, datetime.date]:
-    """今日を除外（昨日までにクランプ）し、span 上限を適用する。"""
+    """今日を除外して昨日までに制限し、span 上限を適用する。"""
     yesterday = base_day - datetime.timedelta(days=1)
     if end > yesterday:
         end = yesterday
-    # span 上限（end から遡って _MAX_SPAN_DAYS 日まで）
+    # span 上限（end を含めて _MAX_SPAN_DAYS 日間）
     earliest = end - datetime.timedelta(days=_MAX_SPAN_DAYS - 1)
     if start < earliest:
         start = earliest
@@ -72,9 +72,9 @@ async def _discover_race_ids(
     end: datetime.date,
     include_nar: bool,
 ) -> dict[str, str]:
-    """[start, end] の各日について db.netkeiba カレンダーから race_id を発見する。
+    """[start, end] の各日について db.netkeiba カレンダーから race_id を取得する。
 
-    Returns: {race_id: date_str}。開催の無い日 / 未アーカイブの日は静かにスキップ。
+    Returns: {race_id: date_str}。開催の無い日と未アーカイブの日は、エラーにせずスキップする。
     """
     found: dict[str, str] = {}
     n_days = (end - start).days + 1
@@ -106,9 +106,9 @@ async def run_ingest_recent_results(
     end: str,
     today: datetime.date | None = None,
 ) -> dict[str, int]:
-    """期間 [start, end] の確定レースの結果＋確定オッズを未取得分だけ取り込む。
+    """期間 [start, end] の確定レースの結果と確定オッズを、未取得分のみ取り込む。
 
-    Returns 集計 counters: results / odds / pending / skipped / errors / races。
+    Returns: 集計 counters（results / odds / pending / skipped / errors / races）。
     """
     base_day = today or today_jst()
     start_d, end_d = _clamp_range(
@@ -119,7 +119,7 @@ async def run_ingest_recent_results(
         "results": 0,   # 新たに結果を取り込んだレース数
         "odds": 0,      # 新たに確定オッズを取り込んだレース数
         "pending": 0,   # 結果がまだ db.netkeiba に未掲載（後日再取得）
-        "skipped": 0,   # 取込済みでスキップ
+        "skipped": 0,   # 取り込み済みのためスキップしたレース数
         "errors": 0,
         "races": 0,     # 対象レース総数
     }
@@ -129,10 +129,10 @@ async def run_ingest_recent_results(
 
     include_nar = os.getenv("KEIBA_INCLUDE_NAR", "0") == "1"
 
-    # 1) カレンダーからレースを発見（keiba.db 未登録のものも作成対象にする）
+    # 1) カレンダーからレースを取得する（keiba.db に未登録のものも登録対象とする）
     race_dates = await _discover_race_ids(client, start_d, end_d, include_nar)
 
-    # 2) keiba.db に既にあるレース（出馬表のみ取込済み等）も対象に加える
+    # 2) keiba.db に既にあるレース（出馬表のみ取り込み済みのものなど）も対象に加える
     start_str, end_str = start_d.isoformat(), end_d.isoformat()
     rows = session.execute(
         select(Race.race_id, Race.date).where(Race.date >= start_str, Race.date <= end_str)
@@ -149,7 +149,7 @@ async def run_ingest_recent_results(
         if stop_flag.is_stopped():
             raise ScraperStopped("stop flag set during recent-results loop")
 
-        # 1) 結果（レース本体・着順・払戻）。取込済みは skip、未掲載(未アーカイブ)は pending。
+        # 1) 結果（レース本体・着順・払戻）。取り込み済みは skip、未掲載(未アーカイブ)は pending とする。
         status = await ingest_one_race_result(client, session, race_id, race_date)
         if status == "fetched":
             counters["results"] += 1
@@ -157,10 +157,10 @@ async def run_ingest_recent_results(
             counters["pending"] += 1
         elif status == "error":
             counters["errors"] += 1
-        # "skipped" → 既に結果あり
+        # "skipped" は結果を取り込み済み
 
-        # 2) 確定オッズ（odds.db）。終了済みレースなので API は status=result を返す。
-        #    確定済みは _ingest_race が resume skip、ライブのみの行は確定値で上書き。
+        # 2) 確定オッズ（odds.db）。終了済みレースのため API は status=result を返す。
+        #    確定済みの行は _ingest_race がスキップし、ライブのみの行は確定値で上書きする。
         try:
             odds_status = await _ingest_race(client, odds_engine, race_id)
         except ScraperStopped:
@@ -176,7 +176,7 @@ async def run_ingest_recent_results(
 
 
 def _resolve_range(args: argparse.Namespace, base_day: datetime.date) -> tuple[str, str]:
-    """CLI 引数から [start, end] を決める（--start/--end 優先、無ければ --days）。"""
+    """CLI 引数から [start, end] を決定する（--start と --end の両方があれば優先し、それ以外は --days）。"""
     if args.start and args.end:
         return args.start, args.end
     days = args.days or _DEFAULT_DAYS
@@ -227,7 +227,7 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--end", metavar="YYYY-MM-DD", default=None, help="Range end (inclusive)")
     p.add_argument(
         "--days", type=int, default=None, metavar="N",
-        help=f"--start/--end 未指定時、直近 N 日（昨日まで）。既定 {_DEFAULT_DAYS}",
+        help=f"直近 N 日（昨日まで）を対象とする。--start と --end の両方を指定した場合は使用しない。既定 {_DEFAULT_DAYS}",
     )
     return p.parse_args()
 

@@ -5,14 +5,14 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   /**
    * 罫線と背景を持つ「箱」にする。既定は false。
    *
-   * この UI は面ではなく **罫線と余白** で領域を作るのが基本。ただし
-   * **1 画面に別種の情報が 5〜6 個並ぶところ (Ledger / シミュレーション) は
-   * 画面直下の塊にだけ箱を付ける**。罫線と余白だけだと、どこまでが 1 つの話か
-   * 読み取れなかったため。
+   * この UI は面ではなく **罫線と余白** で領域を区切るのが基本。ただし
+   * **1 画面に別種の情報が 5〜6 個並ぶところ (Ledger / シミュレーション) は、
+   * 画面直下のまとまりにのみ箱を付ける**。罫線と余白だけでは、どこまでが
+   * 一つの話題か読み取れなかったため。
    *
-   * 箱は入れ子にしない。箱の中は従来どおり罫線と余白で仕切る (箱の中に箱が
-   * あると、外側の意味が消える)。表の 1 行・KPI の 1 項目のような小さい単位にも
-   * 付けない。
+   * 箱は入れ子にしない。箱の中は従来どおり罫線と余白で区切る (箱の中に箱が
+   * あると、外側の箱の意味が失われる)。表の 1 行・KPI の 1 項目のような小さい
+   * 単位にも付けない。
    */
   boxed?: boolean;
 }
@@ -34,7 +34,7 @@ Card.displayName = 'Card';
 
 const CardHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
-    // p-6 は箱ありきの余白だった。区切りは罫線に任せ、上下はセクション間で作る。
+    // p-6 は箱を前提とした余白だった。区切りは罫線で示し、上下の余白はセクション間で確保する。
     <div ref={ref} className={cn('flex flex-col space-y-2 pb-4', className)} {...props} />
   )
 );

@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
     <div className="relative w-full overflow-auto">
-      {/* 道具としての表は詰めるほど「プロの道具」に見える。13px / 行 32px。 */}
+      {/* 道具としての表は、密度が高いほど「プロの道具」に見える。13px / 行 32px。 */}
       <table ref={ref} className={cn('w-full caption-bottom text-xs', className)} {...props} />
     </div>
   )
@@ -15,7 +15,7 @@ const TableHeader = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
 >(({ className, ...props }, ref) => (
-  // ヘッダ下だけ 2px の太罫 (競馬新聞の罫)。他の行は 1px にして太さで階層を作る。
+  // ヘッダの下だけ 2px の太い罫線にする (競馬新聞の罫)。他の行は 1px とし、太さで階層を示す。
   <thead
     ref={ref}
     className={cn('[&_tr]:border-b-2 [&_tr]:border-border-strong', className)}
@@ -65,9 +65,9 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      // 小さく・薄く。欧文ヘッダは等幅 + 字間広めが署名になるが、和文に
-      // uppercase / letter-spacing は無意味 (かつ間延びする) ので、
-      // 和文を含むヘッダは呼び出し側で .text-label-ja 相当を当てる。
+      // 小さく薄く表示する。欧文ヘッダは等幅 + 広めの字間が特徴になるが、和文では
+      // uppercase / letter-spacing に意味がなく、間延びもするため、
+      // 和文を含むヘッダでは呼び出し側で .text-label-ja 相当を指定する。
       'h-8 px-3 text-left align-middle text-2xs font-medium text-subtle-foreground [&:has([role=checkbox])]:pr-0',
       className
     )}

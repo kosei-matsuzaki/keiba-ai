@@ -49,7 +49,7 @@ export function EditModelNameDialog({
         <DialogHeader>
           <DialogTitle>モデル名称の編集</DialogTitle>
           <DialogDescription>
-            空欄で保存すると名称はクリア（未設定）になります。
+            空欄で保存すると、名称は未設定に戻ります。
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 py-2">

@@ -4,17 +4,17 @@ Revision ID: 0007
 Revises: 0006
 Create Date: 2026-05-07
 
-Ledger 「シミュレーション」 タブの実行結果を保存するテーブル。
-実行ごとに 1 行 insert され、上限 50 件 (古い順に削除) を persistence helper
-側で維持する。
+Ledger の「シミュレーション」タブの実行結果を保存するテーブルを追加する。
+実行ごとに 1 行を insert し、上限 50 件 (古い順に削除) は persistence helper
+で維持する。
 
 idempotency:
   FastAPI lifespan の Base.metadata.create_all(engine) (main.py:62) が
   alembic より先にこのテーブルを作成しているケースがある（alembic を一度も
   実行していない既存ユーザの DB が該当）。その場合 op.create_table が
   "table already exists" で失敗するため、inspector でテーブル / インデックスの
-  存在を確認してから作成する。今後の "新テーブル追加系" migration でも
-  同じガードを置くことを推奨する。
+  存在を確認してから作成する。今後、新しいテーブルを追加する migration でも
+  同じガードを実装することを推奨する。
 """
 
 from __future__ import annotations

@@ -1,20 +1,21 @@
 """How much do the reported ROIs depend on deciding with confirmed odds?
 
-学習も backtest も、確定オッズを特徴量に入れて馬を選び、同じ確定オッズで払戻を数えている。
-実際に買えるのは締切前のオッズなので、``jobs.capture_odds`` が残した発走 N 分前の
-snapshot と確定値を突き合わせて、その差を 2 段で測る。
+学習も backtest も、確定オッズを特徴量に含めて馬を選び、同じ確定オッズで払戻を計算している。
+実際に買えるのは締切前のオッズであるため、``jobs.capture_odds`` が保存した発走 N 分前の
+snapshot と確定値を照合し、その差を 2 段階で計測する。
 
-  1. 市場だけ: 確定までにオッズがどれだけ動くか、1 番人気が入れ替わる割合、
-     snapshot の確率と確定の確率のどちらが勝敗をよく当てるか (field NLL)
-  2. active モデル: odds_win / popularity を snapshot の値に差し替えて予測し直し、
-     本命が変わる割合と、単勝 1 点の回収率の差 (払戻はどちらも確定オッズ)
+  1. 市場のみ: 確定までのオッズの変動幅、1 番人気が入れ替わる割合、
+     snapshot の確率と確定の確率のどちらが勝敗をより正確に予測するか (field NLL)
+  2. active モデル: odds_win / popularity を snapshot の値に差し替えて再予測し、
+     本命が変わる割合と、単勝 1 点の回収率の差を求める (払戻はどちらも確定オッズ)
 
-差し替えるのは odds_win / popularity だけ (2026-12 時点でオッズ由来の特徴量はこの 2 列)。
-オッズ由来の列を足したら、ここにも足さないと確定オッズが漏れて差が小さく見える。
+差し替えるのは odds_win / popularity のみ (2026-12 時点でオッズ由来の特徴量はこの 2 列)。
+オッズ由来の列を追加したら、ここにも追加する。追加しないと確定オッズがリークし、
+差が実際より小さく見える。
 
-回収率の差は窓が短いと読めない (単勝で 0.05 の差に 5.6 年)。データが少ないうちに
-読めるのは 1 の動きの大きさと、2 の「本命が変わる割合」。変わる割合が小さければ、
-回収率への影響はその割合で上から押さえられる。
+回収率の差は、窓が短いと判断できない (単勝で 0.05 の差に 5.6 年)。データが少ない段階で
+判断に使えるのは、1 の変動の大きさと 2 の「本命が変わる割合」。変わる割合が小さければ、
+回収率への影響の上限もその割合で決まる。
 
 Usage (backend/):
   uv run --offline python -m scripts.odds_timing_gap
@@ -185,7 +186,7 @@ def model_report(
     bundle,
     frames: dict,
 ) -> None:
-    """``frames`` は offset をまたいで特徴量と確定オッズでの予測を使い回すための memo。"""
+    """``frames`` は、特徴量と確定オッズでの予測を offset 間で再利用するためのキャッシュ。"""
     import pandas as pd  # noqa: PLC0415
 
     from ai.inference.predict import predict_race  # noqa: PLC0415
@@ -282,7 +283,7 @@ def main() -> None:
         return
     from ai.model.registry import get_active, load_model_full  # noqa: PLC0415
 
-    print("[active] odds を snapshot に差し替えて予測し直す (払戻は確定オッズ)")
+    print("[active] odds を snapshot に差し替えて再予測 (払戻は確定オッズ)")
     frames: dict = {}
     with session_scope(make_engine(db_path())) as session:
         active = get_active(session)

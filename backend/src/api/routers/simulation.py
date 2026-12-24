@@ -1,10 +1,10 @@
 """シミュレーションエンドポイント。
 
-- GET  /api/simulation/active_model      シンクロ実行 (3 分以内の小さい window 用、後方互換)
-- POST /api/simulation/start             バックグラウンドジョブで実行 (大きい window OK)
-- GET  /api/simulation/runs              保存済み実行 一覧
-- GET  /api/simulation/runs/{id}         保存済み実行 詳細
-- DELETE /api/simulation/runs/{id}       保存済み実行 削除
+- GET  /api/simulation/active_model      同期実行 (3 分以内で終わる短い window 用、後方互換)
+- POST /api/simulation/start             バックグラウンドジョブで実行 (長い window にも対応)
+- GET  /api/simulation/runs              保存済み実行の一覧
+- GET  /api/simulation/runs/{id}         保存済み実行の詳細
+- DELETE /api/simulation/runs/{id}       保存済み実行の削除
 """
 
 from __future__ import annotations
@@ -50,8 +50,8 @@ logger = get_logger(__name__)
 
 router = APIRouter()
 
-# 1 年 ≒ 3000 race で逐次 predict + settle すると 5 分以上かかり frontend HTTP
-# timeout に当たる。実用上は 6 か月 (~1500 race) が上限の目安。
+# 1 年分 (約 3000 race) を逐次 predict + settle すると 5 分以上かかり、frontend の
+# HTTP timeout に達する。実用上は 6 か月 (~1500 race) が上限の目安。
 MAX_WINDOW_DAYS: int = 186
 
 
@@ -60,9 +60,9 @@ def _resolve_target_model(
 ) -> tuple[Path, int]:
     """シミュレーション対象モデルを解決し (resolved_path, model_run_id) を返す。
 
-    model_id 指定時はその ModelRun を引く (404 if not found)。未指定時は active
-    モデルにフォールバック (503 if none)。シミュレーションは必ずどれか 1 モデルに
-    紐づくため、いずれの経路でも model_run_id を確定して返す。
+    model_id 指定時はその ModelRun を取得する (無ければ 404)。未指定時は active
+    モデルにフォールバックする (無ければ 503)。シミュレーションは必ず一つのモデルに
+    紐づくため、いずれの場合も model_run_id を確定して返す。
     """
     if model_id is not None:
         run = session.get(ModelRun, model_id)
@@ -105,17 +105,17 @@ class SimulationWindow(BaseModel):
 
 
 class SimulationResponse(BaseModel):
-    """シミュレーション完全結果。実行直後のレスポンスと、保存済み run 詳細の
-    両方で使う。run_id は実行直後のみセット (保存済み詳細は別レスポンス) 。"""
+    """シミュレーションの全結果。実行直後のレスポンスと、保存済み run の詳細の
+    両方で使用する。run_id は実行直後のみ設定する (保存済み詳細は別レスポンス)。"""
     window: SimulationWindow
     model_path: str
-    # バックテストに使ったモデル (model_runs.id)。
+    # バックテストに使用したモデル (model_runs.id)。
     model_run_id: int | None = None
     #: 1 レースに使ってよい上限 (円)。使い切る目標ではない。
     race_budget: int
     n_races: int
     n_settled_races: int
-    #: 0 から始まる累計損益。マイナスならその期間はトータル負け。
+    #: 0 から始まる累計損益。マイナスなら、その期間は通算で損失。
     final_profit: int
     peak_profit: int
     summary: GroupStatsResponse
@@ -123,15 +123,15 @@ class SimulationResponse(BaseModel):
     by_race_class: list[GroupStatsResponse]
     by_course: list[GroupStatsResponse]
     profit_timeseries: list[ProfitPointResponse]
-    #: この run が**どの条件で走ったか** (確率モデルの有無・複勝の確信度の
+    #: この run を**どの条件で実行したか** (確率モデルの有無・複勝の確信度の
     #: しきい値・券種・1 点あたりの金額・連系の下限など)。
-    #: 0013 より前に保存された run では None = 「条件の記録なし」。
+    #: migration 0013 より前に保存された run では None (条件の記録なし)。
     conditions: dict | None = None
     #: 期間中の累計損益の最小値 (マイナスになりうる)。
     trough_profit: int = 0
-    #: 途中で止まらずに回すのに必要だった資金 (= −trough_profit、下限 0)。
+    #: 途中で資金を切らさず買い続けるために必要だった額 (= −trough_profit、下限 0)。
     required_capital: int = 0
-    # 実行直後にバックエンドが保存した row の id。再呼び出しで詳細を取得可能。
+    # 実行直後にバックエンドが保存した row の id。この id で詳細を取得できる。
     run_id: int | None = None
 
 
@@ -185,7 +185,7 @@ def _result_to_response(
 
 
 def _row_to_response(row: SimulationRun) -> SimulationResponse:
-    """保存済み SimulationRun row → SimulationResponse (json を decode)."""
+    """保存済みの SimulationRun row を SimulationResponse に変換する (json を decode)。"""
     return SimulationResponse(
         window=SimulationWindow(start=row.window_start, end=row.window_end),
         model_path=row.model_path,
@@ -232,16 +232,16 @@ def _validate_request(
     end: str | None,
     max_days: int = MAX_WINDOW_DAYS,
     too_long_hint: str = (
-        " 1 年規模だと逐次 predict + settle が数分かかります。"
-        " 6 か月以内で分割実行するか、それを超える window が必要なら"
-        " バックグラウンドジョブ (POST /api/simulation/start) を使ってください。"
+        " 1 年規模の期間では、予測と精算の逐次処理に数分かかります。"
+        " 6 か月以内に分割して実行するか、それを超える期間が必要な場合は"
+        " バックグラウンドジョブ (POST /api/simulation/start) を使用してください。"
     ),
 ) -> None:
-    """期間の妥当性を確認。違反は HTTPException(400) を投げる。
+    """期間の妥当性を確認する。違反時は HTTPException(400) が発生する。
 
-    sync run と background job で共通。**違いは上限日数と、超えたときの案内文
-    だけ**なので引数にした (以前は 2 本に分かれていて、docstring だけが「共通
-    利用」と言っていた)。
+    同期実行と background job で共通。**違いは上限日数と、超過時の案内文のみ**の
+    ため、引数で指定する (以前は 2 本に分かれており、docstring にのみ「共通利用」
+    と書かれていた)。
     """
     if start is not None and end is not None:
         try:
@@ -260,7 +260,7 @@ def _validate_request(
         if (d_end - d_start).days > max_days:
             raise HTTPException(
                 status_code=400,
-                detail=f"期間が長すぎます (max {max_days} 日)。{too_long_hint}",
+                detail=f"期間が長すぎます (最大 {max_days} 日)。{too_long_hint}",
             )
 
 
@@ -279,7 +279,7 @@ def run_simulation(
             ge=100,
             le=1_000_000,
             description="1 レースに使ってよい上限 (円)。**使い切る目標ではない。**"
-            "実際に賭ける額は複勝の確信度と連系の的中確率の下限が決めるので、"
+            "実際に賭ける額は複勝の確信度と連系の的中確率の下限で決まるため、"
             "レースごとに変わる。連系の点数の上限もこの額から決まる。",
         ),
     ] = 5_000,
@@ -291,10 +291,10 @@ def run_simulation(
     """Run end-to-end backtest on the given window.
 
     動作:
-      1. 対象モデル (model_id 指定 or active) を load (binary + calibrator 含む)
-      2. 期間内の全レースに対して predict + recommendation を生成
-      3. 実 finish_position と payouts で settle
-      4. bet_type / race_class / course でアグリゲート
+      1. 対象モデル (model_id で指定したモデル、未指定なら active) を load (binary + calibrator を含む)
+      2. 期間内の全レースに対して predict し、recommendation を生成
+      3. 実際の finish_position と payouts で settle
+      4. bet_type / race_class / course ごとに集計
 
     所要時間: 800 race で ~30-60 秒。レスポンスはキャッシュされない。
     """
@@ -303,10 +303,10 @@ def run_simulation(
     model_path, model_run_id = _resolve_target_model(session, model_id)
 
     settings = settings_store.load()
-    # **券種は絞らない。** どの券種が効くかはレースによって違い、買うかどうかは
-    # 確信度 (的中確率の下限) が決める。
+    # **券種は絞らない。** どの券種が有効かはレースによって異なり、買うかどうかは
+    # 確信度 (的中確率の下限) で決まる。
     enabled_bet_types = None
-    # 買い方は推奨 API と同じ設定から解決する (アプリと数字を揃えるため)。
+    # 買い方は推奨 API と同じ設定から解決する (アプリと数値を揃えるため)。
     bet_settings = resolve_betting_settings(settings)
 
     logger.info(
@@ -354,7 +354,7 @@ def list_runs(
 ) -> SimulationRunListResponse:
     """保存済みシミュレーション実行の一覧を新しい順で返す (重い json は含まない)。
 
-    model_id を指定するとそのモデルの実行のみ返す (モデル詳細画面用)。
+    model_id を指定すると、そのモデルの実行のみを返す (モデル詳細画面用)。
     """
     runs = list_simulation_runs(session, limit=limit, model_run_id=model_id)
     return SimulationRunListResponse(
@@ -371,7 +371,7 @@ def get_run(
     run_id: int,
     session: Annotated[Session, Depends(get_session)],
 ) -> SimulationResponse:
-    """保存済みシミュレーション実行の詳細を返す (グラフ + 全テーブル含む)。"""
+    """保存済みシミュレーション実行の詳細を返す (グラフとすべてのテーブルを含む)。"""
     row = get_simulation_run(session, run_id)
     if row is None:
         raise HTTPException(
@@ -398,8 +398,8 @@ def delete_run(
 # ---------------------------------------------------------------------------
 
 
-# Background job 用は MAX_WINDOW_DAYS の cap を緩める (1 年まで)。HTTP timeout を
-# 気にしなくて良いので、もう少し長くても OK。
+# Background job では MAX_WINDOW_DAYS の上限を緩める (1 年まで)。HTTP timeout の
+# 制約を受けないため、より長い期間を許容できる。
 MAX_BG_WINDOW_DAYS: int = 366
 
 
@@ -433,26 +433,26 @@ async def start_simulation_job(
 ) -> JobAccepted:
     """シミュレーションをバックグラウンド job として実行する。
 
-    HTTP timeout を気にせず長い window (最大 1 年) を扱える。
-    完了後 job.result.run_id に保存済み run の id が入るので、UI は
-    /api/simulation/runs/{run_id} で詳細を取得すれば良い。
+    HTTP timeout の制約を受けず、長い window (最大 1 年) を扱える。
+    完了後、job.result.run_id に保存済み run の id が入るため、UI は
+    /api/simulation/runs/{run_id} で詳細を取得すればよい。
 
-    NOTE: async def で宣言する必要がある (registry.start 内部で
-    asyncio.create_task を呼ぶため、event loop 上で動かす必要がある)。
+    NOTE: async def で宣言する必要がある (registry.start が内部で
+    asyncio.create_task を呼び出し、event loop 上での実行が必要なため)。
     """
     _validate_request(start, end, max_days=MAX_BG_WINDOW_DAYS, too_long_hint="")
-    # 対象モデルは submit 時点で確定する (job 実行時に active が変わっても、
+    # 対象モデルは submit 時点で確定する (job の実行時に active が変わっていても、
     # 投入時に選んだモデルでバックテストする)。
     model_path, model_run_id = _resolve_target_model(session, model_id)
 
     settings = settings_store.load()
-    # 券種は「この実行だけ」上書きできる。未指定なら全券種。
+    # 券種はこの実行に限り上書きできる。未指定なら全券種。
     enabled_bet_types = (
         supported_bet_types([b.strip() for b in bet_types.split(",") if b.strip()])
         if bet_types
         else None
     )
-    # 買い方は推奨 API と同じ設定から解決する (アプリと数字を揃えるため)。
+    # 買い方は推奨 API と同じ設定から解決する (アプリと数値を揃えるため)。
     bet_settings = resolve_betting_settings(settings)
 
     logger.info(
@@ -461,15 +461,15 @@ async def start_simulation_job(
         model_run_id, start, end, race_budget, enabled_bet_types,
     )
 
-    # asyncio.create_task の中で session を作るため、Engine だけを capture。
-    # request 由来の session を job loop 内で使うと scope が合わない。
+    # asyncio.create_task の中で session を作成するため、Engine のみを capture する。
+    # request 由来の session を job loop 内で使用すると scope が合わない。
     captured_engine = engine
     captured_path = model_path
     captured_model_run_id = model_run_id
     captured_bet_types = enabled_bet_types
 
     def _run_simulation_blocking() -> int:
-        """Worker thread: open new session + run + save。Returns saved run id."""
+        """Worker thread: open new session + run + save. Returns saved run id."""
         with session_scope(captured_engine) as bg_session:
             result = simulate_active_model(
                 session=bg_session,
@@ -490,7 +490,7 @@ async def start_simulation_job(
         return saved_id
 
     async def _coro() -> dict:
-        # Heavy CPU/IO work は別スレッドで (event loop を block しない)
+        # CPU / IO 負荷の高い処理は別スレッドで実行する (event loop を block しないため)
         run_id = await asyncio.to_thread(_run_simulation_blocking)
         logger.info("Simulation job completed: saved run_id=%d", run_id)
         return {"run_id": run_id}

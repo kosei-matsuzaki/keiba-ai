@@ -4,14 +4,14 @@ import { formatErrorMessage } from '@/lib/api';
 import { toast } from '@/lib/toast';
 
 /**
- * 購入記録を変える mutation の共通形。
+ * 購入記録を変更する mutation の共通処理。
  *
- * 記録・まとめ記録・削除の 3 つは、成功トーストの文言以外がまったく同じだった
+ * 記録・まとめ記録・削除の 3 つは、成功トーストの文言以外が完全に同じだった
  * (retry なし / 成功したら `['bets']` を無効化 / 失敗したらエラーを整形して
- * トースト)。失敗時の扱いや無効化するキーを変えるときは 3 つとも同時に変わる
- * ので、ここに 1 つだけ置く。
+ * トーストで表示)。失敗時の扱いや無効化するキーを変えるときは 3 つとも同時に
+ * 変わるため、ここで一つにまとめる。
  *
- * `success` を関数で渡せるのは、まとめ記録だけが結果の件数を文言に混ぜるため。
+ * `success` に関数を渡せるのは、まとめ記録のみが結果の件数を文言に含めるため。
  */
 export function useBetMutation<TArgs, TResult>(
   mutationFn: (args: TArgs) => Promise<TResult>,

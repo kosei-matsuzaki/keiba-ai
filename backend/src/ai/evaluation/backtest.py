@@ -17,10 +17,10 @@ the dumb "always bet on the lowest-odds horse" strategy, and the output
 becomes a nested dict {model: {...}, baseline_favorite: {...}, delta: {...}}.
 
 Betting filters (--exclude-top-rank / --min-popularity / --max-popularity)
-apply only to the model side. analyze_place_bets.py で発見した
-「rank 1-2 は payback 0.10、人気 4-12 帯は payback 1.8-3.1」という構造
-に対し、CLI から戦略チューニングできるようにする。Baseline (favorite)
-側は常に 1 番人気に賭ける性質上、これらフィルタは適用しない。
+apply only to the model side. analyze_place_bets.py で確認した
+「rank 1-2 は payback 0.10、人気 4-12 帯は payback 1.8-3.1」という傾向を
+踏まえ、CLI から戦略を調整できるようにしている。Baseline (favorite) は
+常に 1 番人気に賭けるため、これらのフィルタを適用しない。
 """
 
 from __future__ import annotations
@@ -60,15 +60,15 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 log = logging.getLogger(__name__)
 
 #: 単勝で買うオッズの下限の**フォールバック**。settings を渡さずに `evaluate()` を
-#: 直接呼んだときだけ効く (CLI・Dashboard の「計測」は settings.win_min_odds を渡す)。
-#: 実運用の既定と同じ値に保つこと — ずれると画面の KPI が「利用者が実際に得る数字」で
-#: なくなる。2026-09-05 まで CLI も画面もここを使っていて、Settings を変えても
-#: 追従していなかった。**EV 閾値ではない** — 既定の "top1" ルールは EV を使わない。
+#: 直接呼んだときのみ使用する (CLI・Dashboard の「計測」は settings.win_min_odds を渡す)。
+#: 実運用の既定と同じ値に保つこと。異なる値にすると、画面の KPI が「利用者が実際に得る
+#: 数字」と一致しなくなる。2026-09-05 までは CLI も画面もこの値を使用しており、Settings を
+#: 変えても反映されなかった。**EV 閾値ではない** (既定の "top1" ルールは EV を使用しない)。
 WIN_MIN_ODDS = 1.1
 
 #: 旧ルール (--win-bet-rule ev / --place-bet-rule ev) 専用の EV 閾値。
-#: **実運用では EV を全券種で廃止済み**で、これらは「昔の買い方と比べる」
-#: 分析用途にだけ残している。既定のルールでは一切参照されない。
+#: **実運用では EV を全券種で廃止済み**で、これらは以前の買い方と比較する
+#: 分析用途にのみ残している。既定のルールでは一切参照されない。
 LEGACY_WIN_EV_THRESHOLD = 1.1
 LEGACY_PLACE_EV_THRESHOLD = 1.05
 
@@ -78,7 +78,7 @@ _BOOTSTRAP_METRIC_KEYS = ("ndcg1", "ndcg3", "top1_hit", "place_hit", "payback_wi
 
 
 def _binary_nll(p: float, y: int) -> float:
-    """二値の負の対数尤度。p が 0/1 に張り付くと発散するのでクリップする。"""
+    """二値の負の対数尤度。p が 0 または 1 になると発散するため、クリップする。"""
     p = min(max(p, 1e-6), 1.0 - 1e-6)
     return -(math.log(p) if y else math.log(1.0 - p))
 
@@ -111,11 +111,11 @@ def _bet_excluded(
     return False
 
 
-# 市場オッズ由来の 3 着内確率を PL (Harville) で出すときの冪。1.0 だと本命の
-# 3 着内確率を過大評価し、穴馬の推定複勝オッズが実払戻より甘くなる (実測: 実オッズ
+# 市場オッズ由来の 3 着内確率を PL (Harville) で計算するときの冪。1.0 では本命の
+# 3 着内確率を過大評価し、穴馬の推定複勝オッズが実払戻より高くなる (実測: 実オッズ
 # 6.0 以上の帯で推定/実際 = 1.37)。implied^MARKET_PLACE_POWER を正規化してから PL に
-# 通すことで補正する (Henery / discounted Harville と同じ形)。valid 1,465 レースで
-# 3 着内の log-loss を最小化して 0.85 (lam=1.0 の 0.4111 → 0.4077)。
+# 入力することで補正する (Henery / discounted Harville と同じ形)。valid 1,465 レースで
+# 3 着内の log-loss が最小となる 0.85 を採用した (lam=1.0 の 0.4111 から 0.4077 に低下)。
 MARKET_PLACE_POWER = 0.85
 
 
@@ -197,13 +197,13 @@ def _bootstrap_ci(
     if n == 0 or iters <= 0:
         return {k: (float("nan"), float("nan")) for k in _BOOTSTRAP_METRIC_KEYS}
 
-    # **すべての配列が同じレース列を指していること。** ずれていると同じ添字が
-    # 別のレースを指し、CI が黙って嘘になる (範囲外にならない限り気づけない)。
+    # **すべての配列が同じレース列を指していること。** ずれていると同じ添字が別の
+    # レースを指し、CI が誤った値になる (添字が範囲外にならない限り気づけない)。
     bad = {k: len(v) for k, v in per_race.items() if len(v) != n}
     if bad:
         raise ValueError(
             f"per-race 配列の長さが揃っていない (ndcg1={n}, {bad})。"
-            "レースごとに全部の配列へ 1 つずつ足すこと。"
+            "レースごとに、すべての配列へ 1 件ずつ追加すること。"
         )
 
     rng = np.random.default_rng(seed)
@@ -459,9 +459,9 @@ def evaluate(
     place_top_k: int = 1,
     legacy_place_ev_threshold: float = LEGACY_PLACE_EV_THRESHOLD,
     probability_model_path: Path | None = None,
-    # 3 着内率の目盛り。旧 `place_min_confidence` (1 着確率・0.30) から目盛りが
-    # 変わったのに既定値だけ残っていた。低すぎても例外は出ず全レースが通るので、
-    # 直接 evaluate() を呼ぶ実験が黙ってフィルタ無しで走っていた。
+    # 3 着内率で指定する。旧 `place_min_confidence` は 1 着確率 (0.30) で、3 着内率に
+    # 変えたあとも既定値のみ残っていた。低すぎても例外は発生せず全レースが対象になる
+    # ため、evaluate() を直接呼ぶ実験が、気づかないままフィルタなしで実行されていた。
     place_min_confidence: float = 0.60,
     exclude_top_rank: int = 0,
     min_popularity: int | None = None,
@@ -481,53 +481,53 @@ def evaluate(
     {"model": {...}, "baseline_favorite": {...}, "delta": {...}}.
 
     `win_bet_rule` は単勝の買い方:
-      - "top1" (既定) … **モデル 1 位の馬**を `odds > win_min_odds` のときだけ買う。
+      - "top1" (既定) … **モデル 1 位の馬**を `odds > win_min_odds` のときのみ買う。
         これは**オッズの下限**であって EV 閾値ではない (実運用と同じ)。
       - "ev"          … `win_prob × odds > legacy_win_ev_threshold` の馬すべて。
-        **実運用では廃止済み**で、昔の買い方と比べるための分析用途。
+        **実運用では廃止済み**で、以前の買い方と比較する分析用途にのみ残している。
 
-    温度を NLL 較正すると "ev" は平坦な確率 × 大穴オッズで偽 EV を量産して回収率が
-    落ちる (実測 0.698)。旧既定の 0.912 は温度がグリッド端に張り付いて win_prob が
-    飽和し、EV 条件が実質「1 位を買う」に退化していた結果だった。その戦略を
-    **確率に依存しない形で明示**したのが "top1" で、較正済み確率のもとで
-    **0.931 と旧既定を上回る** (test 19ヶ月 5,404 レース実測)。
+    温度を NLL で較正すると、"ev" は平坦な確率と大穴のオッズの積によって見かけ上 EV の
+    高い買い目を多数選び、回収率が低下する (実測 0.698)。旧既定の 0.912 は、温度が
+    グリッド端の値になって win_prob が飽和し、EV 条件が実質的に「1 位を買う」と同じに
+    なっていた結果だった。その戦略を**確率に依存しない形で明示**したものが "top1" で、
+    較正済み確率のもとで **0.931 と旧既定を上回る** (test 19ヶ月 5,404 レース実測)。
 
     `place_bet_rule` は複勝の買い方:
       - "topk" (既定) … **モデル上位 `place_top_k` 頭**を無条件に買う。実測 (test 19ヶ月)
-        k=1 で 5,402 点・回収率 **0.887**、k=2 で 0.860、k=3 で 0.837 と k が小さいほど良い。
+        k=1 で 5,402 点・回収率 **0.887**、k=2 で 0.860、k=3 で 0.837 と k が小さいほど高い。
       - "ev"          … `place_prob × 推定複勝オッズ > legacy_place_ev_threshold`。
-        **実運用では廃止済み**で、分析用途にだけ残している。
-        43,464 点・回収率 0.654 で、1 番人気ベタ買いの複勝 0.850 にも負ける。
+        **実運用では廃止済み**で、分析用途にのみ残している。
+        43,464 点・回収率 0.654 で、1 番人気を買い続けた場合の複勝 0.850 も下回る。
 
-    複勝の EV は単に狂っているのではなく **順序が逆**。実測 (test 19ヶ月) の EV 帯別
-    回収率は 0.0-0.9 帯が 0.832 で最良、2.0 以上が 0.573 で最悪と単調減少しており、
-    高 EV = 推定オッズの高い穴馬 = 確率もオッズも最も過大評価される帯、という構造。
-    温度・冪 (Harville 補正) のような単調変換では直らない。
+    複勝の EV は値が不正確なだけでなく **順序が逆**で、実測 (test 19ヶ月) の EV 帯別
+    回収率は、最も高い 0.0-0.9 帯の 0.832 から、最も低い 2.0 以上の 0.573 まで単調減少する。
+    EV が高いのは推定オッズの高い穴馬で、確率もオッズも最も過大評価される帯に当たるため、
+    温度・冪 (Harville 補正) のような単調変換では改善しない。
 
     `probability_model_path` は**確率専用モデル** (proper scoring rule で学習)。
     指定すると、実運用と同じく **AI の本命に対するそのモデルの確率が
     `place_min_confidence` 未満のレースでは複勝を買わない**。指定しないと
-    複勝を全レースで買う = 実運用が確率モデルを使っている場合、**評価と本番が
-    別物になる**。Dashboard の KPI は `--persist` が書いた値を読むので、
-    ここを揃えないと画面の数字が「利用者が実際に得る数字」でなくなる
-    (2026-08-24 に同じ型のズレを一度直している)。
+    複勝を全レースで買うため、実運用が確率モデルを使用している場合、**評価と本番の
+    条件が異なる**。Dashboard の KPI は `--persist` で保存した値を読むため、
+    条件を揃えないと画面の数字が「利用者が実際に得る数字」と一致しなくなる
+    (2026-08-24 に同種のずれを一度修正している)。
 
     `persist=True` で評価結果を model_runs.metrics_json に merge する
-    (Dashboard 側 metrics endpoint がこの値を読む)。
+    (Dashboard の metrics endpoint がこの値を読む)。
 
     Betting filters:
-      - `exclude_top_rank=N` → モデル予測上位 N 頭を bet 対象から除外
-        (analyze_place_bets で本命 rank 1 が payback 0.10 と判明したため)
-      - `min_popularity=K` / `max_popularity=K` → 人気が K 番より下/上を除外
-        (1 = 1 番人気)。NaN popularity はフィルタ有効時に常に除外
+      - `exclude_top_rank=N` → モデル予測の上位 N 頭を bet 対象から除外
+        (analyze_place_bets で本命 rank 1 の payback が 0.10 と判明したため)
+      - `min_popularity=K` / `max_popularity=K` → 人気の番号が K 未満の馬 / K を超える馬を
+        除外 (1 = 1 番人気)。NaN popularity はフィルタ有効時に常に除外
 
     Bootstrap CI (`bootstrap_iters > 0`):
-      - race 単位の置換抽出で ndcg1 / ndcg3 / top1_hit / place_hit /
+      - race 単位の復元抽出で ndcg1 / ndcg3 / top1_hit / place_hit /
         payback_win / payback_place の 95% 信頼区間を計算し、
         `<metric>_ci_low` / `<metric>_ci_high` キーで返す。
       - `bootstrap_seed` で再現可能 (default 42)。
-      - `baseline='favorite'` 指定時は baseline 側にも同じ iter/seed で
-        CI を付与する (左右対称な比較のため)。
+      - `baseline='favorite'` 指定時は baseline にも同じ iter/seed で
+        CI を付与する (同じ条件で比較するため)。
     """
     resolved_db = db or db_path()
     engine = make_engine(resolved_db)
@@ -538,11 +538,11 @@ def evaluate(
     if bundle is None:
         bundle = load_model_full(model_path)
 
-    # **窓を省いたら「そのモデルが見ていない期間」を既定にする。**
-    # 以前は DB 全期間になり、学習データ込みの in-sample な値が黙って出ていた
-    # (画面の「計測」ボタンは窓を渡さないので、常にこれを踏んでいた)。
-    # 起点は valid の翌日 — valid は early stopping に使っているので out-of-sample
-    # ではない。valid が無ければ train の翌日。
+    # **窓を省略した場合は「そのモデルが見ていない期間」を既定とする。**
+    # 以前は DB 全期間が窓になり、学習データを含む in-sample の値が警告なく出力されて
+    # いた (画面の「計測」ボタンは窓を渡さないため、常にこの状態だった)。
+    # valid は early stopping に使用しており out-of-sample ではないため、起点は valid の
+    # 翌日とする。valid が無ければ train の翌日とする。
     if start is None:
         meta = getattr(bundle, "meta", None) or {}
         seen_until = str(meta.get("valid_range") or meta.get("train_range") or "").split("/")[-1]
@@ -550,7 +550,7 @@ def evaluate(
             start = (
                 datetime.date.fromisoformat(seen_until) + datetime.timedelta(days=1)
             ).isoformat()
-            log.info("窓を省略。モデルが見ていない %s 以降を既定にする", start)
+            log.info("窓の指定がないため、モデルが見ていない %s 以降を既定とする", start)
 
     log.info("Building evaluation frame from %s", resolved_db)
     with session_scope(engine) as session:
@@ -568,10 +568,10 @@ def evaluate(
     top1_hits: list[int] = []
     place_hits: list[int] = []
 
-    # 本命 1 頭についての二値 log-loss。**確率の良し悪しはこれで判定する。**
-    # 回収率は分散が大きく窓によって符号が変わるが、log-loss は proper scoring rule
-    # なので同じレース数でも差が出る。市場 (1/オッズ) を下回れないモデルが市場より
-    # systematically に儲けることは原理的にできないので、これは必要条件。
+    # 本命 1 頭についての二値 log-loss。**確率の良し悪しはこの値で判定する。**
+    # 回収率は分散が大きく窓によって符号が変わるが、log-loss は proper scoring rule の
+    # ため、同じレース数でも差が表れる。log-loss が市場 (1/オッズ) を下回らないモデルは、
+    # 原理的に、一貫して市場を上回る利益を上げられないため、これは必要条件となる。
     logloss_model: list[float] = []
     logloss_market: list[float] = []
 
@@ -585,8 +585,8 @@ def evaluate(
     per_race_place_payout: list[float] = []
 
     # 確率専用モデル。指定されていれば、実運用と同じく **AI の本命に対する
-    # そのモデルの確率がしきい値未満のレースでは複勝を買わない**。揃えないと
-    # 「評価と本番が別物」になり、Dashboard の KPI が実際に得る数字でなくなる。
+    # そのモデルの確率がしきい値未満のレースでは複勝を買わない**。揃えないと評価と
+    # 本番の条件が異なり、Dashboard の KPI が実際に得る数字と一致しなくなる。
     prob_bundle = None
     if probability_model_path is not None:
         try:
@@ -594,7 +594,7 @@ def evaluate(
             log.info("Confidence model loaded from %s", probability_model_path)
         except Exception as exc:  # noqa: BLE001
             log.warning(
-                "confidence model load failed (%s): %s — 複勝は全レースで買う",
+                "confidence model load failed (%s): %s。複勝は全レースで買う",
                 probability_model_path, exc,
             )
     n_place_skipped = 0
@@ -611,9 +611,9 @@ def evaluate(
     place_invested = 0.0
 
     race_ids = frame["race_id"].unique()
-    # arch-3 (history_feat_dim>0) は推論時に過去走系列を DB から引くため、
-    # ループ中セッションを開いたままにする。session を渡さないと履歴が zero に
-    # degrade し、学習時 (metrics_json) と別モデルを評価することになる。
+    # arch-3 (history_feat_dim>0) は推論時に過去走系列を DB から取得するため、
+    # ループ中はセッションを開いたままにする。session を渡さないと履歴が zero に
+    # degrade し、学習時 (metrics_json) とは別のモデルを評価することになる。
     with session_scope(engine) as pred_session:
         for race_id in race_ids:
             race_frame = frame[frame["race_id"] == race_id].copy()
@@ -649,8 +649,8 @@ def evaluate(
             won = 1 if top_horse["finish_position"] == 1 else 0
             top1_hits.append(won)
 
-            # 本命についてのモデル確率と市場の実装確率 (1/オッズ) を同じ土俵で測る。
-            # オッズの無いレースは市場側を作れないので両方とも数えない (対比較を保つ)。
+            # 本命についてのモデル確率と市場の暗黙確率 (1/オッズ) を同じレースで比較する。
+            # オッズの無いレースは市場の確率を計算できないため、両方とも集計から除外する。
             top_odds = top_horse.get("odds_win")
             top_p = top_horse.get("win_prob")
             if (
@@ -670,8 +670,8 @@ def evaluate(
             )
             place_hits.append(1 if top3_horses & actual_top3 else 0)
 
-            # Win betting: "ev" は win_prob × odds > 閾値、"top1" はモデル 1 位のみを
-            # odds > 閾値 で買う。どちらも rank/popularity フィルタを通った馬が対象。
+            # Win betting: "ev" は win_prob × odds > 閾値 の馬、"top1" は odds > 閾値 の
+            # ときにモデル 1 位のみを買う。いずれも rank/popularity フィルタ適用後の馬が対象。
             for rank, (_, row) in enumerate(preds.iterrows()):
                 if _bet_excluded(rank, row, exclude_top_rank, min_popularity, max_popularity):
                     continue
@@ -684,8 +684,8 @@ def evaluate(
                     take = row["win_prob"] * odds > legacy_win_ev_threshold
                 if take:
                     # デプロイ (ai.betting.strategy.assign_flat_stakes) と同じ 1 点定額。
-                    # Kelly (資金比率) は賭け金決定から廃止済みで、評価側にだけ残すと
-                    # 「アプリが実行できない戦略」を測ることになるため置かない。
+                    # Kelly (資金比率) は賭け金の決定では廃止済み。評価にのみ残すと
+                    # 「アプリが実行できない戦略」を評価することになるため、実装しない。
                     bet_size = 100
                     win_bets += 1
                     win_invested += bet_size
@@ -694,7 +694,7 @@ def evaluate(
                         win_gross_payout += odds * bet_size
                         race_win_payout += odds * bet_size
 
-            # 複勝の確信度フィルタ (実運用と同じ)。確率モデルが AI の本命に与える
+            # 複勝の確信度フィルタ (実運用と同じ)。AI の本命に対する確率モデルの
             # 確率がしきい値未満なら、このレースの複勝は買わない。
             if prob_bundle is not None and not preds.empty:
                 conf = pick_confidence(
@@ -702,10 +702,10 @@ def evaluate(
                 )
                 if not is_place_worth_buying(conf, place_min_confidence):
                     n_place_skipped += 1
-                    # **win 側も必ず足す。** ここで place だけ足して continue すると、
-                    # per-race 配列の長さが ndcg1_list とずれて bootstrap の
-                    # レース単位リサンプルが範囲外を引く (点推定は別集計なので無事だが
-                    # CI が壊れる)。既定で bootstrap を切っていたので露見していなかった。
+                    # **win の配列にも必ず追加する。** place のみ追加して continue すると、
+                    # per-race 配列の長さが ndcg1_list と一致せず、bootstrap のレース単位
+                    # リサンプルが範囲外を参照する (点推定は別に集計するため影響しないが、
+                    # CI を計算できない)。以前は bootstrap が既定で無効だったため気づけなかった。
                     per_race_win_invested.append(race_win_invested)
                     per_race_win_payout.append(race_win_payout)
                     per_race_place_invested.append(race_place_invested)
@@ -763,7 +763,7 @@ def evaluate(
                         race_place_invested += place_bet_size
                         finish_pos = row.get("finish_position")
                         # 同着（finish_position が小数 = 1.5/2.5 等）は日本競馬で複勝対象外（返還）
-                        # のため整数着順のみカウントし、複勝 ROI を過大評価しないようにする。
+                        # のため、整数着順のみを集計し、複勝 ROI の過大評価を防ぐ。
                         if (
                             finish_pos is not None
                             and not pd.isna(finish_pos)
@@ -780,17 +780,17 @@ def evaluate(
             per_race_place_payout.append(race_place_payout)
 
     n_races = len(ndcg1_list)
-    # どの期間で測った数字か。モデルごとに test 窓が違うので、これが無いと
-    # 一覧に並べたときに横比較できない数字が黙って並ぶ。
+    # どの期間で評価した数字かを示す。test 窓はモデルごとに異なるため、期間が無いと、
+    # 横比較できない数字が一覧に並んでいても気づけない。
     eval_start = str(start) if start else None
     eval_end = str(end) if end else None
     if "date" in frame.columns and not frame.empty:
         eval_start = eval_start or str(frame["date"].min())
         eval_end = eval_end or str(frame["date"].max())
-    # **評価窓が学習期間と重なっていないか。** --start/--end を省くと DB 全期間が
-    # 窓になるので、黙って in-sample の数字が出る。実際 20260827T140017-nn は
-    # eval_start=2015-01-04 (= 学習開始日) で測られ、38,691 レース中 33,000 が
-    # 学習データだった。画面はこれを out-of-sample の実測として並べていた。
+    # **評価窓が学習期間と重なっていないかを確認する。** --start/--end を省くと DB 全期間が
+    # 窓になるため、警告なく in-sample の数字が出力される。実際に 20260827T140017-nn は
+    # eval_start=2015-01-04 (= 学習開始日) で評価され、38,691 レース中 33,000 が
+    # 学習データだった。画面はこれを out-of-sample の実測として表示していた。
     train_end = str((getattr(bundle, "meta", None) or {}).get("train_range") or "").split("/")[-1]
     overlaps = bool(train_end and eval_start and eval_start <= train_end)
     if overlaps:
@@ -809,10 +809,10 @@ def evaluate(
         "ndcg1": float(np.mean(ndcg1_list)) if ndcg1_list else float("nan"),
         "ndcg3": float(np.mean(ndcg3_list)) if ndcg3_list else float("nan"),
         "top1_hit": float(np.mean(top1_hits)) if top1_hits else float("nan"),
-        # 上位 3 推奨のうち少なくとも 1 頭が実際に 3 着以内に入ったレース割合
+        # 上位 3 推奨のうち少なくとも 1 頭が実際に 3 着以内に入ったレースの割合
         "place_hit": float(np.mean(place_hits)) if place_hits else float("nan"),
-        # 本命の二値 log-loss (小さいほど良い)。market_log_loss を下回れているかが
-        # 「市場より正確か」の判定で、確率モデルの採否はこれで決める。
+        # 本命の二値 log-loss (小さいほど良い)。market_log_loss を下回るかどうかで
+        # 「市場より正確か」を判定し、確率モデルの採否もこの判定で決定する。
         "log_loss": float(np.mean(logloss_model)) if logloss_model else float("nan"),
         "market_log_loss": (
             float(np.mean(logloss_market)) if logloss_market else float("nan")
@@ -835,8 +835,8 @@ def evaluate(
         "win_bet_rule": win_bet_rule,
 
         "place_bet_rule": place_bet_rule,
-        # 確率モデルを使ったか (使うと複勝の対象レースが減るので、後から
-        # 「どの条件で測った数字か」を判別できるようにする)
+        # 確率モデルを使用したか (使用すると複勝の対象レースが減るため、後から
+        # 「どの条件で評価した数字か」を判別できるようにする)
         "probability_model": (
             Path(probability_model_path).name if probability_model_path else None
         ),
@@ -873,17 +873,17 @@ def evaluate(
     log.info("Evaluation metrics: %s", metrics)
 
     if persist:
-        # **in-sample の数字を画面に出さない。** 一度出ると「実測」として
-        # 他モデルと並び、横比較できない数字が黙って混ざる。
+        # **in-sample の数字を画面に表示しない。** 一度表示すると「実測」として
+        # 他モデルと並び、横比較できない数字が気づかないうちに混在する。
         if metrics.get("eval_overlaps_train") and not allow_in_sample:
             raise ValueError(
                 f"評価窓 ({eval_start}〜{eval_end}) が学習期間 (〜{train_end}) と重なって"
-                f"いるので保存しない。--start を学習終了の翌日以降にするか、"
-                f"意図的なら allow_in_sample=True を渡すこと。"
+                f"いるため保存しない。--start を学習終了の翌日以降にするか、"
+                f"意図的な場合は allow_in_sample=True を渡すこと。"
             )
         # Dashboard が読みやすいよう、top-level に flat な model 系キー
         # (top1_hit / payback_win 等) を merge する。baseline mode でも
-        # 比較用 baseline / delta は混ぜず、model 側のみ保存。
+        # 比較用の baseline / delta は含めず、model の値のみを保存する。
         _persist_metrics_to_model_run(engine, model_path, metrics)
 
     if baseline == "favorite":
@@ -903,8 +903,8 @@ def evaluate(
 
 
 def _cli() -> None:
-    """コマンドラインの入口。--persist を付けたときだけ model_runs.metrics_json に
-    書き戻す (評価しただけで DB を汚さないため)。"""
+    """コマンドラインのエントリポイント。--persist を付けたときに限り
+    model_runs.metrics_json に保存する (評価のみの実行で DB を変更しないため)。"""
     parser = argparse.ArgumentParser(description="Evaluate keiba-ai model via backtest")
     parser.add_argument("--model", type=Path, required=True, help="Path to model directory")
     parser.add_argument("--db", type=Path, default=None, help="Path to SQLite DB")
@@ -920,8 +920,9 @@ def _cli() -> None:
         "--allow-in-sample",
         action="store_true",
         help=(
-            "評価窓が学習期間と重なっていても --persist を通す。**通常は使わない** — "
-            "in-sample の数字が画面に出ると、他モデルと横比較できない値が黙って混ざる。"
+            "評価窓が学習期間と重なっていても --persist を許可する。**通常は使用しない**。"
+            "in-sample の数字が画面に表示されると、他モデルと横比較できない値が"
+            "気づかないうちに混在する。"
         ),
     )
     parser.add_argument(
@@ -943,7 +944,7 @@ def _cli() -> None:
         type=float,
         default=LEGACY_PLACE_EV_THRESHOLD,
         help=(
-            f"--place-bet-rule ev のときだけ使う EV 閾値 (既定 "
+            f"--place-bet-rule ev のときのみ使用する EV 閾値 (既定 "
             f"{LEGACY_PLACE_EV_THRESHOLD})。実運用では廃止済み。"
         ),
     )
@@ -952,8 +953,8 @@ def _cli() -> None:
         help=(
             "確率専用モデルのディレクトリ。指定すると実運用と同じく、AI の本命に対する"
             "そのモデルの確率が --place-min-confidence 未満のレースで複勝を買わない。"
-            "**未指定なら settings.json の probability_model_path を使う** "
-            "(評価と本番がズレないように既定で揃える)。'none' で明示的に無効化。"
+            "**未指定なら settings.json の probability_model_path を使用する** "
+            "(評価と本番の条件を既定で揃えるため)。'none' で明示的に無効化。"
         ),
     )
     parser.add_argument(
@@ -987,8 +988,8 @@ def _cli() -> None:
         default="top1",
         help=(
             "単勝の買い方。'top1' (既定) はモデル 1 位の馬を odds > --win-min-odds の"
-            "ときだけ買う。'ev' は旧ルールで、win_prob × odds > --place-ev-threshold の"
-            "対 (LEGACY_WIN_EV_THRESHOLD) を使う。実運用では廃止済み。"
+            "ときのみ買う。'ev' は旧ルールで、win_prob × odds が LEGACY_WIN_EV_THRESHOLD "
+            "(--place-ev-threshold に対応する単勝の閾値) を超える馬を買う。実運用では廃止済み。"
         ),
     )
     parser.add_argument(
@@ -1004,9 +1005,9 @@ def _cli() -> None:
         default=2000,
         help=(
             "Race-level bootstrap iteration count for 95%% CI on ndcg / hit / "
-            "payback metrics. 0 = no CI. **既定 2000** — 回収率は当たりが稀で配当の"
+            "payback metrics. 0 = no CI. **既定 2000**。回収率は的中が稀で配当の"
             "裾が重く、1.8 年 (6,000 レース) でも単勝の標準誤差が 0.016 ある。"
-            "幅を出さない数字は読み手に誤解させるので既定で付ける。"
+            "信頼区間のない数字は誤解を招くため、既定で計算する。"
         ),
     )
     parser.add_argument(
@@ -1034,8 +1035,8 @@ def _cli() -> None:
     )
     args = parser.parse_args()
 
-    # 既定は settings.json に合わせる。評価だけ別条件で走ると、Dashboard の KPI が
-    # 「利用者が実際に得る数字」でなくなる (2026-08-24 に同じ型のズレを直している)。
+    # 既定は settings.json に合わせる。評価のみ別条件で実行すると、Dashboard の KPI が
+    # 「利用者が実際に得る数字」と一致しなくなる (2026-08-24 に同種のずれを修正している)。
     _bet_settings = resolve_betting_settings(SettingsStore().load())
     if args.probability_model is not None:
         prob_model_path = (

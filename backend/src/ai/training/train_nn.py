@@ -87,19 +87,19 @@ def _split_feature_cols(
     Under ``KEIBA_EXCLUDE_ODDS_FEATURES`` the odds group is empty.  Each returned
     list contains only columns present in ``all_feature_cols``.
 
-    odds_route は ODDS_FEATURE_COLUMNS をどこに流すか:
+    odds_route は ODDS_FEATURE_COLUMNS の入力先:
 
     ``head`` (既定)
-        ability encoder から外して scoring head へ (ability→value 分離)。
+        ability encoder から除き、scoring head に入力する (ability→value 分離)。
     ``encoder``
-        馬の特徴として encoder に入れ、head には渡さない。**transformer を通る**
-        ので、レース内の相対的な市場位置を表現できる — head 直結だと odds は
-        その馬単体のスコア補正にしかならない、という疑いを測るための実験用。
+        馬の特徴として encoder に入力し、head には渡さない。**transformer を通る**
+        ため、レース内の相対的な市場位置を表現できる。head に直結すると odds は
+        その馬単体のスコア補正にしかならない、という仮説を検証する実験用。
     ``both``
-        両方に入れる。深さの効果だけを分離したいとき。
+        両方に入力する。深さの効果だけを分離して調べるときに使用する。
 
-    encoder / both では列の並びを崩さない (categorical の位置は後段でこのリストから
-    数え直すので、順序が変わると埋め込みの対応がずれる)。
+    encoder / both では列の並びを変えない (categorical の位置は後段でこのリストから
+    再計算するため、順序が変わると埋め込みの対応がずれる)。
     """
     race_set = set(RACE_FEATURE_COLS)
     odds_set = set(ODDS_FEATURE_COLUMNS)
@@ -113,7 +113,7 @@ def _split_feature_cols(
 
 
 def _sample_history_kw(sample: dict, device: torch.device) -> dict:
-    """単一レース sample の履歴を model.forward kwargs ([1,n,L,Hf]) に。履歴なしは空。"""
+    """単一レース sample の履歴を model.forward kwargs ([1,n,L,Hf]) に変換する。履歴なしは空。"""
     if "history_seq" not in sample:
         return {}
     return {
@@ -123,7 +123,7 @@ def _sample_history_kw(sample: dict, device: torch.device) -> dict:
 
 
 def _batch_history_kw(batch: dict, device: torch.device) -> dict:
-    """バッチの履歴を model.forward kwargs に。履歴なしは空 dict。"""
+    """バッチの履歴を model.forward kwargs に変換する。履歴なしは空 dict。"""
     if "history_seq" not in batch:
         return {}
     return {
@@ -133,14 +133,14 @@ def _batch_history_kw(batch: dict, device: torch.device) -> dict:
 
 
 def _sample_odds_kw(sample: dict, device: torch.device) -> dict:
-    """単一レース sample の odds 特徴を model.forward kwargs ([1,n,odds_dim]) に。"""
+    """単一レース sample の odds 特徴を model.forward kwargs ([1,n,odds_dim]) に変換する。"""
     if "odds_features" not in sample:
         return {}
     return {"odds_features": sample["odds_features"].unsqueeze(0).to(device)}
 
 
 def _batch_odds_kw(batch: dict, device: torch.device) -> dict:
-    """バッチの odds 特徴を model.forward kwargs に。なしは空 dict。"""
+    """バッチの odds 特徴を model.forward kwargs に変換する。odds なしは空 dict。"""
     if "odds_features" not in batch:
         return {}
     return {"odds_features": batch["odds_features"].to(device)}
@@ -253,14 +253,14 @@ def _parse_payout_place_cell(raw: object) -> dict[int, int] | None:
 
 
 def _attach_place_returns(df: pd.DataFrame) -> None:
-    """複勝の実現倍率を非特徴列 ``place_ret_raw`` として付ける (in-place)。
+    """複勝の実現倍率を非特徴列 ``place_ret_raw`` として追加する (in-place)。
 
     払戻 JSON (`payout_place`) は「1〜3 着の馬番 → 払戻額」なので、着順から
-    その馬の倍率を引く。3 着圏外は 0.0 (賭けても戻らない)、払戻や着順が
-    取れない行は NaN にして損失側で除外する。
+    その馬の倍率を取得する。3 着圏外は 0.0 (払戻なし)、払戻や着順を
+    取得できない行は NaN とし、損失側で除外する。
 
-    **標準化の前に**呼ぶこと。NNPreprocessor は feature_cols しか触らないので
-    非特徴列として素通しされ、`place_growth` 損失が生の倍率を受け取れる。
+    **標準化の前に**呼ぶこと。NNPreprocessor は feature_cols しか変換しないため、
+    非特徴列はそのまま残り、`place_growth` 損失が標準化前の倍率を受け取れる。
     """
     if df.empty or "payout_place" not in df.columns:
         return
@@ -461,11 +461,11 @@ def _fit_temperature_scaler_nn(
             payout_place_per_race.append(payout_map)
 
     scaler = TemperatureScaler()
-    # payback グリッド探索 (scaler.fit) ではなく **NLL 較正**を使う。
-    # 前者は T をグリッド端に張り付かせ、win_prob が 1 位に 0.999999 乗る一方で
-    # place_prob はほぼ一様、という互いに矛盾した「確率」を作っていた
-    # (実測 T_win=0.133 / T_place=10.0)。賭ける/賭けないは温度ではなく買い方の
-    # ルールで表現する (単勝はモデル 1 位を買う = backtest の --win-bet-rule top1)。
+    # payback グリッド探索 (scaler.fit) ではなく **NLL 較正**を使用する。
+    # グリッド探索では T が探索範囲の端の値になり、win_prob は 1 位の馬が 0.999999 になる
+    # 一方で place_prob はほぼ一様という、互いに矛盾した確率が出力されていた
+    # (実測 T_win=0.133 / T_place=10.0)。賭けるかどうかは温度ではなく買い方の
+    # ルールで表現する (単勝はモデル 1 位を買う。backtest の --win-bet-rule top1 に対応)。
     T = scaler.fit_calibration(
         scores_per_race=scores_per_race,
         finish_positions_per_race=finish_positions_per_race,
@@ -548,27 +548,27 @@ def _build_loss_fn(
 ):
     """Return the loss callable for the given name.
 
-    cash_fraction は log_growth / multi の cash 項 (odds を勾配に残す装置。賭け金の
-    Kelly ではない — :func:`ai.model.loss.log_growth_loss` の docstring 参照);
+    cash_fraction は log_growth / multi の cash 項 (odds を勾配に残すための項。賭け金の
+    Kelly ではない。:func:`ai.model.loss.log_growth_loss` の docstring 参照);
     combo_bet_type selects the 連系 type for combo_nll / the multi combo term;
     combo_weight weights the combo-calibration term of the `multi` objective.
     flat_ev_* configure the deployment-matched flat-stake loss (EV 閾値 /
     gate 温度 / 1 レースの最大点数)。All are ignored by plackett_luce.
     """
     if loss_name == "plackett_luce":
-        # top_k を指定すると先頭 k 着だけを尤度に含める (払戻に無関係な下位の
-        # 順序を無視する)。None なら従来どおり全順列。
+        # top_k を指定すると先頭 k 着のみを尤度に含める (払戻に無関係な下位の
+        # 順序は無視する)。None なら従来どおり全順列を使用する。
         return functools.partial(plackett_luce_loss, top_k=pl_top_k)
     if loss_name == "log_growth":
         return functools.partial(log_growth_loss, cash_fraction=cash_fraction)
     if loss_name == "place_growth":
-        # 複勝専用の回収率損失。複勝はこれまで単勝スコアからの派生だった
-        # (レース内で place_prob は score の単調変換なので、買う馬が単勝と必ず同じ)。
+        # 複勝専用の回収率損失。従来、複勝の予想は単勝スコアから派生させていた
+        # (レース内で place_prob は score の単調変換のため、買う馬が単勝と必ず同じになる)。
         return functools.partial(
             place_growth_loss, cash_fraction=cash_fraction, temp=place_temp
         )
     if loss_name == "kelly_deploy":
-        # kelly_deploy は本物の Kelly 係数。同じ定数を流用する (実験用・本番非採用)。
+        # kelly_deploy では実際の Kelly 係数として使う。同じ定数を流用する (実験用・本番非採用)。
         return functools.partial(kelly_deploy_loss, kelly_fraction=cash_fraction)
     if loss_name == "flat_ev":
         return functools.partial(
@@ -596,14 +596,14 @@ def _build_loss_fn(
 def apply_odds_dropout(
     odds_features: torch.Tensor, mask: torch.Tensor, p: float
 ) -> torch.Tensor:
-    """確率 p で **レースまるごと** の odds をそのレースの平均値に置き換える。
+    """確率 p で **レース全頭** の odds をそのレースの平均値に置き換える。
 
-    odds_features は標準化済みなので、レース平均で埋める = 「どの馬も同じオッズ」
-    = head から見て情報ゼロ。1 頭ずつ落とすのではなくレース単位で落とすのは、
-    head が使うのがレース内の相対値だからで、一部の馬だけ潰すと存在しない
-    人気順を教えることになる。
+    odds_features は標準化済みのため、レース平均に置き換えると全馬が同じオッズに
+    なり、head にとって情報がなくなる。1 頭ずつではなくレース単位で置き換えるのは、
+    head がレース内の相対値を使用するためである。一部の馬だけを置き換えると、
+    実在しない人気順を学習させることになる。
 
-    padding 位置も一緒に書き換わるが、model 側で mask されるので影響しない。
+    padding 位置も同時に書き換わるが、model 側で mask されるため影響しない。
     """
     if p <= 0.0:
         return odds_features
@@ -662,10 +662,10 @@ class RaceLitModule(pl.LightningModule):
         self.odds_dropout = odds_dropout
 
     def _compute_loss(self, batch: dict) -> torch.Tensor:
-        # history_seq/history_lengths は履歴有効時のみ batch に存在 (Lightning が
-        # device 転送済み)。無い場合 None → model は現行パス。
+        # history_seq/history_lengths は履歴有効時のみ batch に存在する (Lightning が
+        # device 転送済み)。無い場合は None となり、model は履歴を使わない経路で動く。
         odds_features = batch.get("odds_features")
-        # 学習中だけ odds を潰す。validation / 推論はそのまま (deploy と同じ入力)。
+        # odds の置き換えは学習中のみ。validation / 推論では行わない (deploy と同じ入力)。
         if odds_features is not None and self.training and self.odds_dropout > 0.0:
             odds_features = apply_odds_dropout(
                 odds_features, batch["mask"], self.odds_dropout
@@ -900,7 +900,7 @@ def train_nn(
         train_df = frame.copy()
         valid_df = pd.DataFrame(columns=frame.columns)
 
-    # Feature column split (3-way): odds は ability encoder から外し head へ。
+    # Feature column split (3-way): odds は ability encoder から除き、head に入力する。
     all_feature_cols = get_active_features()
     horse_feature_cols, race_feature_cols, odds_feature_cols = _split_feature_cols(
         all_feature_cols, odds_route
@@ -935,7 +935,7 @@ def train_nn(
     for _df in (train_df, valid_df, test_df):
         if not _df.empty and "odds_win" in _df.columns:
             _df["odds_win_raw"] = _df["odds_win"]
-        # 複勝の回収率損失 (place_growth) 用。同じく標準化前に付ける。
+        # 複勝の回収率損失 (place_growth) 用。同じく標準化前に追加する。
         _attach_place_returns(_df)
     train_df = preprocessor.transform(train_df)
     if not valid_df.empty:
@@ -946,7 +946,7 @@ def train_nn(
     horse_feat_dim = len(horse_feature_cols)
     race_feat_dim = len(race_feature_cols)
 
-    # 履歴系列エンコーダ: per-(race,horse) 過去走トークンを leak-safe に構築し、
+    # 履歴系列エンコーダ: (race, horse) ごとの過去走トークンをリークのない形で構築し、
     # train split から正規化を fit する (ability encoder の per-race 履歴入力)。
     from features.history_sequence import (
         build_history_sequences,
@@ -954,8 +954,8 @@ def train_nn(
     )
     train_race_ids = set(train_df["race_id"].unique())
 
-    # B1: speed figure (par-time + track-variant 補正済みの絶対速度品質)。par は
-    # train split のみで fit し、speed_figure.pkl として保存して推論で再ロードする
+    # B1: speed figure (par-time + track-variant で補正した絶対的な速度指標)。par は
+    # train split のみで fit し、speed_figure.pkl に保存して推論時に読み込む
     # (KEIBA_SPEED_FIGURE=1 のとき)。未設定なら speed_model=None で従来の 16 次元。
     from features.history_sequence import speed_figure_enabled
     speed_model = None
@@ -1174,8 +1174,8 @@ def train_nn(
             horse_feature_cols, race_feature_cols, torch_device, **_hist_kw,
         ) if not valid_df.empty else (float("nan"), float("nan"))
     )
-    # test 記録を常時収集して的中率を計算 (ROI を目的にしているので評価は ROI +
-    # 的中率。ndcg は最適化対象でないため参考値扱い)。return_test_bets 時のみ返す。
+    # test 記録を常に収集して的中率を計算する (ROI を目的としているため、評価は ROI と
+    # 的中率で行う。ndcg は最適化対象でないため参考値)。返すのは return_test_bets 時のみ。
     test_bets: list = []
     test_tansho_roi, test_fukusho_roi = (
         _compute_winplace_roi_nn(
@@ -1237,11 +1237,11 @@ def train_nn(
                 )
                 temperature_scaler = None
 
-    # test_bets は metrics に含めない (meta.json 肥大回避)。return_test_bets 時のみ返す。
+    # test_bets は meta.json の肥大化を避けるため metrics に含めず、return_test_bets 時のみ返す。
     _extra = {"test_bets": test_bets} if return_test_bets else {}
 
-    # persist=False: 実験/スイープ用。モデルファイルも model_runs DB 行も書かず
-    # metrics だけ返す (keiba.db を read-only に保ち、models/ と DB を汚さない)。
+    # persist=False: 実験/スイープ用。モデルファイルも model_runs の行も書き込まず、
+    # metrics のみを返す (keiba.db と models/ を変更しない)。
     if not persist:
         return {"model_dir": None, **metrics, **_extra}
 
@@ -1279,7 +1279,7 @@ def train_nn(
     preprocessor.save(model_dir / "preprocessor.pkl")
     log.info("preprocessor.pkl saved to %s", model_dir)
 
-    # 推論で同じ標準化を使うため履歴正規化器 (mean/std) を保存。
+    # 推論で同じ標準化を行うため、履歴の正規化パラメータ (mean/std) を保存する。
     import pickle
 
     from features.history_sequence import TOKEN_SPEC_VERSION
@@ -1288,7 +1288,7 @@ def train_nn(
         pickle.dump({"mean": mean, "std": std}, f)
     log.info("history_norm.pkl saved to %s", model_dir)
 
-    # B1: train-fit SpeedFigureModel を保存 (推論で履歴トークンの speed_fig を再構築)。
+    # B1: train で fit した SpeedFigureModel を保存する (推論で履歴トークンの speed_fig を再構築)。
     has_speed_figure = speed_model is not None
     if has_speed_figure:
         with (model_dir / "speed_figure.pkl").open("wb") as f:
@@ -1306,25 +1306,25 @@ def train_nn(
             else None
         ),
         "combo_weight": combo_weight if loss == "multi" else None,
-        # 損失の形を決める引数。**推論には要らないが、記録しないと後から
-        # 「どちらの条件で学習したモデルか」が分からなくなる。** 実際、確率モデル
+        # 損失の形を決める引数。**推論には必要ないが、記録しないと、どの条件で
+        # 学習したモデルかを後から判別できなくなる。** 実際、確率モデル
         # (20260827T140017-nn) は top-k=5 で学習したことが model_runs.notes の
         # 手書きメモにしか残っておらず、artifact だけでは判別できなかった。
         "pl_top_k": pl_top_k if loss == "plackett_luce" else None,
         "place_temp": place_temp if loss == "place_growth" else None,
-        # 学習時だけ head の odds を潰した割合 (推論には影響しないが、
-        # どの条件で学習したかが分からないと比較できないので残す)。
+        # 学習時のみ head の odds をレース平均に置き換えた割合 (推論には影響しないが、
+        # どの条件で学習したかが分からないと比較できないため記録する)。
         "odds_dropout": odds_dropout,
-        # head の正規化の掛け方。serving の再構築に必要 (層の形が変わる)。
+        # head の正規化方法。serving の再構築に必要 (層の形が変わる)。
         "head_norm_mode": head_norm,
-        # odds を encoder / head のどちらに流したか。列の分け方そのものは
-        # horse_feature_cols / odds_feature_cols に出ているので serving には不要だが、
-        # どの条件で学習したかが分からないと比較できないので残す。
+        # odds を encoder / head のどちらに入力したか。列の分け方自体は
+        # horse_feature_cols / odds_feature_cols に記録されるため serving には不要だが、
+        # どの条件で学習したかが分からないと比較できないため記録する。
         "odds_route": odds_route,
         # head の形。serving の再構築に必要 (層の構成が変わる)。
         "head_mode": head_mode,
-        # flat_ev の決定ルールは推論側では使わないが、どの EV 閾値・gate 温度で
-        # 学習したかが分からないと再現も比較もできないので meta に残す。
+        # flat_ev の決定ルールは推論側では使用しないが、どの EV 閾値・gate 温度で
+        # 学習したかが分からないと再現も比較もできないため、meta に記録する。
         "flat_ev": (
             {
                 "ev_threshold": flat_ev_threshold,
@@ -1358,17 +1358,17 @@ def train_nn(
             "race_cat_positions": race_cat_positions,
             "race_cat_cardinalities": race_cat_cardinalities,
         },
-        # odds-at-scoring head: odds は encoder でなく head で使う。
+        # odds-at-scoring head: odds は encoder ではなく head で使用する。
         # odds_feat_dim=0 は exclude-odds (ability-only)。serving の再構築に必要。
         "odds_feat_dim": len(odds_feature_cols),
         "odds_feature_cols": odds_feature_cols,
-        # per-race 履歴エンコーダ (serving 用に再構築情報を保存)。
+        # per-race 履歴エンコーダ (serving での再構築に必要な情報を保存)。
         "history_feat_dim": history_feat_dim,
         "history_meta": {
             "max_len": history_max_len,
             "token_spec_version": TOKEN_SPEC_VERSION,
         },
-        # B1: 履歴トークンに speed_fig を含むか (含む場合 speed_figure.pkl が要る)。
+        # B1: 履歴トークンに speed_fig を含むか (含む場合は speed_figure.pkl が必要)。
         "has_speed_figure": has_speed_figure,
         "train_range": train_range,
         "valid_range": valid_range,
@@ -1403,8 +1403,8 @@ def train_nn(
 
 
 def _cli() -> None:
-    """コマンドラインの入口。引数はそのまま train_nn() に渡り、再現に要るものは
-    meta.json に記録される (どの条件で学習したか分からないと比較できない)。"""
+    """CLI のエントリポイント。引数はそのまま train_nn() に渡し、再現に必要なものは
+    meta.json に記録する (どの条件で学習したかが分からないと比較できない)。"""
     parser = argparse.ArgumentParser(
         description="Train keiba-ai NN (Set Transformer); default objective is "
         "ROI-targeted (log_growth + valid_tansho_roi)."
@@ -1423,7 +1423,7 @@ def _cli() -> None:
         help=(
             "Loss function (default: multi = production all-markets objective: "
             "log_growth(単複 betting) + --combo-weight·combo_nll(連系 calibration)). "
-            "log_growth = 単勝 log-growth betting return; place_growth = 複勝の回収率 (複勝は従来 単勝スコアからの派生だった); flat_ev = 定額配分 (デプロイ整合); "
+            "log_growth = 単勝 log-growth betting return; place_growth = 複勝の回収率 (従来、複勝は単勝スコアから派生させていた); flat_ev = 定額配分 (デプロイ整合); "
             "combo_nll = 連系 calibration "
             "(proper scoring rule on the analytic-PL combo prob, folds combo "
             "calibration into the NN); plackett_luce = ranking (two-stage pretrain)."
@@ -1452,7 +1452,7 @@ def _cli() -> None:
         type=float,
         default=1.1,
         help=(
-            "--loss flat_ev: この EV を超える馬を買う (deploy 側 min_ev と揃える。"
+            "--loss flat_ev: この EV を超える馬を買う (deploy 側 min_ev とそろえる。"
             "default 1.1 = backtest の WIN_EV_THRESHOLD)。"
         ),
     )
@@ -1460,7 +1460,7 @@ def _cli() -> None:
         "--flat-ev-temp",
         type=float,
         default=0.05,
-        help="--loss flat_ev: 買う/買わない gate の sigmoid 温度 (小さいほど硬い境界)。",
+        help="--loss flat_ev: 買う/買わない gate の sigmoid 温度 (小さいほど境界が急になる)。",
     )
     parser.add_argument(
         "--flat-ev-max-bets",
@@ -1474,41 +1474,41 @@ def _cli() -> None:
     parser.add_argument(
         "--pl-top-k", type=int, default=None,
         help=(
-            "--loss plackett_luce: 先頭何着までを尤度に含めるか (既定 None = 全順列)。"
-            "払戻は 3 着までしか発生しないので、平均 14 頭のこのデータでは全順列だと"
+            "--loss plackett_luce: 先頭から何着までを尤度に含めるか (既定 None = 全順列)。"
+            "払戻は 3 着までしか発生しないため、平均 14 頭のこのデータで全順列を使用すると、"
             "段の 75%% が payout と無関係になる。"
         ),
     )
     parser.add_argument(
         "--place-temp", type=float, default=0.5,
         help=(
-            "--loss place_growth: softmax の温度 (既定 0.5)。実運用は score 最大の 1 頭に"
-            "賭けるので、低いほど argmax に整合する。1.0 は配分を全馬に散らす旧挙動。"
+            "--loss place_growth: softmax の温度 (既定 0.5)。実運用では score 最大の 1 頭に"
+            "賭けるため、低いほど argmax に近づく。1.0 は配分を全馬に分散させる旧動作。"
         ),
     )
     parser.add_argument(
         "--odds-dropout", type=float, default=0.0,
         help=(
-            "学習中にレース単位で odds をレース平均に潰す確率 (既定 0.0 = 無効)。"
-            "head の odds concat が強すぎて ability エンコーダが育たない問題への対策。"
-            "推論は常に実オッズを使うので、この値は学習時のみ効く。"
+            "学習中にレース単位で odds をレース平均に置き換える確率 (既定 0.0 = 無効)。"
+            "head に concat した odds の影響が強すぎて、ability エンコーダの学習が進まない問題への対策。"
+            "推論では常に実オッズを使用するため、この値は学習時のみ影響する。"
         ),
     )
     parser.add_argument(
         "--head-norm", choices=("ability", "joint"), default="ability",
         help=(
-            "head の LayerNorm の掛け方。ability (既定) は ability だけ正規化して odds を"
-            "素のまま concat する。joint は concat してからまとめて正規化する — odds 2 列"
-            "だけが正規化を免れている非対称が、odds を効かせすぎている疑いを測るため。"
+            "head の LayerNorm の適用方法。ability (既定) は ability のみを正規化し、odds を"
+            "正規化せずに concat する。joint は concat してからまとめて正規化する。odds 2 列"
+            "だけが正規化されないことで odds の影響が過大になっている、という仮説の検証用。"
         ),
     )
     parser.add_argument(
         "--odds-route", choices=("head", "encoder", "both"), default="head",
         help=(
-            "odds をどこに入れるか。head (既定) は scoring head に concat する"
-            " (ability→value 分離)。encoder は馬の特徴として transformer に通す —"
-            " head 直結だと odds がその馬単体の補正にしかならず、レース内の相対的な"
-            " 市場位置を表現できない、という疑いを測るため。both は両方。"
+            "odds の入力先。head (既定) は scoring head に concat する"
+            " (ability→value 分離)。encoder は馬の特徴として transformer に入力する。"
+            "head に直結すると odds がその馬単体の補正にしかならず、レース内の相対的な"
+            " 市場位置を表現できない、という仮説の検証用。both は両方に入力する。"
         ),
     )
     parser.add_argument(
@@ -1516,7 +1516,7 @@ def _cli() -> None:
         help=(
             "head の形。concat (既定) は ability と odds を混ぜる。residual は"
             " score = 市場項(odds) + ability 補正 の加法分解で、ability 側を 0 から"
-            " 始める — 市場予想からのズレだけを学習させる。"
+            " 始め、市場予想との差のみを学習させる。"
         ),
     )
     parser.add_argument("--hidden-dim", type=int, default=64, help="Hidden layer size")

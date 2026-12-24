@@ -93,7 +93,7 @@ def _fukusho_combos(n: int, odds: float = 2.0) -> list[CombinationPrediction]:
 # ---------------------------------------------------------------------------
 
 class TestAssignFlatStakes:
-    """定額配分: 単勝→複勝→連系の順、同券種内は確率の高い順に 1 点ずつ。"""
+    """定額配分: 単勝→複勝→連系の順に、同じ券種内では確率の高い順に 1 点ずつ買う。"""
 
     def _c(self, combo: str, ev: float | None, prob: float = 0.1,
            bet_type: str = "単勝") -> BetCandidate:
@@ -110,14 +110,14 @@ class TestAssignFlatStakes:
 
     def test_each_eligible_candidate_gets_one_unit(self):
         cands = [self._c("1", 1.5), self._c("2", 1.3), self._c("3", 1.2)]
-        # 点数上限は別のテストで見る。ここは「対象は 1 点ずつ」だけを確かめる
+        # 点数上限は別のテストで確認する。ここでは「対象は 1 点ずつ」のみを確認する
         out = assign_flat_stakes(
             cands, race_budget=1000
         )
         assert [c.stake for c in out] == [100, 100, 100]
 
     def test_orders_by_prob_desc_within_a_bet_type(self):
-        # 同じ券種内は的中確率の高い順。EV 順にはしない。
+        # 同じ券種内では的中確率の高い順。EV 順にはしない。
         cands = [
             self._c("1", 1.2, prob=0.10),
             self._c("2", 1.9, prob=0.30),
@@ -129,10 +129,10 @@ class TestAssignFlatStakes:
         assert [c.combo for c in out] == ["2", "3", "1"]
 
     def test_win_and_place_come_before_exotics(self):
-        """予算が足りないときに切るのは連系。単複の方が回収率の推定が確か。
+        """予算が足りないときに削るのは連系。単複のほうが回収率の推定が確かなため。
 
-        較正後は単勝の EV が 0.6 前後で連系 (EV 5〜9) より低く出るので、EV 順に
-        並べると単複が最後尾に回って真っ先に切り捨てられていた (実測: 2,034
+        較正後は単勝の EV が 0.6 前後で、連系 (EV 5〜9) より低く出る。そのため EV 順に
+        並べると単複が最後尾に回り、真っ先に切り捨てられていた (実測: 2,034
         レースで単勝 3 点・複勝 1 点)。
         """
         cands = [
@@ -155,7 +155,7 @@ class TestAssignFlatStakes:
         out = assign_flat_stakes(
             cands, race_budget=5000,
             points_by_bet_type={"単勝": 5, "三連単": 1},
-            # ここで見たいのは 1 点あたりの金額なので、的中確率の下限は外す
+            # ここで確認したいのは 1 点あたりの金額のため、的中確率の下限は外す
             min_hit_prob_by_bet_type={},
         )
         assert {(c.bet_type, c.stake) for c in out} == {("単勝", 500), ("三連単", 100)}
@@ -169,7 +169,7 @@ class TestAssignFlatStakes:
         assert sum(c.stake for c in out) == 300
 
     def test_budget_need_not_be_spent(self):
-        """対象が少なければ使い切らない (これが定額運用の要点)。"""
+        """対象が少なければ予算を使い切らない (これが定額運用の要点)。"""
         cands = [self._c("1", 1.5), self._c("2", 0.9)]
         out = assign_flat_stakes(
             cands, race_budget=10_000)
@@ -178,8 +178,8 @@ class TestAssignFlatStakes:
     def test_ev_no_longer_filters(self):
         """**EV は買う / 買わないの判定に使わない** (2026-08-28)。
 
-        単勝・複勝では EV 条件を捨てて回収率が 0.698→0.931 / 0.654→0.887 と改善し、
-        連系だけ残っていた閾値 1.1 にも根拠が無かった。EV が 1.0 を割る買い目も
+        単勝・複勝では EV 条件の廃止により回収率が 0.698→0.931 / 0.654→0.887 に改善し、
+        連系にのみ残っていた閾値 1.1 にも根拠が無かった。EV が 1.0 を下回る買い目も、
         確率順で予算に収まる限り買う。
         """
         cands = [self._c("1", 0.6, prob=0.30), self._c("2", 0.5, prob=0.20)]
@@ -188,7 +188,7 @@ class TestAssignFlatStakes:
         assert [c.combo for c in out] == ["1", "2"]  # 確率の高い順
 
     def test_candidates_without_odds_are_still_excluded(self):
-        """値段が分からない買い目は買えない (EV 条件とは別の理由)。"""
+        """オッズが分からない買い目は買えない (EV 条件とは別の理由)。"""
         cands = [self._c("1", None), self._c("2", 0.5)]
         out = assign_flat_stakes(
             cands, race_budget=1000)
@@ -231,7 +231,7 @@ class TestAssignFlatStakes:
         a = self._c("1", 1.5, prob=0.10)
         b = self._c("2", 1.5, prob=0.30)
         out = assign_flat_stakes([a, b], race_budget=100)
-        # 同 ev なら確率の高いほうを先に買う
+        # EV が同じなら確率の高いほうを先に買う
         assert [c.combo for c in out] == ["2"]
 
 
@@ -592,12 +592,12 @@ class TestComboMinHitProb:
         )
 
     def test_points_vary_with_confidence(self):
-        """線を超えた買い目の数だけ買う = 堅いレースほど点数が増える。"""
+        """下限を超えた買い目の数だけ買う。堅いレースほど点数が増える。"""
         floors = {"馬連": 0.05}
         confident = [self._c("1-2", 0.20), self._c("1-3", 0.09), self._c("2-3", 0.06)]
         thin = [self._c("1-2", 0.09), self._c("1-3", 0.03), self._c("2-3", 0.02)]
 
-        # 上限は外して、点数の差が下限だけで付くことを見る
+        # 上限は外し、点数の差が下限のみによって生じることを確認する
         many = assign_flat_stakes(
             confident, race_budget=10_000,
             min_hit_prob_by_bet_type=floors,
@@ -619,7 +619,7 @@ class TestComboMinHitProb:
         assert out == []
 
     def test_floor_does_not_apply_to_win_and_place(self):
-        """単勝・複勝は本命買いのルールで決めるので、連系の下限は掛けない。"""
+        """単勝・複勝は本命買いのルールで決めるため、連系の下限は適用しない。"""
         cands = [
             self._c("1", 0.02, bet_type="単勝"),
             self._c("1", 0.02, bet_type="複勝"),
@@ -632,7 +632,7 @@ class TestComboMinHitProb:
 
 
     def test_zero_stake_rows_are_kept_for_display(self):
-        """画面は買わない買い目も薄く出すので、keep_zero_stake の形は保つ。"""
+        """画面では買わない買い目も薄く表示するため、keep_zero_stake の形は維持する。"""
         out = assign_flat_stakes(
             [self._c("1-2", 0.20), self._c("1-3", 0.01)],
             race_budget=10_000,
@@ -653,7 +653,7 @@ class TestPointsFromConfidence:
         assert points_for_confidence("複勝", 0.50) == 5
         assert points_for_confidence("複勝", 0.70) > 5
         assert points_for_confidence("複勝", 0.30) < 5
-        # 単勝は確信度の桁が違う (1 着確率) ので基準も違う
+        # 単勝は確信度の大きさが異なる (1 着確率) ため、基準も異なる
         assert points_for_confidence("単勝", 0.25) == 5
         assert points_for_confidence("単勝", 0.50) > 5
 
@@ -664,17 +664,17 @@ class TestPointsFromConfidence:
         assert points_for_confidence("複勝", 1.0) == MAX_POINTS
 
     def test_missing_confidence_falls_back_to_base(self):
-        """確率モデル未設定でも動く。壊れたときに賭け金が動かないこと。"""
+        """確率モデルが未設定でも動作する。確率を取得できなくても賭け金が変わらないこと。"""
         from ai.inference.confidence import BASE_POINTS, points_for_confidence
 
         assert points_for_confidence("複勝", None) == BASE_POINTS
         assert points_for_confidence("単勝", None) == BASE_POINTS
 
     def test_combos_are_one_point_each(self):
-        """連系は 1 組合せ = 1 点。何点買うかは的中確率の下限が決める。"""
+        """連系は 1 組合せ = 1 点。何点買うかは的中確率の下限で決まる。"""
         from ai.inference.confidence import points_for_confidence
 
-        # 券種が基準表に無いので base のまま返る (呼び出し側は渡さない)
+        # 券種が基準表に無いため base のまま返る (呼び出し側は渡さない)
         assert points_for_confidence("馬連", 0.9) == points_for_confidence("馬連", 0.01)
 
     def test_stake_is_points_times_100(self):

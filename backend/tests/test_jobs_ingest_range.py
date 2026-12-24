@@ -54,7 +54,7 @@ def _race(race_id: str, date: str, *, payout: int | None) -> Race:
 
 
 def test_is_date_completed_false_when_no_races(db_session):
-    """レースが 1 件も無ければ未取得。"""
+    """レースが 1 件も無ければ未取得とみなす。"""
     assert is_date_completed(db_session, "2024-12-28") is False
 
 
@@ -65,7 +65,7 @@ def test_is_date_completed_true_when_all_races_have_results(db_session):
 
 
 def test_is_date_completed_false_when_results_missing(db_session):
-    """出馬表だけ入っている日は未完了。再実行で結果を埋められないと穴が残る。"""
+    """出馬表のみの日は未完了とみなす。再実行で結果を取り込めないと欠落が残るため。"""
     db_session.add(_race("202412280101", "2024-12-28", payout=350))
     db_session.add(_race("202412280102", "2024-12-28", payout=None))
     db_session.commit()
@@ -76,8 +76,8 @@ def test_is_date_completed_ignores_race_id_prefix_collision(db_session):
     """**race_id は日付ではない。**
 
     netkeiba の ID は 年+場+回+日+R。`race/20260701%` で照合すると 場=07 の
-    1回1日目 (実際は 3 月開催) に当たり、7/1 を取得済みと誤判定して**開催日を
-    丸ごと skip** していた。日付は races.date で見る。
+    1回1日目 (実際は 3 月開催) に一致し、7/1 を取得済みと誤判定して**開催日を
+    1 日分すべて skip** していた。日付は races.date で判定する。
     """
     db_session.add(_race("202607010101", "2026-03-14", payout=350))
     db_session.commit()
@@ -113,13 +113,13 @@ async def test_run_range_ingests_all_dates(in_memory_engine, mock_client, tmp_pa
 async def test_run_range_clears_misc_cache_after_each_day(
     in_memory_engine, mock_client, tmp_path, monkeypatch
 ):
-    """misc/ キャッシュは各日完了後に自動削除される (default 動作)。"""
+    """misc/ キャッシュは各日の完了後に自動削除される (既定の動作)。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("KEIBA_KEEP_MISC_CACHE", raising=False)
 
     from scraper import cache as cache_module
 
-    # 事前に misc/ にダミーファイルを置いておく (前回 ingest の残骸を模擬)
+    # 事前に misc/ にダミーファイルを作成する (前回の ingest で残ったファイルを模擬)
     cache_module.write_cache("https://db.netkeiba.com/horse/2019105293/", "leftover")
     misc_dir = tmp_path / "raw" / "misc"
     assert any(misc_dir.iterdir()), "precondition: misc/ should have leftover"
@@ -139,7 +139,7 @@ async def test_run_range_clears_misc_cache_after_each_day(
 async def test_run_range_keeps_misc_cache_when_opt_out(
     in_memory_engine, mock_client, tmp_path, monkeypatch
 ):
-    """KEIBA_KEEP_MISC_CACHE=1 で misc/ 自動削除を無効化できる。"""
+    """KEIBA_KEEP_MISC_CACHE=1 で misc/ の自動削除を無効化できる。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("KEIBA_KEEP_MISC_CACHE", "1")
 
@@ -168,8 +168,8 @@ async def test_run_range_skips_completed_dates(in_memory_engine, mock_client, tm
     start = dates[0].isoformat()
     end = dates[-1].isoformat()
 
-    # 結果まで入っている日は skip される。**race_id の前方一致ではなく
-    # races.date で判定する** ので、その日のレース行を結果つきで入れておく。
+    # 結果まで取り込み済みの日は skip される。**race_id の前方一致ではなく
+    # races.date で判定する** ため、その日のレース行を結果付きで登録しておく。
     from sqlalchemy.orm import Session
     with Session(in_memory_engine) as s:
         for i, d in enumerate(dates):

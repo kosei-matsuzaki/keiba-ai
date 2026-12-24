@@ -19,7 +19,7 @@ class JobInfo:
     finished_at: str | None = None
     error: str | None = None
     # coro_factory が dict を返した場合に格納される結果 payload。
-    # 例: simulation 完了時に {"run_id": 42} を入れて UI に渡す。
+    # 例: simulation 完了時に {"run_id": 42} を格納して UI に返す。
     result: dict[str, Any] | None = None
 
 
@@ -36,7 +36,7 @@ class JobRegistry:
     ) -> JobInfo:
         """Register and launch a background coroutine. Returns JobInfo immediately.
 
-        coro_factory が dict (or None) を返すと、JobInfo.result に格納される。
+        coro_factory が dict を返すと、JobInfo.result に格納する (戻り値は None でもよい)。
         """
         job_id = str(uuid.uuid4())
         started_at = datetime.now(UTC).isoformat()

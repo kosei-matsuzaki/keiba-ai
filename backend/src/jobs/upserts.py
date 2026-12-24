@@ -1,11 +1,11 @@
 """master テーブル (horse / jockey / trainer) の共通 upsert ヘルパー。
 
-jobs/ingest.py（結果 ingest）と jobs/ingest_shutuba.py（出馬表 ingest）が同じ
-on_conflict_do_update パターンを重複保持していたのを 1 箇所に集約したもの。
+jobs/ingest.py（結果 ingest）と jobs/ingest_shutuba.py（出馬表 ingest）で重複していた
+on_conflict_do_update の処理を 1 箇所に集約したもの。
 
-いずれも既存値を COALESCE で保護する（新しい値が NULL のときは既存値を残す）。
-horse は呼び出し側が name のみ／detail 込み（sex・birth_date・sire・dam）の双方を
-渡せる。値を渡さなかったフィールドの set_ は coalesce(NULL, 既存) = 既存 の no-op。
+いずれも既存値を COALESCE で保護する（新しい値が NULL の場合は既存値を保持する）。
+horse の呼び出し側は、name のみでも detail（sex・birth_date・sire・dam）込みでも渡せる。
+渡さなかったフィールドの set_ は coalesce(NULL, 既存) = 既存 となり、値は変わらない。
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from db.models.trainer import Trainer
 def upsert_horse(session: Session, horse_kwargs: dict[str, object]) -> None:
     """horse を upsert する。
 
-    horse_kwargs は最低限 horse_id / name を含む。detail fetch 済みなら
+    horse_kwargs には少なくとも horse_id / name を含める。detail fetch 済みなら
     sex / birth_date / sire / dam も渡せる（未指定フィールドは既存値を保持）。
     """
     stmt = sqlite_insert(Horse).values(**horse_kwargs)
@@ -40,7 +40,7 @@ def upsert_horse(session: Session, horse_kwargs: dict[str, object]) -> None:
 
 
 def upsert_jockey(session: Session, jockey_id: str, name: str | None) -> None:
-    """jockey を upsert する（name は既存値を COALESCE で保護）。"""
+    """jockey を upsert する（name の既存値は COALESCE で保護する）。"""
     stmt = sqlite_insert(Jockey).values(jockey_id=jockey_id, name=name)
     stmt = stmt.on_conflict_do_update(
         index_elements=["jockey_id"],
@@ -50,7 +50,7 @@ def upsert_jockey(session: Session, jockey_id: str, name: str | None) -> None:
 
 
 def upsert_trainer(session: Session, trainer_id: str, name: str | None) -> None:
-    """trainer を upsert する（name は既存値を COALESCE で保護）。"""
+    """trainer を upsert する（name の既存値は COALESCE で保護する）。"""
     stmt = sqlite_insert(Trainer).values(trainer_id=trainer_id, name=name)
     stmt = stmt.on_conflict_do_update(
         index_elements=["trainer_id"],

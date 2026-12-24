@@ -44,18 +44,18 @@ class RecommendationCandidate(BaseModel):
     bet_type: str
     combo: str
     pattern: str
-    #: 画面「確信度」。**その買い目が当たる確率**で、買う順序を決める値。
-    #: 券種をまたいで同じ意味にしてある: 単勝なら 1 着になる確率、複勝なら
+    #: 画面の「確信度」。**その買い目が当たる確率**で、買う順序を決める値。
+    #: 意味は全券種で統一している: 単勝なら 1 着になる確率、複勝なら
     #: 3 着以内に入る確率、連系なら組合せの的中確率。
     #:
-    #: 単複は active (買う馬を決めるモデル) の確率なので、**確率としての精度は
-    #: 保証されない** (本命の win_prob と勝敗の相関は 0.073)。連系は
-    #: `merge_combination_sources` が確率モデル由来の値を入れている。
+    #: 単複は active (買う馬を決めるモデル) の確率のため、**確率としての精度は
+    #: 保証されない** (本命の win_prob と勝敗の相関は 0.073)。連系には
+    #: `merge_combination_sources` が確率モデル由来の値を設定する。
     confidence: float
-    #: 画面「確率モデル」。上と**同じ量を確率専用モデルが答えたもの**。
-    #: 複勝を買うかと厚みはこちらで決める。連系はもともと確率モデルが出して
-    #: いるので `confidence` と同じ値になり、画面は「同じ」と表示する。
-    #: 確率モデル未設定なら None。
+    #: 画面の「確率モデル」。上と**同じ量を確率専用モデルで算出した値**。
+    #: 複勝を買うかどうかと賭け金の厚みは、この値で決める。連系はもともと
+    #: 確率モデルで算出しているため `confidence` と同じ値になり、画面には
+    #: 「同じ」と表示する。確率モデルが未設定なら None。
     probability_model_confidence: float | None = None
     est_odds: float | None
     est_odds_source: Literal["confirmed", "scraped", "implied", "unknown"] = "unknown"
@@ -72,9 +72,9 @@ class RecommendationsResponse(BaseModel):
     stake_unit: int = STAKE_UNIT
     candidates: list[RecommendationCandidate]
     odds_source: Literal["live", "past", "unknown"] = "unknown"
-    #: 確率モデルが AI の本命に与えた 3 着内率。確率モデル未設定なら None。
+    #: 確率モデルで算出した、AI の本命の 3 着内率。確率モデルが未設定なら None。
     place_probability_model_confidence: float | None = None
-    #: 複勝を買う下限。上がこれ未満なら複勝は見送る。
+    #: 複勝を買う下限。上の値がこれ未満なら複勝を見送る。
     place_confidence_threshold: float | None = None
 
 
@@ -89,11 +89,11 @@ def _resolve_odds_source(
 ]:
     """Determine odds + per-combo source labels.
 
-    High-level label は日付ベース: 過去レース → "past"、当日レース → "live"、
-    オッズ皆無 → "unknown"。当日レースは payouts 確定前のため単勝(entries.odds_win)
-    由来の市場オッズが中心だが、UI 上は "live"(=現時点の市場オッズ)扱いとする。
+    High-level label は日付で決まる: 過去レース → "past"、当日レース → "live"、
+    オッズが一つも無い場合 → "unknown"。当日レースは payouts 確定前のため単勝(entries.odds_win)
+    由来の市場オッズが中心だが、UI 上は "live"(=現時点の市場オッズ)として扱う。
     Per-combo source label は "confirmed" / "implied" (compute_race_odds_with_sources
-    が付与)。取得できない combo は dict から欠落する。
+    が付与)。取得できない combo は dict に含まれない。
 
     Returns:
         (race_odds, sources, odds_source_label).
@@ -105,7 +105,7 @@ def _resolve_odds_source(
     if not odds:
         return None, None, "unknown"
 
-    # 過去レース判定は date < today。当日レースは市場(単勝)オッズ由来でも "live" 扱い。
+    # 過去レースかどうかは date < today で判定する。当日レースは市場(単勝)オッズ由来でも "live" とする。
     from sqlalchemy import select as sa_select
 
     from db.models.race import Race as RaceModel
@@ -128,9 +128,9 @@ def get_recommendations(
     odds_session: Annotated[Session, Depends(get_odds_session)],
     store: Annotated[SettingsStore, Depends(get_settings_store)],
     top_k: Annotated[int, Query(ge=1, le=200, description="Combination upper limit per bet type (1-200)")] = DEFAULT_TOP_K_COMBINATIONS,
-    # ── このレースだけ Settings を上書きするための任意パラメータ ──
-    # 未指定なら Settings の値を使う。全レース共通の既定値は Settings 側に置き、
-    # 「このレースだけ予算を絞る / 券種を単複に限る」といった判断をここで通す。
+    # ── このレースのみ Settings を上書きするための任意パラメータ ──
+    # 未指定なら Settings の値を使用する。全レース共通の既定値は Settings で管理し、
+    # 「このレースだけ予算を絞る / 券種を単複に限る」といった指定をここで受け取る。
     race_budget: Annotated[
         int | None,
         Query(ge=100, description="このレースに使う上限 (円)。未指定なら設定値"),
@@ -181,10 +181,10 @@ def get_recommendations(
         )
 
     # Step 5: combination probabilities (capped by top_k for performance)
-    # 確率専用モデルが設定されていれば、**連系の確率はそちらから出す**。
-    # 連系確率はスコアから解析的 PL で導出するので、スコアが PL の強度パラメータで
-    # あることを前提にしている。active は回収率で学習しており その保証が無い。
-    # 買う馬・買い目の脚は active のまま (predictions がそれを決める)。
+    # 確率専用モデルが設定されていれば、**連系の確率はそのモデルから算出する**。
+    # 連系の確率はスコアから解析的 PL で導出するため、スコアが PL の強度パラメータで
+    # あることを前提としている。active は回収率で学習しており、その保証が無い。
+    # 買う馬と、買い目を構成する馬は active のまま (predictions で決まる)。
     settings = store.load()
     bet_settings = resolve_betting_settings(settings)
     prob_model_path = bet_settings.probability_model_path
@@ -203,7 +203,7 @@ def get_recommendations(
         race_odds_sources=race_odds_sources,
     )
     if prob_bundle is not None:
-        # 連系だけ確率モデル由来に差し替える (単勝・複勝の候補は active のまま)
+        # 連系のみ確率モデル由来の値に差し替える (単勝・複勝の候補は active のまま)
         combinations_by_type = merge_combination_sources(
             combinations_by_type,
             _combinations_from_base(
@@ -218,11 +218,11 @@ def get_recommendations(
         )
 
     # Step 6: load settings and run recommendation logic
-    # クエリで渡された分だけ、このレースに限って設定を上書きする。
-    # 連系の点数は**的中確率の下限だけ**で決まる。線を超えた買い目を全部買うので、
+    # クエリで指定された項目のみ、このレースに限って設定を上書きする。
+    # 連系の点数は**的中確率の下限のみ**で決まる。下限を超えた買い目をすべて買うため、
     # 確信度の高いレースほど点数が増え、低いレースでは 0 点になる。
-    # 券種ごとの点数上限は持たない (ワイドが効くレース・三連単が効くレースを
-    # 一律の点数で潰さないため)。
+    # 券種ごとの点数上限は設けない (ワイドが有効なレースや三連単が有効なレースで、
+    # 買い目を一律の点数に制限しないため)。
     eff_combo_floors: dict[str, float] = bet_settings.combo_min_hit_prob
 
     eff_budget: int = (
@@ -241,21 +241,21 @@ def get_recommendations(
             raise HTTPException(status_code=422, detail="bet_types must not be empty")
         eff_bet_types = requested
     else:
-        # **券種を設定で絞らない。** どの券種が効くかはレースによって違い、
-        # 買うかどうかは確信度 (的中確率の下限) が決める。
+        # **券種を設定で絞らない。** どの券種が有効かはレースによって異なり、
+        # 買うかどうかは確信度 (的中確率の下限) で決まる。
         eff_bet_types = list(COMBINATION_BET_TYPES)
 
     # 複勝の確信度フィルタ。確率専用モデル (proper scoring rule で学習) が設定されて
-    # いれば、AI の本命に対するその確率がしきい値未満のレースでは複勝を見送る。
-    # 買う馬は変えない — 確率モデルに馬を選ばせると人気馬に寄って回収率が落ちる。
+    # いれば、そのモデルで算出した AI の本命の確率がしきい値未満のレースでは複勝を見送る。
+    # 買う馬は変えない。確率モデルに馬を選ばせると人気馬に偏り、回収率が低下する。
     # 実測 (前進検証 4.5 年): しきい値 0.30 で複勝回収率 0.866 → 0.907
-    # (ai/inference/confidence.py に根拠)。未設定なら何もしない。
+    # (根拠は ai/inference/confidence.py)。確率モデルが未設定なら何もしない。
     confidence: float | None = None
     win_confidence: float | None = None
     conf_threshold: float | None = None
     if prob_bundle is not None and not predictions.empty:
-        # 単勝の確信度 = 確率モデルの 1 着確率。**買う/買わないには使わない**
-        # (実測で回収率が反応しない) が、画面には同じ意味の数字として出す。
+        # 単勝の確信度 = 確率モデルの 1 着確率。**買うかどうかの判定には使用しない**
+        # (実測では確信度によって回収率が変わらない) が、画面には同じ意味の数値として表示する。
         win_confidence = pick_confidence(
             prob_bundle, frame, predictions.iloc[0]["horse_id"],
             session=session, bet_type="単勝",
@@ -271,8 +271,8 @@ def get_recommendations(
                 "race %s: 複勝 skipped (confidence %.3f < %.2f)",
                 race_id, confidence, conf_threshold,
             )
-    # **点数は確信度から決める。1 点 = 100 円。**
-    # 連系は 1 組合せ = 1 点で、何点買うかは上の下限が決める。
+    # **点数は確信度から決める。1 点は 100 円。**
+    # 連系は 1 組合せを 1 点とし、何点買うかは上の下限で決まる。
     eff_points: dict[str, int] = {
         "単勝": points_for_confidence("単勝", win_confidence),
         "複勝": points_for_confidence("複勝", confidence),
@@ -291,11 +291,11 @@ def get_recommendations(
     )
 
     def _probability_model_confidence_for(c) -> float | None:  # noqa: ANN001
-        """画面「確率モデル」の列。確信度と同じ量を確率専用モデルが答えたもの。
+        """画面の「確率モデル」列の値。確信度と同じ量を確率専用モデルで算出したもの。
 
-        連系の確信度はもともと確率モデル由来 (`merge_combination_sources`) なので
-        そのまま返す (画面は同値を「同じ」と表示する)。単複は active の確率なので、
-        確率モデルに引き直した値を返す。
+        連系の確信度はもともと確率モデル由来 (`merge_combination_sources`) のため、
+        そのまま返す (同じ値の場合、画面には「同じ」と表示する)。単複の確信度は active の
+        確率のため、確率モデルで算出した値に置き換えて返す。
         """
         if c.bet_type == "単勝":
             return win_confidence

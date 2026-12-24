@@ -87,15 +87,15 @@ def test_metrics_summary_falls_back_to_test_when_valid_is_nan(
     tmp_path: Path,
 ) -> None:
     """`--valid-months 0` で学習したモデルでは valid_ndcg* が NaN になる。
-    その場合は test_ndcg* に fallback して何かしら値が出ることを確認する
-    (Phase 1 で全 MetricCard が「—」表示になっていた回帰の防止)。
+    その場合は test_ndcg* に fallback して何らかの値が返ることを確認する
+    (Phase 1 ですべての MetricCard が「—」表示になっていた回帰の防止)。
     """
     from core.paths import db_path
     from db.session import make_engine, session_scope
 
     engine = make_engine(db_path())
     with session_scope(engine) as session:
-        # Phase 1 学習結果と同形式: valid 系は NaN、test 系のみ有効
+        # Phase 1 の学習結果と同じ形式。valid 系は NaN で、test 系のみ有効
         run = ModelRun(
             created_at="2026-05-02T22:40:15+00:00",
             model_path="/models/phase1",
@@ -116,10 +116,10 @@ def test_metrics_summary_falls_back_to_test_when_valid_is_nan(
         resp = client.get("/api/metrics/summary")
     assert resp.status_code == 200
     data = resp.json()
-    # valid が NaN なので test_* に fallback
+    # valid が NaN のため、test_* に fallback する
     assert data["ndcg1"] == 0.486
     assert data["ndcg3"] == 0.524
-    # evaluate.py --persist が走っていないので top1_hit 系は依然 None
+    # evaluate.py --persist を実行していないため、top1_hit 系は None のまま
     assert data["top1_hit"] is None
     assert data["payback_win"] is None
 
@@ -128,12 +128,12 @@ def test_metrics_summary_falls_back_to_training_bet_metrics(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """backtest --persist を走らせていなくても、学習時に計算済みの同じ量を出す。
+    """backtest --persist を実行していなくても、学習時に計算済みの同じ指標を返す。
 
     test_tansho_hit / test_fukusho_hit / test_tansho_roi は、学習の test split で
-    「top-1 予想馬に賭けたら」を計算したもので、top1_hit / place_hit /
-    payback_win と中身が同じ。これに fallback しないとダッシュボードが
-    「未算出」だらけになる。
+    top-1 予想馬に賭けた場合を計算した値で、top1_hit / place_hit /
+    payback_win と同じ内容である。この値に fallback しないと、ダッシュボードの
+    指標の多くが「未算出」になる。
     """
     from core.paths import db_path
     from db.session import make_engine, session_scope
@@ -218,7 +218,7 @@ def test_metrics_summary_picks_persisted_evaluation_keys(
                     "valid_ndcg3": float("nan"),
                     "test_ndcg1": 0.486,
                     "test_ndcg3": 0.524,
-                    # 以下は evaluate.py --persist が merge した想定
+                    # 以下は evaluate.py --persist が merge した値を想定
                     "top1_hit": 0.278,
                     "place_hit": 0.861,
                     "payback_win": 0.885,

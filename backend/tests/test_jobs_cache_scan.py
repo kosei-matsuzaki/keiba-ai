@@ -1,10 +1,10 @@
 """Tests for jobs/cache_scan.py — キャッシュ走査と期間の絞り込み。
 
-肝は **race_id を日付として読まない**こと。netkeiba の race_id は
+要点は **race_id を日付として解釈しない**こと。netkeiba の race_id は
 年(4) + 競馬場(2) + 回(2) + 日(2) + R(2) で、`race_id[4:6]` は月ではない。
-以前この 2 つの refill ジョブは race_id を日付として parse していて、--start /
---end を付けるとほとんどのレースが黙って範囲外に落ちていた。ここのテストは
-**race_id の見かけの日付と races.date がずれている**レースを使って、それを固定する。
+以前は 2 つの refill ジョブが race_id を日付として parse しており、--start /
+--end を付けると、ほとんどのレースが通知なく範囲外と判定されていた。ここのテストは
+race_id の見かけの日付と races.date が異なるレースを使用し、この不具合の再発を防ぐ。
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from db.models.race import Race
 from jobs.cache_scan import collect_cache_files, race_dates, select_cached_races
 
-# 2024年・第5場・2回・12日・11R。race_id を日付として読むと 2024-05-02 になるが、
-# 実際の開催日は 2024-11-02。この食い違いがバグを踏むかどうかの分かれ目。
+# 2024年・第5場・2回・12日・11R。race_id を日付として解釈すると 2024-05-02 になるが、
+# 実際の開催日は 2024-11-02。この食い違いにより、バグの有無を判別できる。
 RACE_ID = "202405021211"
 RACE_DATE = "2024-11-02"
 
@@ -76,8 +76,8 @@ def test_race_dates_skips_unknown_ids(db_session):
 def test_select_filters_by_races_date_not_race_id(db_session, tmp_path):
     """期間は races.date で判定する (race_id の見かけの日付ではない)。
 
-    RACE_ID を日付として読むと 2024-05-02 になるので、旧実装はこの窓で 0 件に
-    なっていた。実際の開催日 2024-11-02 で判定すれば入る。
+    RACE_ID を日付として解釈すると 2024-05-02 になるため、旧実装はこの窓で 0 件に
+    なっていた。実際の開催日 2024-11-02 で判定すれば対象に含まれる。
     """
     raw = tmp_path / "raw"
     _write_cache(raw, RACE_ID, "2024", "11")
@@ -102,7 +102,7 @@ def test_select_excludes_outside_window(db_session, tmp_path):
 
 
 def test_select_counts_races_missing_from_db(db_session, tmp_path):
-    """races に行が無いレースは FK 制約に触るので、走らせる前に落として数える。"""
+    """races に行が無いレースは FK 制約に違反するため、実行前に除外して件数を数える。"""
     raw = tmp_path / "raw"
     _write_cache(raw, RACE_ID, "2024", "11")
 
@@ -112,10 +112,10 @@ def test_select_counts_races_missing_from_db(db_session, tmp_path):
 
 
 def test_select_applies_limit_after_the_window(db_session, tmp_path):
-    """limit は期間で絞ったあとに掛ける。
+    """limit は期間で絞り込んだあとに適用する。
 
-    先に limit を掛けると、範囲外のファイルで枠を使い切って 1 件も処理されない
-    ことがある (ファイルは race_id 順に並ぶので、古い年から埋まる)。
+    先に limit を適用すると、範囲外のファイルで上限に達し、1 件も処理されない
+    ことがある (ファイルは race_id 順に並ぶため、古い年から選択される)。
     """
     raw = tmp_path / "raw"
     old_id = "202305021211"

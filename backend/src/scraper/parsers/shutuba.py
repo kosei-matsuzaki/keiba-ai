@@ -3,7 +3,7 @@
 Target URL:
   https://race.netkeiba.com/race/shutuba.html?race_id=<race_id>
 
-実 HTML 構造（2024-2026 年実 race.netkeiba.com ページで確認済）:
+実 HTML の構造（2024-2026 年の race.netkeiba.com の実ページで確認済み）:
 
 テーブル:
   <table class="Shutuba_Table RaceTable01 ShutubaTable">
@@ -11,16 +11,16 @@ Target URL:
       <tr>
         <th class="Waku">枠</th>
         <th class="Umaban">馬番</th>
-        <th class="CheckMark">印</th>         ← 合成 fixture には存在しない
+        <th class="CheckMark">印</th>         ← 合成フィクスチャには存在しない
         <th class="HorseInfo">馬名</th>
         <th class="Barei">性齢</th>
         <th class="Dredging">斤量</th>
         <th class="Jockey">騎手</th>
-        <th class="Trainer">厩舎</th>          ← 合成 fixture では "調教師"
-        <th class="Weight">馬体重(増減)</th>   ← 合成 fixture では "馬体重"
-        <th class="Popular">更新</th>          ← 合成 fixture では "単勝"（オッズ列）
+        <th class="Trainer">厩舎</th>          ← 合成フィクスチャでは "調教師"
+        <th class="Weight">馬体重(増減)</th>   ← 合成フィクスチャでは "馬体重"
+        <th class="Popular">更新</th>          ← 合成フィクスチャでは "単勝"（オッズ列）
         <th class="Popular Popular_Ninki">人気</th>
-        ...（お気に入り／メモ系は無視）
+        ...（お気に入り／メモの列は無視）
       </tr>
     </thead>
     <tbody>
@@ -44,20 +44,20 @@ Target URL:
   </table>
 
 レースヘッダ:
-  - <title>: "レース名(G1) 出馬表 | 2024年12月28日 会場11R ..." — 日付・グレード取得元
-  - <h1 class="RaceName">: 短縮レース名（スパン内のアイコンは get_text で除去）
+  - <title>: "レース名(G1) 出馬表 | 2024年12月28日 会場11R ..." — 日付とグレードの取得元
+  - <h1 class="RaceName">: 短縮レース名（span 内のアイコンは get_text で除去）
   - <div class="RaceData01">: "HH:MM発走 / 芝2000m (右 A) / 天候:晴 / 馬場:良"
   - <div class="RaceData02">: "5回 中山 9日目 サラ系２歳 オープン (国際) 牡・牝(指) 馬齢 18頭 ..."
 
 互換 fallback（合成フィクスチャ形式）:
-  合成フィクスチャは以下の列名・構造を持つ（クラス属性なし）:
+  合成フィクスチャは以下の列名と構造を持ち、クラス属性はない:
     [枠番, 馬番, 馬名, 性齢, 斤量, 騎手, 調教師, 馬体重, 単勝, 人気]
-  _build_col_aliases() で実 HTML の列名を合成 fixture の列名に正規化するため、
-  _parse_entry_row() は列名ベースルックアップのみで両形式に対応する。
+  _build_col_aliases() で実 HTML の列名を合成フィクスチャの列名に正規化するため、
+  _parse_entry_row() は列名による検索のみで両形式に対応する。
 
-race_result.py と同様に ParsedEntry / 新規 ShutubaEntry dataclass を使うが、
-出走前なので finish_position / agari_3f / passing / finish_time / margin は NULL。
-戻り値型 ParsedShutuba を定義して統一感を持たせる。
+race_result.py の ParsedEntry と同様に、1 頭分を dataclass (ShutubaEntry) で表す。
+ただし出走前のため、finish_position / agari_3f / passing / finish_time / margin は None になる。
+戻り値の型も race_result.py にそろえ、ParsedShutuba として定義する。
 """
 
 from __future__ import annotations
@@ -91,14 +91,14 @@ _POST_TIME_RE = re.compile(r"(\d{1,2}):(\d{2})\s*発走")
 
 _DATE_RE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
 
-# race.netkeiba.com の出馬表ページの race_class/name 判定用。
-# db.netkeiba とは異なり RaceData01 / RaceName が使われることが多い。
+# race.netkeiba.com の出馬表ページで race_class/name を判定するための正規表現。
+# db.netkeiba とは異なり、RaceData01 / RaceName が使用されることが多い。
 _GRADE_RE = re.compile(r"(GⅠ|GⅡ|GⅢ|G[1-3]|Listed|\(L\)|重賞|未勝利|新馬|[1-3]勝クラス|オープン|\bOP\b)")
 
-# 実 HTML のヘッダ列名 → 合成 fixture と共通の正規化列名へのエイリアス。
-# 実 HTML では "厩舎"/"馬体重(増減)"/"更新" という名前が使われるが、
-# 合成 fixture では "調教師"/"馬体重"/"単勝" という名前が使われる。
-# _build_col_aliases() でこれらを正規化して _parse_entry_row() が両形式に対応できるようにする。
+# 実 HTML のヘッダ列名から、合成フィクスチャと共通の正規化列名へのエイリアス。
+# 実 HTML の列名は "厩舎"/"馬体重(増減)"/"更新"、
+# 合成フィクスチャの列名は "調教師"/"馬体重"/"単勝" である。
+# _build_col_aliases() で列名を正規化し、_parse_entry_row() が両形式に対応できるようにする。
 _COL_ALIASES: dict[str, str] = {
     "厩舎": "調教師",          # 実 HTML: 厩舎 = 合成: 調教師
     "馬体重(増減)": "馬体重",  # 実 HTML: 馬体重(増減) = 合成: 馬体重
@@ -129,7 +129,7 @@ class ShutubaEntry:
     horse_weight_diff: int | None = None
     odds_win: float | None = None
     popularity: int | None = None
-    # 以下はレース前なので常に None
+    # 以下はレース前のため常に None
     finish_position: int | None = None
     finish_time: float | None = None
     margin: str | None = None
@@ -147,27 +147,27 @@ class ParsedShutuba:
     surface: str | None = None
     distance: int | None = None
     n_runners: int | None = None
-    weather: str | None = None  # 開催前は公表されていない場合 None
-    track_condition: str | None = None  # 馬場状態。開催当日に公表（開催前は None）
+    weather: str | None = None  # 開催前で未公表の場合は None
+    track_condition: str | None = None  # 馬場状態。開催当日に公表される（開催前は None）
     race_class: str | None = None
     name: str | None = None
-    # RaceData01 の "HH:MM発走"。日付は ingest が --date で後から補うことがあるので別に持つ。
+    # RaceData01 の "HH:MM発走"。日付は ingest が --date で後から補うことがあるため、別に保持する。
     post_clock: str | None = None
     entries: list[ShutubaEntry] = field(default_factory=list)
 
     @property
     def post_time(self) -> str | None:
-        """発走時刻 (JST ISO 8601)。日付と時刻の両方があるときだけ。"""
+        """発走時刻 (JST ISO 8601)。日付と時刻のどちらかがない場合は None。"""
         if self.date is None or self.post_clock is None:
             return None
         return f"{self.date}T{self.post_clock}:00+09:00"
 
 
 def _build_col_aliases(col: dict[str, int]) -> dict[str, int]:
-    """実 HTML のヘッダ列名を合成 fixture と共通の列名に正規化して返す。
+    """実 HTML のヘッダ列名を、合成フィクスチャと共通の列名に正規化して返す。
 
-    元の col dict を変更せず、エイリアスを追加した新しい dict を返す。
-    エイリアス先が既に存在する場合は追加しない（合成 fixture では不要なため）。
+    元の col は変更せず、エイリアスを追加した新しい dict を返す。
+    エイリアス先が既に存在する場合は追加しない（合成フィクスチャでは不要なため）。
     """
     result = dict(col)
     for real_name, canonical in _COL_ALIASES.items():
@@ -184,21 +184,21 @@ def _parse_header(soup: BeautifulSoup, result: ParsedShutuba, race_id: str) -> N
 
     date:
       <title> タグの "YYYY年MM月DD日" パターン（実 HTML に存在）。
-      合成フィクスチャの title には日付がないため None のまま。
-      ingest_shutuba.py は --date CLI 引数で上書きするため、実運用への影響はない。
+      合成フィクスチャの title には日付がないため、None のままになる。
+      ingest_shutuba.py が CLI 引数 --date で上書きするため、実運用への影響はない。
 
     race_class:
       1. <title> タグから normalize_race_class()（実 HTML の G1/G2/G3 に有効）
-      2. <div class="RaceData02"> テキスト（合成 fixture の "G1" など）
+      2. <div class="RaceData02"> テキスト（合成フィクスチャの "G1" など）
       3. <div class="RaceData01"> テキスト
       4. <span class="smalltxt"> テキスト（db.netkeiba 互換）
       5. レース名から推測
 
     surface / distance / weather:
-      ページ全体テキストからの正規表現マッチ（両形式で動作）。
+      ページ全体のテキストに対する正規表現マッチ（両形式で動作）。
 
     course:
-      race_id の 5-6 桁目から JRA 開催場コードで解決。
+      race_id の 5-6 桁目（JRA 開催場コード）から求める。
 
     name (レース名):
       <h1 class="RaceName"> → <span class="RaceTitle"> → <span class="race_name"> → data_intro > h1。
@@ -216,7 +216,7 @@ def _parse_header(soup: BeautifulSoup, result: ParsedShutuba, race_id: str) -> N
             result.date = f"{y}-{int(mo):02d}-{int(d):02d}"
 
     # --- surface / distance / weather ---
-    # RaceData01 を優先して取得（ページ全体への fallback より誤マッチが少ない）。
+    # RaceData01 を優先する（ページ全体を対象とする fallback より誤マッチが少ない）。
     racedata01 = soup.find(class_="RaceData01")
     search_area = racedata01.get_text(" ", strip=True) if racedata01 else soup.get_text(" ", strip=True)
 
@@ -225,12 +225,12 @@ def _parse_header(soup: BeautifulSoup, result: ParsedShutuba, race_id: str) -> N
         result.surface = sd_m.group(1)
         result.distance = int(sd_m.group(2))
 
-    # 天候は開催前のため公表されていない場合がある（None のまま）
+    # 天候は開催前には公表されていない場合がある（その場合は None のまま）
     weather_m = WEATHER_RE.search(search_area)
     if weather_m:
         result.weather = weather_m.group(1)
 
-    # 馬場状態（馬場:良 等）。開催当日に公表されるので開催前は None のまま。
+    # 馬場状態（馬場:良 等）。開催当日に公表されるため、開催前は None のまま。
     tc_m = TRACK_CONDITION_RE.search(search_area)
     if tc_m:
         result.track_condition = tc_m.group(1)
@@ -253,8 +253,8 @@ def _parse_header(soup: BeautifulSoup, result: ParsedShutuba, race_id: str) -> N
                 result.name = h1.get_text(strip=True) or None
 
     # --- race_class ---
-    # 実 HTML では <title> に "(G1)" 等が入るため title-first が最も信頼性が高い。
-    # 合成フィクスチャは title に grade を含まないため、後続の element-based lookup に fallback する。
+    # 実 HTML では <title> に "(G1)" 等が入るため、title を最初に調べる方法が最も信頼性が高い。
+    # 合成フィクスチャの title にはグレードがないため、後続の要素ごとの検索に fallback する。
     race_class: str | None = None
 
     if title_el:
@@ -281,7 +281,7 @@ def _parse_header(soup: BeautifulSoup, result: ParsedShutuba, race_id: str) -> N
 
 
 def _parse_entries(soup: BeautifulSoup, race_id: str) -> list[ShutubaEntry]:
-    # shutuba ページのテーブルクラス名は netkeiba の旧/新ページで異なる
+    # shutuba ページのテーブルのクラス名は、netkeiba の新旧ページで異なる
     table = (
         soup.find("table", class_=re.compile(r"Shutuba_Table|RaceTable_01|ShutubaTable"))
         or soup.find("table", class_=re.compile(r"race_table"))
@@ -292,7 +292,7 @@ def _parse_entries(soup: BeautifulSoup, race_id: str) -> list[ShutubaEntry]:
 
     col = build_column_index(table, what="shutuba")
 
-    # 実 HTML の列名（厩舎/馬体重(増減)/更新）を合成 fixture 共通の列名に正規化する
+    # 実 HTML の列名（厩舎/馬体重(増減)/更新）を合成フィクスチャと共通の列名に正規化する
     col = _build_col_aliases(col)
 
     return parse_entry_rows(
@@ -329,39 +329,39 @@ def _parse_entry_row(
         entry.jockey_id = extract_id_from_href(jockey_link["href"], "jockey")
         entry.jockey_name = name_from_link(jockey_link)
 
-    # "調教師" は合成 fixture の列名。実 HTML では "厩舎" が使われるが、
-    # _build_col_aliases() で "調教師" にエイリアスされている。
+    # "調教師" は合成フィクスチャの列名。実 HTML の列名は "厩舎" だが、
+    # _build_col_aliases() が "調教師" のエイリアスを追加している。
     trainer_link = cell.link("調教師")
     if trainer_link:
         entry.trainer_id = extract_id_from_href(trainer_link["href"], "trainer")
         entry.trainer_name = name_from_link(trainer_link)
 
     # 馬体重: "計不" や未公表の場合は None。
-    # "馬体重" は合成 fixture の列名。実 HTML では "馬体重(増減)" が使われるが、
-    # _build_col_aliases() で "馬体重" にエイリアスされている。
-    # 実 HTML では "484 (0)" のようにスペースあり -> WEIGHT_RE の \s* で吸収。
+    # "馬体重" は合成フィクスチャの列名。実 HTML の列名は "馬体重(増減)" だが、
+    # _build_col_aliases() が "馬体重" のエイリアスを追加している。
+    # 実 HTML では "484 (0)" のようにスペースが入るが、WEIGHT_RE の \s* で許容する。
     hw_text = cell.text("馬体重")
     m = WEIGHT_RE.search(hw_text)
     if m:
         entry.horse_weight = int(m.group(1))
         entry.horse_weight_diff = int(m.group(2))
-    # "計不" や空欄は None のまま（新馬戦など体重未計測）
+    # "計不" や空欄は None のまま（新馬戦などで体重が未計測の場合）
 
-    # 単勝オッズ: 実 HTML では発走前に "---.-" と表示され to_float が None を返す（正常）。
-    # "単勝" は合成 fixture の列名。実 HTML では "更新" が使われるが、
-    # _build_col_aliases() で "単勝" にエイリアスされている。
+    # 単勝オッズ: 実 HTML では発走前に "---.-" と表示され、to_float が None を返す（正常）。
+    # "単勝" は合成フィクスチャの列名。実 HTML の列名は "更新" だが、
+    # _build_col_aliases() が "単勝" のエイリアスを追加している。
     entry.odds_win = to_float(cell.text("単勝"))
-    # 人気: 実 HTML では発走前に "**" と表示され to_int が None を返す（正常）。
+    # 人気: 実 HTML では発走前に "**" と表示され、to_int が None を返す（正常）。
     entry.popularity = to_int(cell.text("人気"))
 
     return entry
 
 
 def extract_race_date_from_shutuba_html(html: str) -> str | None:
-    """Shutuba HTML から開催日 (YYYY-MM-DD) のみを抽出。
+    """Shutuba HTML から開催日 (YYYY-MM-DD) のみを抽出する。
 
-    <title> タグの "YYYY年MM月DD日" パターンを使う。
-    タイトルに日付が含まれない合成フィクスチャや予期しない形式の場合は None を返す。
+    <title> タグの "YYYY年MM月DD日" パターンを使用する。
+    title に日付がない合成フィクスチャや、予期しない形式の場合は None を返す。
     """
     soup = BeautifulSoup(html, "html.parser")
     title_el = soup.find("title")
@@ -381,13 +381,13 @@ def parse_shutuba(html: str, race_id: str) -> ParsedShutuba:
 
     実 HTML 対応のポイント:
       - 列名エイリアス: 厩舎→調教師, 馬体重(増減)→馬体重, 更新→単勝
-      - 馬体重の "484 (0)" 形式（スペースあり括弧）を WEIGHT_RE で処理
+      - 馬体重の "484 (0)" 形式（括弧の前にスペースあり）を WEIGHT_RE で処理
       - <title> タグから日付 (YYYY-MM-DD) と race_class (G1/G2/G3 等) を抽出
-      - 単勝オッズ "---.-" と人気 "**" は None として扱う（発走前未公開）
+      - 単勝オッズ "---.-" と人気 "**" は None として扱う（発走前は未公開のため）
 
     互換 fallback:
-      合成フィクスチャ（列名が "調教師" / "馬体重" / "単勝"）はエイリアス不要のため、
-      既存の列名ベースルックアップがそのまま機能する。
+      合成フィクスチャ（列名が "調教師" / "馬体重" / "単勝"）はエイリアスが不要なため、
+      列名による検索がそのまま機能する。
 
     Raises:
         ParseError: If the shutuba table is missing entirely.

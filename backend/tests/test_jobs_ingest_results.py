@@ -1,4 +1,4 @@
-"""Tests for jobs.ingest_results — 期間指定で確定レース(レース本体＋結果＋確定オッズ)を取込 (no network)."""
+"""Tests for jobs.ingest_results — 期間を指定した確定レース(レース本体・結果・確定オッズ)の取り込み (no network)."""
 
 from __future__ import annotations
 
@@ -74,14 +74,14 @@ def odds_engine(tmp_path):
 async def test_discovers_and_ingests_race_results_and_odds(
     db_session, odds_engine, tmp_path, monkeypatch
 ):
-    """カレンダー発見で keiba.db 未登録のレースを作成し、結果＋確定オッズを取り込む。"""
+    """カレンダーから取得した keiba.db 未登録のレースを登録し、結果と確定オッズを取り込む。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     counters = await run_ingest_recent_results(
         _client(), db_session, odds_engine, start=YESTERDAY, end=YESTERDAY, today=TODAY
     )
 
     assert counters["results"] == 1
-    # レース本体が作成される
+    # レース本体が登録される
     race = db_session.get(Race, CENTRAL_RID)
     assert race is not None
     entries = db_session.execute(select(Entry).where(Entry.race_id == CENTRAL_RID)).scalars().all()
@@ -95,7 +95,7 @@ async def test_discovers_and_ingests_race_results_and_odds(
 async def test_includes_db_races_when_calendar_empty(
     db_session, odds_engine, tmp_path, monkeypatch
 ):
-    """カレンダーが空でも keiba.db 既存レースは対象になる。"""
+    """カレンダーが空でも keiba.db の既存レースは対象になる。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     db_session.add(Race(race_id="202603010101", date=YESTERDAY, course="東京", surface="芝", distance=2000))
     db_session.commit()
@@ -122,7 +122,7 @@ async def test_skips_already_ingested(db_session, odds_engine, tmp_path, monkeyp
 
 @pytest.mark.asyncio
 async def test_pending_when_results_not_archived(db_session, odds_engine, tmp_path, monkeypatch):
-    """結果ページ未掲載（未アーカイブ）なら pending・エラーにせず、確定オッズは取得する。"""
+    """結果ページが未掲載（未アーカイブ）ならエラーにせず pending とし、確定オッズは取得する。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     counters = await run_ingest_recent_results(
         _client(result_html="<html><body>not archived</body></html>"),
@@ -136,7 +136,7 @@ async def test_pending_when_results_not_archived(db_session, odds_engine, tmp_pa
 
 @pytest.mark.asyncio
 async def test_excludes_today(db_session, odds_engine, tmp_path, monkeypatch):
-    """今日は未確定のため対象外（範囲は昨日までにクランプ）。"""
+    """今日は未確定のため対象外とする（範囲は昨日までに制限する）。"""
     monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
     counters = await run_ingest_recent_results(
         _client(calendar_html=CAL_EMPTY), db_session, odds_engine,

@@ -1,13 +1,14 @@
 """Permutation feature importance for the ACTIVE NN model (model-agnostic).
 
-SHAP は廃止されているため、各特徴量を holdout 全体でシャッフル→指標劣化量を測る
-permutation importance で「現行モデルの各特徴量の影響度」を実測する。
+SHAP は廃止されているため、各特徴量を holdout 全体でシャッフルして指標の劣化量を見る
+permutation importance で、現行モデルにおける各特徴量の影響度を計測する。
 
-- 評価窓: 学習/検証で未使用の clean OOS (既定 2024-11-01〜2025-12-31)。
-- 履歴 GRU テンソルはレース毎に 1 回だけ構築してキャッシュし、静的特徴量の
-  permutation 時は前処理 + forward のみ回す (高速化)。
-- 主要指標: top1_hit (最高スコア馬が1着の割合) / winner_in_top3 / tansho_roi。
-- グループ集計: market(odds_win+popularity) / 履歴GRU / 非market静的 をまとめて落とす。
+- 評価窓: 学習・検証に使用していない OOS (既定 2024-11-01〜2025-12-31)。
+- 履歴 GRU テンソルはレースごとに 1 回のみ構築してキャッシュし、静的特徴量の
+  permutation 時は前処理と forward のみを実行する (高速化)。
+- 主要指標: top1_hit (最高スコアの馬が 1 着の割合) / winner_in_top3 / tansho_roi。
+- グループ集計: market(odds_win+popularity) / 履歴 GRU / market 以外の静的特徴量 を
+  グループごとにまとめて無効化する。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.feature_importance_perm \
@@ -34,7 +35,7 @@ from features.builder import (
 
 
 def _score_race(bundle, encoded_rows: pd.DataFrame, hist):
-    """1 レース分の transform 済み行 + キャッシュ履歴テンソルから score 配列を返す。"""
+    """1 レース分の transform 済みの行とキャッシュした履歴テンソルから score 配列を返す。"""
     horse_cols = bundle.nn_horse_feature_cols or []
     race_cols = bundle.nn_race_feature_cols or []
     odds_cols = bundle.nn_odds_feature_cols or []
@@ -58,7 +59,7 @@ def _score_race(bundle, encoded_rows: pd.DataFrame, hist):
 
 
 def _metrics(scores_by_race, races):
-    """top1_hit / winner_in_top3 / tansho_roi を全レースで集計。"""
+    """top1_hit / winner_in_top3 / tansho_roi を全レースで集計する。"""
     top1 = top3 = 0
     bet = ret = 0.0
     nr = 0
@@ -93,7 +94,7 @@ def main():
     ap.add_argument("--end", default="2025-12-31")
     ap.add_argument("--max-races", type=int, default=600)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--repeats", type=int, default=3, help="permutation 反復回数 (平均)")
+    ap.add_argument("--repeats", type=int, default=3, help="permutation の反復回数 (平均)")
     args = ap.parse_args()
 
     rng = random.Random(args.seed)
@@ -120,7 +121,7 @@ def main():
         races = [(rid, g) for rid, g in df.groupby("race_id", sort=False)]
         print(f"# holdout: {len(races)} races, {len(df)} entries ({args.start}..{args.end})")
 
-        # 履歴テンソルをレース毎に 1 回構築してキャッシュ
+        # 履歴テンソルをレースごとに 1 回のみ構築してキャッシュする
         print("# building history tensors (cached per race)...")
         hist_cache = {}
         if bundle.nn_history_feat_dim > 0:

@@ -1,13 +1,13 @@
-"""確率モデルの役割 — 一覧での表示と、削除からの保護。
+"""確率モデルの役割のテスト。一覧での表示と、削除の防止を確認する。
 
-「使用中のモデル」が 2 種類になった:
-  * active (model_runs.is_active) — どの馬・買い目を選ぶか
-  * 確率モデル (settings.probability_model_path) — 複勝の確信度 / 連系の確率
+「使用中のモデル」には次の 2 種類がある:
+  * active (model_runs.is_active): どの馬・買い目を選ぶか
+  * 確率モデル (settings.probability_model_path): 複勝の確信度 / 連系の確率
 
-住んでいる場所が DB と設定ファイルに分かれているので、片方しか見ないと
-「確率モデルを消せてしまい、設定は存在しないパスを指したまま残る」ことになる。
-その状態では推論側が警告ログを出して黙って旧挙動に戻るため、画面上は何も
-起きていないように見えて複勝の絞り込みと連系の確率が無効化される。
+保存場所が DB と設定ファイルに分かれているため、片方しか確認しないと
+確率モデルを削除できてしまい、設定は存在しないパスを指したまま残る。
+この状態では、推論側は警告ログを出力するのみで旧挙動に戻るため、画面上は
+変化がないように見えたまま、複勝の絞り込みと連系の確率が無効になる。
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from core.settings_store import SettingsStore, is_probability_model
 
 class TestIsProbabilityModel:
     def test_matches_on_basename(self):
-        """パス表記の差 (Windows / WSL、絶対 / 相対) を跨いで一致すること。"""
+        """パス表記の差 (Windows / WSL、絶対 / 相対) があっても一致すること。"""
         settings = {"probability_model_path": "models/20260101T000000-nn"}
         assert is_probability_model("/mnt/c/keiba/data/models/20260101T000000-nn", settings)
         assert is_probability_model(r"C:\keiba\data\models\20260101T000000-nn", settings)

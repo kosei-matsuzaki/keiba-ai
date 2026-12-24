@@ -1,23 +1,23 @@
-"""連系の確率を NN と GBDT のどちらから作るか。期間をまたいで比べる。
+"""連系の確率を NN と GBDT のどちらから算出するかを、期間をまたいで比較する。
 
-単一窓 1,000 レースの連系回収率は判断材料にならない。今日 2 回、1.0 を超えた結果が
-前進検証で消えている（複勝のバリューベット、オッズ帯の選別）。ここでは**評価窓を
-転がして**、結果が期間をまたいで安定しているかを見る。
+単一窓 1,000 レースの連系回収率は判断材料にならない。この検証と同じ日に 2 回、1.0 を
+超えた結果が前進検証で消えている（複勝のバリューベット、オッズ帯の選別）。ここでは
+評価窓をずらしながら、結果が期間をまたいで安定しているかを確認する。
 
-**本番と同じ経路を通す。** 前回の測定は NN に `win_prob`（温度スケール後）を渡して
+**本番と同じ経路で計算する。** 前回の計測では NN の `win_prob`（温度スケール後）を渡して
 いたが、本番は生の score を PL モンテカルロに渡している
-(`compute_all_combination_probs(frame_scores, k=3)`)。ここは両モデルともその機械に
-かける。GBDT には `log(p_win)` を渡す — softmax(log p) = p なので、同じ機械で
-GBDT 自身の勝率分布を使ったことになる。
+(`compute_all_combination_probs(frame_scores, k=3)`)。ここでは両モデルともこの関数で
+計算する。GBDT には `log(p_win)` を渡す。softmax(log p) = p であるため、GBDT 自体の
+勝率分布を使用したことになる。
 
-**モデルは両方とも固定。** NN の確率モデルは 2015〜2024-04 で学習された artifact で、
-fold ごとに学習し直すと 1 fold 40 分かかる。そこで GBDT も同じ期間で固定し、
-**評価窓だけを転がす**。retrain の前進検証ではなく「期間をまたいだ安定性」の検証。
-今日 2 回とも壊れたのはそこなので、目的には合っている。
+**モデルは両方とも固定する。** NN の確率モデルは 2015〜2024-04 で学習した artifact で、
+fold ごとに再学習すると 1 fold 40 分かかる。そのため GBDT も同じ期間で固定し、
+評価窓のみをずらす。再学習を伴う前進検証ではなく、期間をまたいだ安定性の検証である。
+同じ日の 2 回はいずれも期間をまたぐと結果が崩れたため、この検証で目的を満たせる。
 
-下限は導出窓（2024-05〜10、valid 期間）で各モデルごとに
-「1 レースの最良組合せ確率の中央値 × 1.25」から作る（`core/bet_types.py` の recipe）。
-評価窓は使わない。
+下限は導出窓（2024-05〜10、valid 期間）で、モデルごとに
+「1 レースの最良組合せ確率の中央値 × 1.25」として算出する（`core/bet_types.py` の手順）。
+評価窓は使用しない。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.combo_source_walk_forward
@@ -60,7 +60,7 @@ def _prepare(frame: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
 
 def _combo_probs(scores: np.ndarray, post: np.ndarray,
                  rng: np.random.Generator) -> dict[str, dict[str, float]]:
-    """本番と同じモンテカルロから券種ごとの {combo: 確率} を作る。"""
+    """本番と同じモンテカルロで券種ごとの {combo: 確率} を求める。"""
     n = len(scores)
     cp = compute_all_combination_probs(scores, k=3, n_samples=_N_SAMPLES, rng=rng)
     pair, opair = cp["pair"], cp["ordered_pair"]
@@ -147,7 +147,7 @@ def main() -> int:
                     preds = _predict_race_nn(prob_nn, g, session=session)
                 except Exception:  # noqa: BLE001
                     continue
-                # _predict_race_nn は score 降順で返すので馬 ID で並べ直す
+                # _predict_race_nn は score 降順で返すため、馬 ID で元の順に並べ替える
                 by_horse = dict(zip(preds["horse_id"], preds["score"], strict=True))
                 nn_scores = np.array([by_horse[h] for h in g["horse_id"]])
                 raw = np.clip(booster.predict(
@@ -182,7 +182,7 @@ def main() -> int:
 
     engine.dispose()
 
-    # ── 下限を導出窓から ──────────────────────────────────────────────────
+    # ── 導出窓から下限を算出 ────────────────────────────────────────────────
     floors: dict[str, dict[str, float]] = defaultdict(dict)
     for src in ("NN", "GBDT"):
         for bet_type in _BET_TYPES:
@@ -214,8 +214,8 @@ def main() -> int:
                 tot_races += len(w)
             print(f"{bet_type:8s} {src:6s}{''.join(cells)}"
                   f"{(tot_r / tot_p if tot_p else float('nan')):>10.3f} {tot_p / tot_races:>7.2f}")
-    print("\n窓をまたいで符号が揃わないなら、その差は期間固有のノイズ。"
-          "\n1 つの窓だけ 1.0 を超えても意味がない（今日 2 回それで消えた）。")
+    print("\n窓をまたいで符号がそろわなければ、その差は期間固有のノイズである。"
+          "\n一つの窓のみで 1.0 を超えても根拠にならない（前進検証で 2 回消えた例がある）。")
     return 0
 
 

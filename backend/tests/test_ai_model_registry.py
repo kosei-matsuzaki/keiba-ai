@@ -303,14 +303,14 @@ def test_load_model_full_reconstructs_cat_metadata(tmp_path):
 
     assert bundle.model_type == "nn"
     assert isinstance(bundle.nn_model, RaceTransformerModel)
-    # 重み一致 (strict load)
+    # 重みが一致する (strict load)
     for k, v in model.state_dict().items():
         assert torch.allclose(bundle.nn_model.state_dict()[k], v)
 
 
 def test_load_model_full_odds_head_roundtrip(tmp_path):
-    """odds-at-scoring head: odds 列を head で concat する構成を save→load で復元し、
-    nn_odds_feature_cols を bundle に戻し、重みが一致する。"""
+    """odds-at-scoring head: odds 列を head で concat する構成を save→load すると、
+    nn_odds_feature_cols が bundle に復元され、重みも一致する。"""
     import pandas as pd
 
     from ai.model.preprocess import NNPreprocessor
@@ -339,6 +339,6 @@ def test_load_model_full_odds_head_roundtrip(tmp_path):
     assert isinstance(bundle.nn_model, RaceTransformerModel)
     assert bundle.nn_model.odds_feat_dim == len(odds_cols)
     assert bundle.nn_odds_feature_cols == odds_cols
-    # 重み一致 (odds head 含む strict load)
+    # 重みが一致する (odds head を含む strict load)
     for k, v in model.state_dict().items():
         assert torch.allclose(bundle.nn_model.state_dict()[k], v)

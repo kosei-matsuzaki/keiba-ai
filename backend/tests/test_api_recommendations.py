@@ -45,9 +45,9 @@ def _seed_race_and_entries(
             post_position=i + 1,
             age=4,
             sex="牡",
-            # odds_win が入っていると compute_race_odds_with_sources の tansho-implied
+            # odds_win に値があると compute_race_odds_with_sources の tansho-implied
             # フォールバックで連系オッズが生成され、odds_source が "live" 扱いになる。
-            # 真の "unknown" を再現したいテストは with_odds_win=False を指定する。
+            # 真の "unknown" を再現するテストでは with_odds_win=False を指定する。
             odds_win=(5.0 + i) if with_odds_win else None,
             popularity=i + 1,
             horse_weight=480,
@@ -222,7 +222,7 @@ def test_recommendations_stake_cap(
 ) -> None:
     """Total stake across candidates must not exceed the per-race budget.
 
-    Default settings: race_budget=5_000 → 1 レースの合計はこれ以下。
+    Default settings: race_budget=5_000 → 1 レースの合計はこの額以下になる。
     The fake result returns stake=500+200=700, well within cap.
     """
     race_id = "REC_RACE2"
@@ -250,7 +250,7 @@ def test_recommendations_stake_cap(
 
     assert resp.status_code == 200
     data = resp.json()
-    # 合計は 1 レース予算を超えない (定額配分なので予算がそのまま上限)
+    # 合計は 1 レース予算を超えない (定額配分のため、予算がそのまま上限になる)
     total_stake = sum(c["stake"] for c in data["candidates"])
     assert total_stake <= data["race_budget"]
 
@@ -320,8 +320,8 @@ def test_recommendations_use_a_fixed_top_n(
 ) -> None:
     """**狙い方 (上位何頭から組むか) は選択肢にしない。**
 
-    買うかどうかは的中確率の下限が決めるので、頭数を広げても線を超えない
-    買い目が候補に増えるだけで買い目は変わらない。常に固定値を渡す。
+    買うかどうかは的中確率の下限で決まるため、頭数を増やしても、下限に満たない
+    候補が増えるだけで買い目は変わらない。常に固定値を渡す。
     """
     race_id = "REC_RACE4"
     from ai.betting.strategy import TOP_N_HORSES
@@ -354,7 +354,7 @@ def test_recommendations_use_a_fixed_top_n(
         resp = client.get(f"/api/recommendations/{race_id}?top_n_horses=2")
 
     assert resp.status_code == 200
-    # 受け取らないクエリは無視され、常に固定値が使われる
+    # API が受け取らないクエリは無視され、常に固定値が使用される
     assert captured_args.get("top_n_horses") == TOP_N_HORSES
 
 
@@ -544,8 +544,8 @@ def test_recommendations_odds_source_live_for_today_market_odds(
 ) -> None:
     """odds_source='live' for a today race whose market (単勝) odds are known.
 
-    live_odds テーブル廃止後は、当日レースの市場オッズ(entries.odds_win)が
-    confirmed 単勝として供給され、high-level label は "live" になる。
+    live_odds テーブルの廃止後は、当日レースの市場オッズ(entries.odds_win)が
+    confirmed の単勝オッズとして渡され、high-level label は "live" になる。
     """
     race_id = "REC_RACE_ODDS_LIVE"
     from core.paths import db_path
@@ -553,7 +553,7 @@ def test_recommendations_odds_source_live_for_today_market_odds(
 
     engine = make_engine(db_path())
     with session_scope(engine) as session:
-        # date=today (default) + odds_win あり (default) → 単勝 confirmed が入る
+        # date=today (default) + odds_win あり (default) → confirmed の単勝オッズが入る
         _seed_race_and_entries(session, race_id, n_horses=4)
         _seed_active_model(session, str(tmp_path / "fake_model_live"))
 
@@ -703,7 +703,7 @@ def test_recommendations_null_est_odds_candidates(
 
 
 # ── per-race override tests ───────────────────────────────────────────────────
-# 全レース共通の値は Settings に置き、券種と予算はレースを見ながら上書きできる。
+# 全レース共通の値は Settings で設定し、券種と予算はレースごとに上書きできる。
 
 
 def _capture_recommend_kwargs(captured: dict):
@@ -758,12 +758,12 @@ def test_recommendations_uses_settings_when_no_override(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """クエリ未指定なら Settings の値がそのまま使われる。"""
+    """クエリ未指定なら Settings の値がそのまま使用される。"""
     captured: dict = {}
     resp = _run_with_query(app_with_temp_db, tmp_path, "REC_OVR1", "", captured)
 
     assert resp.status_code == 200
-    assert captured["race_budget"] == 5_000  # settings 既定
+    assert captured["race_budget"] == 5_000  # settings の既定値
     # 点数は確信度から決まる (確率モデル未設定なら基準の 5 点)
     assert captured["points_by_bet_type"] == {"単勝": 5, "複勝": 5}
 
@@ -785,7 +785,7 @@ def test_recommendations_bet_types_override(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """このレースだけ券種を絞れる (カンマ区切り)。"""
+    """このレースに限り券種を絞り込める (カンマ区切り)。"""
     captured: dict = {}
     resp = _run_with_query(
         app_with_temp_db, tmp_path, "REC_OVR3", "?bet_types=単勝,複勝", captured
@@ -806,7 +806,7 @@ def test_recommendations_no_longer_takes_a_stake_unit(
     )
 
     assert resp.status_code == 200
-    # 受け取らないクエリなので無視される
+    # API が受け取らないクエリのため無視される
     assert "stake_unit" not in captured
     assert resp.json()["stake_unit"] == 100
 
@@ -815,7 +815,7 @@ def test_recommendations_no_longer_takes_an_ev_threshold(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """**EV 閾値はもう推奨に渡らない** (2026-08-28 に全券種で廃止)。"""
+    """**EV 閾値は推奨に渡さない** (2026-08-28 に全券種で廃止)。"""
     captured: dict = {}
     resp = _run_with_query(app_with_temp_db, tmp_path, "REC_OVR8", "", captured)
 
@@ -828,7 +828,7 @@ def test_recommendations_unknown_bet_type_returns_422(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """存在しない券種は 422。黙って無視すると「指定したのに効かない」になる。"""
+    """存在しない券種は 422 にする。通知せずに無視すると、指定しても反映されない状態になる。"""
     captured: dict = {}
     resp = _run_with_query(app_with_temp_db, tmp_path, "REC_OVR5", "?bet_types=単勝,五連単", captured)
 
@@ -860,11 +860,11 @@ def test_recommendations_do_not_use_any_ev_threshold(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """**どの券種にも EV 閾値は渡らない。** 単勝だけオッズ下限を持つ。
+    """**どの券種にも EV 閾値を渡さない。** 単勝のみオッズ下限を持つ。
 
-    単勝・複勝は較正済み確率で EV 条件にすると大穴を買い込み 0.931→0.698 /
-    0.887→0.654 に落ちるため先に廃止した。連系も 2026-08-28 に廃止 (閾値 1.1 に
-    根拠が無く、確率順に変えて 0.849 → 0.877)。
+    単勝・複勝は、較正済み確率を EV 条件に使用すると大穴を多く買い、回収率が
+    それぞれ 0.931→0.698 / 0.887→0.654 に低下するため先に廃止した。連系も
+    2026-08-28 に廃止した (閾値 1.1 に根拠が無く、確率順への変更で 0.849 → 0.877)。
     """
     race_id = "REC_RACE_NO_EV"
     from api.deps import get_settings_store
@@ -904,7 +904,7 @@ def test_recommendations_do_not_use_any_ev_threshold(
         app_with_temp_db.dependency_overrides.pop(get_settings_store, None)
 
     assert resp.status_code == 200
-    # 渡るのは単勝のオッズ下限だけ。EV 閾値は全券種で廃止済み。
+    # 渡されるのは単勝のオッズ下限のみ。EV 閾値は全券種で廃止済み。
     assert captured["win_min_odds"] == 1.5
     assert "min_ev" not in captured
     assert "min_ev_by_bet_type" not in captured
@@ -916,8 +916,8 @@ def test_recommendations_pass_combo_floor_from_settings(
 ) -> None:
     """連系の点数は固定値ではなく **的中確率の下限** で決まる。
 
-    設定した下限がそのまま recommend_for_race に渡ること (= レースごとに
-    買う点数が変わる仕組みが効いていること) を確かめる。
+    設定した下限がそのまま recommend_for_race に渡ること (レースごとに
+    買う点数が変わる仕組みが機能していること) を確認する。
     """
     race_id = "REC_RACE_FLOOR"
     from core.paths import db_path
@@ -956,11 +956,11 @@ def test_response_field_names_match_the_screen(
     app_with_temp_db: FastAPI,
     tmp_path: Path,
 ) -> None:
-    """応答のフィールド名を画面の言葉に合わせておく。
+    """応答のフィールド名を画面の用語に合わせる。
 
     2026-09-05 まで **名前が入れ違っていた**: 画面「確信度」の列が `prob`、
-    画面「確率モデル」の列が `confidence` で、コードだけ読むと必ず取り違える。
-    戻したら気づけるようにしておく。
+    画面「確率モデル」の列が `confidence` で、コードのみを読むと必ず取り違える状態だった。
+    旧名に戻した場合に検知できるようにする。
 
     - `confidence`                   → 画面「確信度」(買う順序を決める値)
     - `probability_model_confidence` → 画面「確率モデル」

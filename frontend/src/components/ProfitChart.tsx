@@ -15,16 +15,16 @@ import { visibleProfitPoints } from '@/lib/profitSeries';
 import type { ProfitPoint } from '@/types/api';
 
 /**
- * 損益推移。**0 から始まる累計損益**を描く。
+ * 損益推移。**0 から始まる累計損益**を描画する。
  *
- * 以前は資産推移（初期資産からの残高）を描いていたが、シミュレーションは
- * 資金運用の再現ではなく「この買い方を続けたらプラスかマイナスか」を見るもの。
- * 元手の額を決めさせると、その額の大小で見た目が変わるだけで情報が増えない。
+ * 以前は資産推移（初期資産からの残高）を描画していたが、シミュレーションは
+ * 資金運用の再現ではなく「この買い方を続けたらプラスかマイナスか」を確認するもの。
+ * 元手の額を入力させても、その額の大小で見た目が変わるだけで情報は増えない。
  * 0 の基準線をまたぐかどうかがそのまま答えになる。
  */
 interface ProfitChartProps {
   points: ProfitPoint[];
-  /** 1 点も無いときの文言。画面ごとに次にする操作が違う。 */
+  /** 描画する点が一つも無いときの文言。次に行う操作は画面ごとに異なる。 */
   emptyMessage?: string;
 }
 
@@ -72,19 +72,19 @@ function ProfitChartImpl({ points: raw, emptyMessage }: ProfitChartProps) {
   if (points.length === 0) {
     return (
       <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
-        {emptyMessage ?? 'bet データがないため損益推移を描画できません'}
+        {emptyMessage ?? '買い目のデータがないため、損益推移を表示できません'}
       </div>
     );
   }
 
-  // 0 を必ず含む範囲にする (プラス側だけ / マイナス側だけでも基準線を見せる)
+  // 0 を必ず含む範囲にする (値がプラスのみ / マイナスのみでも基準線を表示する)
   const values = points.map((p) => p.profit);
   const top = Math.max(0, ...values);
   const bottom = Math.min(0, ...values);
   const pad = Math.max(1000, Math.round((top - bottom) * 0.05));
 
-  // 全部プラスなら success、全部マイナスなら destructive、またぐなら primary。
-  // カテゴリカルな色は使わない (単系列なので識別の必要が無い)。
+  // すべてプラスなら success、すべてマイナスなら destructive、0 をまたぐなら primary。
+  // カテゴリカルな色は使用しない (単系列なので識別の必要が無い)。
   const color =
     bottom >= 0
       ? 'hsl(var(--success))'

@@ -87,7 +87,7 @@ export function TrainModelDialog({ onSubmit, isPending }: TrainModelDialogProps)
         <DialogHeader>
           <DialogTitle>モデル再学習</DialogTitle>
           <DialogDescription>
-            学習パラメータを入力してください（すべてオプション）。
+            学習パラメータを入力してください（すべて任意です）。
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit(submit)} className="space-y-4 py-2" noValidate>

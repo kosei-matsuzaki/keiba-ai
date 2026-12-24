@@ -1,18 +1,18 @@
-"""連系の確率が「実際に出た組み合わせ」にどれだけ確率を与えられているかを測る。
+"""連系の確率が実際に出た組み合わせにどれだけの確率を与えているかを評価する。
 
-**なぜこれを見るか**: 連系の確率は NN スコアから Plackett-Luce サンプリングで導出する
+**確率の質を評価する理由**: 連系の確率は NN スコアから Plackett-Luce サンプリングで導出する
 (`compute_all_combination_probs(frame_scores, ...)`)。この導出は `exp(score)` が PL の
-強度パラメータであることを前提にしている。ところが本番の active は `log_growth` 系
-(単勝の回収率) で学習されており、スコアの**大きさ**が PL パラメータである保証が無い。
-単勝で測った「確率と勝敗の相関 0.073」がその症状で、連系は複数頭のスコア差の積で
-決まるぶん誤差が増幅されるはず。
+強度パラメータであることを前提としている。しかし、本番の active は `log_growth` 系
+(単勝の回収率) で学習しており、スコアの大きさが PL パラメータである保証はない。
+単勝で計測した「確率と勝敗の相関 0.073」がその症状であり、連系は複数頭のスコア差の積で
+決まるため、誤差が増幅されるはずである。
 
-`plackett_luce` 損失は「スコアを PL の最尤パラメータに合わせる」学習なので、
-**導出の前提と学習の目的が初めて一致する**。ここではその差を、賭け方を一切挟まずに
-**proper scoring rule (実際に出た組み合わせの対数確率)** で直接比べる。
+`plackett_luce` 損失はスコアを PL の最尤パラメータに合わせる学習であるため、
+**導出の前提と学習の目的が初めて一致する**。ここでは両者の差を、賭け方を一切介さずに
+proper scoring rule (実際に出た組み合わせの対数確率) で直接比較する。
 
-回収率ではなく確率の質を見るのは、賭け方 (EV 閾値・点数上限・予算) を挟むと
-「確率が直ったのか、買い方がたまたま噛み合ったのか」が分離できないため。
+回収率ではなく確率の質を見るのは、賭け方 (EV 閾値・点数上限・予算) を介すると、
+確率が改善したのか、買い方が偶然合っていたのかを区別できないためである。
 
 Usage:
   PYTHONIOENCODING=utf-8 PYTHONPATH=src python -m scripts.combo_calibration \
@@ -35,8 +35,8 @@ from core.paths import db_path
 from db.session import make_engine, session_scope
 from features.builder import build_training_frame
 
-#: 確率が 0 のときに log が発散しないための下限。10,000 サンプルの MC なので
-#: 1/n_samples より小さい確率は「観測できていない」= この値で頭打ちにする。
+#: 確率が 0 のときに log が発散しないための下限。10,000 サンプルの MC では
+#: 1/n_samples より小さい確率を観測できないため、この値を下限とする。
 EPS = 1e-4
 
 
@@ -65,7 +65,7 @@ def _row_for_race(scores: np.ndarray, horse_ids: list[str], top3: list[str],
         "馬単": float(cp["ordered_pair"][i1, i2]),
         "三連複": float(triple),
         "三連単": float(cp["ordered_triple"][i1, i2, i3]),
-        # ワイドは 3 通りのうち 1〜2 着の組を代表に採る
+        # ワイドは 3 通りのうち 1〜2 着の組を代表とする
         "ワイド": float(cp["pair"][i1, i2]),
     }
 
@@ -86,7 +86,7 @@ def main() -> None:
 
     engine = make_engine(db_path())
     rows: list[dict] = []
-    # session はループ外で保持する (履歴 GRU が zero に degrade するのを防ぐ)
+    # session はループの外で保持する (履歴 GRU の入力がゼロになるのを防ぐ)
     with session_scope(engine) as session:
         frame = build_training_frame(session, train_start=args.start, train_end=args.end)
         race_ids = frame["race_id"].unique()
@@ -101,7 +101,7 @@ def main() -> None:
             horse_ids = list(rf["horse_id"].values)
             if any(h not in horse_ids for h in top3):
                 continue
-            # 同じ乱数列を全モデルで使う (MC のばらつきで差がつかないように)
+            # 全モデルで同じ乱数列を使用する (MC のばらつきによる差を防ぐ)
             row = {"race_id": rid, "date": rf["date"].iloc[0], "n_runners": len(rf)}
             for name, bundle in bundles:
                 try:

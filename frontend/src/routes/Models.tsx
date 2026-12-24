@@ -28,11 +28,11 @@ import { useTrainingStore } from '@/store/app';
 import type { ModelMeta, TrainRequest } from '@/types/api';
 
 /**
- * active モデルが無いことだけを知らせる帯。
+ * active モデルが無いことのみを通知する帯。
  *
- * **問題がないときは何も出さない** (常時出ていると情報にならない)。
- * 週末のレースの取り込み漏れは、取り込む場所である RACE 画面に出す
- * (`WeekendIngestNotice`)。知らせと操作が別画面にあると動線が伸びる。
+ * **問題がないときは何も表示しない** (常に表示されていると通知として機能しない)。
+ * 週末のレースの取り込み漏れは、取り込みを行う RACE 画面に表示する
+ * (`WeekendIngestNotice`)。通知と操作が別の画面にあると、移動の手間が増えるため。
  */
 function StatusBand({
   hasActiveModel,
@@ -57,13 +57,13 @@ function StatusBand({
 /**
  * モデルに関する操作をすべて持つ 1 画面 (`/models`)。
  *
- * 成績 (KPI)・比較 (一覧)・学習・役割の割り当てを別画面に分けていたが、
- * **見比べてから選ぶ**という流れが画面をまたいでいた。active を切り替えるのも
- * 確率モデルを割り当てるのも「数字を見た直後」にやることなので同じ画面に置く。
- * 個別モデルのバックテストだけは重いので詳細 (`/models/:id`) に残す。
+ * 以前は成績 (KPI)・比較 (一覧)・学習・役割の割り当てを別画面に分けていたため、
+ * **見比べてから選ぶ**という流れが画面をまたいでいた。active の切り替えも
+ * 確率モデルの割り当ても「数値を見た直後」に行う操作なので、同じ画面にまとめている。
+ * 個別モデルのバックテストのみ、処理が重いため詳細 (`/models/:id`) に残す。
  *
- * **最初に出る画面ではない。**開く理由は学習し直したときだけなので、最初に出るのは
- * `/race` (`router.tsx` が `/` から送る)。
+ * **最初に表示する画面ではない。**この画面を開くのは再学習したときだけなので、
+ * 最初に表示するのは `/race` (`router.tsx` が `/` からリダイレクトする)。
  */
 export function Models() {
   const summary = useMetricsSummary();
@@ -71,7 +71,7 @@ export function Models() {
   const queryClient = useQueryClient();
 
   const activateMutation = useActivateModel();
-  // 確率モデルの割り当ては settings に持つが、操作はモデルを見比べるこの画面で行う。
+  // 確率モデルの割り当ては settings に保存するが、操作はモデルを見比べるこの画面で行う。
   const updateSettings = useUpdateSettings();
   const updateMutation = useUpdateModel();
   const deleteMutation = useDeleteModel();
@@ -156,7 +156,7 @@ export function Models() {
     });
   }
 
-  /** 実運用の賭けルールで測り直す。進捗は JobProgressCard が拾う。 */
+  /** 実運用の賭けルールで再計測する。進捗は JobProgressCard が表示する。 */
   function handleEvaluate(model: ModelMeta) {
     setEvaluatingId(model.id);
     evaluateMutation.mutate(model.id, {
@@ -164,7 +164,7 @@ export function Models() {
         setTrackedJobId(data.job_id);
         setEvaluatingId(null);
         toast.success(`ID ${model.id} の計測を開始しました`, {
-          description: '5,000 レース規模で 10 分前後かかります。終わると指標が入ります。',
+          description: '5,000 レース規模で 10 分前後かかります。完了すると指標が表示されます。',
         });
       },
       onError: async (err) => {
@@ -178,7 +178,7 @@ export function Models() {
     compactMutation.mutate(undefined, {
       onSuccess: () => toast.success('モデル ID を詰めました'),
       onError: async (err) => {
-        toast.error(`ID 詰めに失敗しました: ${await formatErrorMessage(err)}`);
+        toast.error(`ID を詰める処理に失敗しました: ${await formatErrorMessage(err)}`);
       },
     });
   }
@@ -212,10 +212,10 @@ export function Models() {
         />
       )}
 
-      {/* ── 塊 1: いま動いているもの ──────────────────────────────
-          運用中の 2 モデルと、その数字。**数字をモデルから切り離さない** —
-          切り離すと同じ active の回収率が 2 箇所に出て、どのモデルの数字か
-          読み取れなくなる。左が買う馬を決める側、右が確からしさを答える側。 */}
+      {/* ── 塊 1: 運用中のモデル ──────────────────────────────────
+          運用中の 2 モデルと、その数値。**数値はモデルとまとめて表示する。**
+          分けると同じ active の回収率が 2 箇所に表示され、どのモデルの数値か
+          読み取れなくなる。左が買う馬を決めるモデル、右が確からしさを出すモデル。 */}
       <section aria-label="運用中" className="flex flex-col gap-4">
         <SectionHeading>いま予想に使っているモデル</SectionHeading>
         {summary.isError ? (
@@ -234,11 +234,11 @@ export function Models() {
           一覧と、一覧に対する操作 (学習で増やす / ID を詰める) を同じ塊に置く。
           ページ見出しの横に置いていたときは、何に対する操作か分からなかった。
 
-          **推移グラフを置かないのは、モデルごとに評価窓が違うから。**
-          学習の --train-end を変えれば test 期間も動くので、時系列に並べても
-          「良くなった / 悪くなった」は読めない。窓を列で見せる。 */}
+          **推移グラフを設けないのは、モデルごとに評価窓が異なるため。**
+          学習の --train-end を変えると test 期間も変わるので、時系列に並べても
+          「良くなった / 悪くなった」は判断できない。評価窓は一覧の列に表示する。 */}
       <section aria-label="モデル一覧" className="flex flex-col gap-4">
-        {/* 一覧に対する操作は見出しの罫線の右へ。ページ見出しの横に置いていた
+        {/* 一覧に対する操作は見出しの罫線の右に置く。ページ見出しの横に置いていた
             ときは、何に対する操作か分からなかった。 */}
         <SectionHeading
           aside={

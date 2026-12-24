@@ -19,32 +19,32 @@ _DEFAULTS: dict = {
     "rate_min_seconds": 3.0,
     "rate_max_seconds": 6.0,
     "night_min_seconds": 5.0,
-    # 買い方に EV 条件は無い (2026-08-28 に連系の EV 閾値も廃止し、全券種で
-    # 「確率の高い買い目から予算の限り買う」に統一)。これは単勝のオッズ下限。
-    # (較正済み確率のもとでは EV フィルタが回収率を 0.931 → 0.698 まで落とすため)
+    # 単勝のオッズ下限。買い方に EV 条件は無い (2026-08-28 に連系の EV 閾値も廃止し、
+    # 全券種で「確率の高い買い目から予算の限り買う」に統一)。較正済み確率のもとでは、
+    # EV フィルタによって回収率が 0.931 から 0.698 に低下するため。
     "win_min_odds": 1.1,
     "scraper_stopped": False,
-    # 賭け金の設定 (定額)。1 レースに使う上限と 1 点あたりの額だけで決まる。
+    # 賭け金の設定 (定額)。1 レースに使う上限と 1 点あたりの額のみで決まる。
     # 1 レースに使ってよい上限 (円)。**使い切る目標ではない。**
     # 1 点 = 100 円は固定 (`ai.betting.strategy.STAKE_UNIT`)。券種ごとの 1 点の額
     # (旧 `stake_units`) と、ふだん買う券種 (旧 `enabled_bet_types`) は廃止した:
-    # 厚みは「1 点いくらか」ではなく **何点買うか** で表し、どの券種を買うかは
-    # 確信度 (的中確率の下限) が決めるため。
+    # 賭け金の厚みは「1 点いくらか」ではなく **何点買うか** で表し、どの券種を買うかは
+    # 確信度 (的中確率の下限) で決まるため。
     "race_budget": 5_000,
-    # 複勝の確信度フィルタ。proper scoring rule で学習した「確率専用モデル」の
-    # ディレクトリを指定すると、AI の本命に対するそのモデルの **3 着内率** が
-    # place_min_hit_prob 未満のレースでは複勝を買わなくなる。
+    # 複勝の確信度フィルタ。proper scoring rule で学習した確率モデルの
+    # ディレクトリを指定すると、AI の本命についてそのモデルが算出した **3 着内率** が
+    # place_min_hit_prob 未満のレースでは複勝を買わない。
     # 未設定 (None) なら従来どおり全レースで複勝を買う。
     #
-    # **キー名を place_min_confidence から変えたのは、しきい値の目盛りが変わったため。**
-    # 旧実装は 1 着確率で判定していて 0.30 = 買う割合 22% だったが、3 着内率では
-    # 0.30 はほぼ全レースが通ってしまい、**設定を引き継ぐと黙ってフィルタが消える**。
-    # 同じ選別度は 3 着内率 0.60 前後 (OOF 14,619 レースで買う割合 25% は 0.655)。
-    # 成績は同等 (25% 選別で 0.904 → 0.907)、意味は「複勝が当たる確率」で通る。
+    # **キー名を place_min_confidence から変えたのは、しきい値の尺度が変わったため。**
+    # 旧実装は 1 着確率で判定しており、0.30 で買う割合が 22% だった。3 着内率では 0.30 を
+    # ほぼ全レースが満たすため、**旧設定の値を引き継ぐと気づかないままフィルタが無効になる**。
+    # 同程度に選別できるのは 3 着内率 0.60 前後 (OOF 14,619 レースで買う割合 25% は 0.655)。
+    # 成績は同等 (25% 選別で 0.904 → 0.907) で、値の意味は「複勝が当たる確率」と一致する。
     "probability_model_path": None,
     "place_min_hit_prob": 0.60,
-    # 連系を買う的中確率の下限 (券種ごと)。点数を固定せず、この線を超えた買い目
-    # だけを買うので **買う点数がレースごとに変わる**。根拠は core/bet_types.py。
+    # 連系を買う的中確率の下限 (券種ごと)。点数を固定せず、この下限を超えた買い目
+    # のみを買うため **買う点数がレースごとに変わる**。根拠は core/bet_types.py。
     "combo_min_hit_prob": dict(DEFAULT_COMBO_MIN_HIT_PROB),
 }
 
@@ -57,7 +57,7 @@ def _migrate_legacy(data: dict) -> dict:
 
     race_budget が無く bankroll と max_stake_per_race_pct がある場合、
     「1 レースに使っていた上限額」= bankroll × 割合 を引き継ぐ。
-    設定していた金額感を失わないための移行処理。
+    設定していた金額の規模を保つための移行処理。
     """
     out = dict(data)
     if "race_budget" not in out:
@@ -75,9 +75,9 @@ def _migrate_legacy(data: dict) -> dict:
 def resolve_model_path(value: str | None) -> Path | None:
     """設定に入っているモデルパスを解決する。
 
-    絶対パスならそのまま、相対パスなら ``data_dir()`` 基準。相対で保存できると
-    設定ファイルが環境非依存になる (この repo は Windows と WSL の両方から
-    使われるので、絶対パスを持たせると片方で壊れる)。
+    絶対パスならそのまま返し、相対パスなら ``data_dir()`` を基準に解決する。
+    相対パスで保存すれば、設定ファイルが環境に依存しない (この repo は Windows と
+    WSL の両方から使用するため、絶対パスを保存すると片方で解決できなくなる)。
     """
     if not value:
         return None
@@ -88,8 +88,8 @@ def resolve_model_path(value: str | None) -> Path | None:
 def is_probability_model(model_path: str | None, settings: dict) -> bool:
     """``model_path`` が確率モデルとして設定されているか。
 
-    保存済みのパスは環境によって表記が違う (Windows / WSL、絶対 / data_dir 相対)
-    ので、`ai.model.registry` と同じく **basename で比べる**。
+    保存済みのパスは環境によって表記が異なる (Windows / WSL、絶対 / data_dir 相対)
+    ため、`ai.model.registry` と同じく **basename で比較する**。
     """
     configured = settings.get("probability_model_path")
     if not configured or not model_path:
@@ -111,9 +111,9 @@ class SettingsStore:
             # Fill any missing keys from defaults (forward-compatibility)
             merged = dict(_DEFAULTS)
             merged.update(_migrate_legacy(data))
-            # **廃止したキーは落とす。** 設定を削除しても保存済み JSON には残り続け、
-            # 「まだ効いていそうに見えるが実際は無視される」死に設定になる
-            # (win_ev_threshold / place_ev_threshold で実際に起きた)。
+            # **廃止したキーは除外する。** 設定を廃止しても保存済み JSON には残り続け、
+            # 「有効に見えるが実際は無視される」設定になる
+            # (win_ev_threshold / place_ev_threshold で実際に発生した)。
             return {k: v for k, v in merged.items() if k in _DEFAULTS}
         except (json.JSONDecodeError, OSError):
             return dict(_DEFAULTS)
@@ -128,10 +128,10 @@ class SettingsStore:
 
 @dataclass(frozen=True)
 class BettingSettings:
-    """買い方を決める設定を、解決済みの形で持つ。
+    """買い方を決める設定を、解決済みの値で保持する。
 
     place_min_confidence の設定キーは `place_min_hit_prob`。旧 `place_min_confidence`
-    (1 着確率) とは目盛りが違うので、名前をそのまま引き写さないこと。
+    (1 着確率) とは尺度が異なるため、フィールド名をそのまま設定キーに使用しないこと。
     """
 
     probability_model_path: Path | None
@@ -141,13 +141,13 @@ class BettingSettings:
 
 
 def resolve_betting_settings(settings: Mapping[str, Any]) -> BettingSettings:
-    """settings dict を「買い方のパラメータ」に翻訳する。I/O はしない。
+    """settings dict を「買い方のパラメータ」に変換する。I/O は行わない。
 
     RACE 画面・シミュレーション (同期/ジョブ)・モデル評価・backtest CLI の 4 経路
-    が同じ買い方を再現する必要がある。以前は各経路がこの数行を書き写していて、
-    既定値が 5 箇所に散っていた。**手で揃え続けることが要件になっている**状態で、
-    実際にシミュレーションだけ win_min_odds を渡し忘れ、Settings を変えても
-    追従しないまま走っていた。
+    が同じ買い方を再現する必要がある。以前は各経路に同じ数行を複製しており、既定値が
+    5 箇所に分散していた。**手作業で一致させ続ける必要がある**状態で、実際に
+    シミュレーションのみ win_min_odds を渡し忘れ、Settings を変えても反映されない
+    まま実行されていた。
     """
     floors = settings.get("combo_min_hit_prob")
     return BettingSettings(

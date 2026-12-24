@@ -16,10 +16,10 @@ from scraper.stop_flag import ScraperStopped
 
 logger = get_logger(__name__)
 
-# 5xx / Timeout 用の指数バックオフ秒数。リスト長 = 最大リトライ回数
+# 5xx / Timeout 時の指数バックオフ秒数。要素数が最大リトライ回数になる
 _BACKOFF_DELAYS = (4, 8, 16, 30)
 
-# 429 受信時のペナルティ秒と最大リトライ回数（5xx の retry slot とは独立）
+# 429 受信時の待機秒数と最大リトライ回数（5xx のリトライ回数とは別に数える）
 _PENALTY_429_SECONDS = 60
 _MAX_429_RETRIES = 3
 
@@ -123,11 +123,11 @@ class NetkeibaClient:
                 continue
 
             response.raise_for_status()
-            # netkeiba の多くのページは EUC-JP 配信なのに Content-Type に
-            # charset が含まれず、httpx のデフォルトデコード（utf-8）では
-            # 不正バイトが U+FFFD に置換されて壊れる。charset 宣言がない場合
-            # のみ EUC-JP とみなす (race_list_sub.html 等は charset=UTF-8 を
-            # 宣言しており、そちらを尊重する)。
+            # netkeiba の多くのページは EUC-JP で配信されるが、Content-Type に
+            # charset が含まれない。httpx の既定のデコード（utf-8）では不正な
+            # バイトが U+FFFD に置換されて文字化けするため、charset の宣言がない
+            # 場合に限り EUC-JP とみなす (race_list_sub.html 等は charset=UTF-8 を
+            # 宣言しているため、その宣言に従う)。
             if response.charset_encoding is None:
                 response.encoding = "euc-jp"
             return response.text

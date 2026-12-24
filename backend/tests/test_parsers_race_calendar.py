@@ -40,7 +40,7 @@ def test_race_id_format(calendar_html):
 
 
 def test_central_only_filter_skips_nar():
-    """地方競馬の race_id (track code 30+) は default で skip される。"""
+    """地方競馬の race_id (track code 30+) は既定で skip される。"""
     html = """
     <html><body>
       <a href="/race/202406050901/">中山 1R</a>
@@ -67,7 +67,7 @@ def test_include_nar_keeps_all():
 
 
 def test_central_filter_raises_when_only_nar():
-    """中央が 1 件もない (地方のみ) HTML は ParseError。"""
+    """中央のレースが 1 件もない (地方のみの) HTML では ParseError が発生する。"""
     html = """
     <html><body>
       <a href="/race/202444010103/">大井 3R</a>

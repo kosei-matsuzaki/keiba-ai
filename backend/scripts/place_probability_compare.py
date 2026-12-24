@@ -1,26 +1,26 @@
-"""3 着内率の質を GBDT / 現行の確率モデル / 市場 で比べる。
+"""3 着内率の質を GBDT / 現行の確率モデル / 市場で比較する。
 
-確率モデルの枠 (`settings.probability_model_path`) が実際に使うのは **3 着内率**
-(複勝を買うかの判定 `place_min_hit_prob` と、点数の重みづけ)。だから勝率ではなく
-ここで比べないと、差し替えの是非は決まらない。
+確率モデル (`settings.probability_model_path`) の出力のうち、実際に使用するのは
+**3 着内率** (複勝を買うかの判定 `place_min_hit_prob` と、点数の重みづけ) である。
+そのため、差し替えの是非は勝率ではなく 3 着内率を比較しないと判断できない。
 
-GBDT を枠に挿すには 8ff87dd で撤去された bundle 経路を作り直す必要がある。
-**作る前に、作る価値があるかを測る**のがこのスクリプト。
+GBDT を確率モデルとして使用するには、8ff87dd で撤去された bundle 経路を再実装する
+必要がある。このスクリプトは、再実装する価値があるかを事前に評価する。
 
-比べるもの (3 着内に入るかの二値):
+比較対象 (3 着内に入るかの二値):
   gbdt        finish_position <= 3 を直接学習
   現行 prob   settings.probability_model_path の NN の place_prob
   市場        複勝オッズ (odds.db) の 1/オッズ
 
 指標:
   NLL     二値の負の対数尤度。小さいほど良い (proper scoring rule)
-  Brier   二乗誤差。較正のずれに敏感
+  Brier   二乗誤差。較正のずれに敏感に反応する
   corr    予測確率と実際の 3 着内の相関
 
-8 頭立て未満は除く (複勝が 2 着までになる / 発売が無い)。確率はレース内で
-合計 3 に正規化する — ちょうど 3 頭が 3 着内に入るという制約を使う。
+8 頭立て未満は除外する (複勝が 2 着までになる / 発売が無い)。3 着内に入るのは
+ちょうど 3 頭であるため、確率はレース内の合計が 3 になるように正規化する。
 
-NN は 1 レース約 1.6 秒かかるので --races で標本を絞れる (既定 1200)。
+NN は 1 レース約 1.6 秒かかるため、--races で標本数を制限できる (既定 1200)。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.place_probability_compare
@@ -55,14 +55,14 @@ def _prepare(frame: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
 
 
 def _normalise_to_three(frame: pd.DataFrame, raw: np.ndarray) -> np.ndarray:
-    """レース内で合計 3 にそろえる。ちょうど 3 頭が 3 着内に入るため。"""
+    """レース内の合計を 3 にそろえる。3 着内に入るのはちょうど 3 頭であるため。"""
     s = pd.Series(np.clip(raw, _EPS, None), index=frame.index)
     total = s.groupby(frame["race_id"]).transform("sum")
     return np.clip((3.0 * s / total).to_numpy(), _EPS, 1 - _EPS)
 
 
 def _market_place(frame: pd.DataFrame) -> np.ndarray | None:
-    """odds.db の複勝オッズから 1/オッズ。取れない馬は NaN。"""
+    """odds.db の複勝オッズから 1/オッズを求める。取得できない馬は NaN とする。"""
     con = sqlite3.connect(f"file:{odds_db_path()}?mode=ro", uri=True)
     race_ids = list(dict.fromkeys(frame["race_id"]))
     book: dict[str, dict[str, float]] = {}
@@ -74,7 +74,7 @@ def _market_place(frame: pd.DataFrame) -> np.ndarray | None:
             chunk,
         ):
             d = json.loads(gzip.decompress(blob))
-            # 複勝は [min, max, 人気]。期待値としては中間を採る
+            # 複勝は [min, max, 人気]。期待値には min と max の中間を使用する
             book[race_id] = {
                 k: (float(v[0]) + float(v[1])) / 2 if float(v[1]) > 0 else float(v[0])
                 for k, v in d.items()
@@ -110,7 +110,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--train-end", default="2024-04-30")
     ap.add_argument("--valid-end", default="2024-10-31")
-    ap.add_argument("--races", type=int, default=1200, help="NN を回す test レース数")
+    ap.add_argument("--races", type=int, default=1200, help="NN で推論する test レース数")
     args = ap.parse_args()
 
     configure_logging()
@@ -127,7 +127,7 @@ def main() -> int:
         valid = frame[(d > args.train_end) & (d <= args.valid_end)]
         test_all = frame[d > args.valid_end]
 
-        # NN が重いので test から等間隔に標本を取る
+        # NN の推論に時間がかかるため、test から等間隔に標本を抽出する
         race_ids = list(dict.fromkeys(test_all["race_id"]))
         step = max(1, len(race_ids) // args.races)
         picked = set(race_ids[::step][: args.races])
@@ -172,7 +172,7 @@ def main() -> int:
 
         path = resolve_model_path(SettingsStore().load().get("probability_model_path"))
         if path is None:
-            log.warning("probability_model_path が未設定。NN の比較は飛ばす")
+            log.warning("probability_model_path が未設定のため、NN の比較を省略する")
         else:
             bundle = load_model_full(path)
             log.info("確率モデル: %s", path)

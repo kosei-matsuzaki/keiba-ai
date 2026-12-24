@@ -10,21 +10,21 @@ duplicating DB queries, we build raw entry rows first (which compute jockey
 recent win rate and horse same-course place rate), then derive the per-race
 relative dict from those values and merge it back.
 
-Caching: build_training_frame は entry × ~6 SQL の N+1 構造で 3,300
-race のフルスキャンに 15-20 分かかる。races/entries の **内容シグネチャ**
-(レース件数 + 最新レース日 + entry 件数) + (start, end) を key に pickle で
-feature DataFrame を data/cache/training_frames/ にキャッシュし、同じ条件
-での 2 回目以降の呼び出しを秒で済ませる。
+Caching: build_training_frame は entry × ~6 SQL の N+1 構造のため、3,300
+race のフルスキャンに 15-20 分かかる。そこで、races/entries の
+**内容シグネチャ** (レース件数 + 最新レース日 + entry 件数) と (start, end) を
+key として、feature DataFrame を data/cache/training_frames/ に pickle で
+キャッシュし、同じ条件での 2 回目以降の呼び出しを秒単位に短縮する。
 
-シグネチャは ingest でレース/出走馬が増えれば変わって自動 miss する一方、
-**model_runs / bet_records など無関係テーブルへの書込みでは変わらない**
-ので、モデル保存・active 切替を挟んでも高価な feature cache が無効化
-されない (旧実装は DB ファイル mtime を見ていたため、これらの書込みで
-毎回作り直していた)。
+シグネチャは ingest でレース/出走馬が増えると変わるため、cache は自動で
+miss する。一方、**model_runs / bet_records など無関係なテーブルへの書き込み
+では変わらない**ため、モデル保存・active 切替の後も、生成に時間のかかる
+feature cache は保持される (旧実装は DB ファイルの mtime を参照しており、
+これらの書き込みのたびに再生成していた)。
 
 注意: 行数を変えない in-place 編集 (payout / race_meta の refill で既存行を
-上書きするケース) はシグネチャに表れないため検知できない。そうした
-backfill 後は cache を消すか KEIBA_DISABLE_FRAME_CACHE=1 で無効化すること。
+上書きするケース) はシグネチャに反映されないため検知できない。そうした
+backfill の後は cache を削除するか KEIBA_DISABLE_FRAME_CACHE=1 で無効化すること。
 """
 
 from __future__ import annotations
@@ -151,42 +151,42 @@ CATEGORICAL_FEATURES: list[str] = [
     "sex",
 ]
 
-# 高基数 ID 特徴量 — FEATURE_COLUMNS には絶対に含めない。
+# 高基数 ID 特徴量。FEATURE_COLUMNS には絶対に含めない。
 # sire_id / dam_sire_id は netkeiba の馬 ID（10 桁英数字）であり、
-# ユニークな値の種類が数万に及ぶ。高基数カテゴリは
-# 有効な汎化ができず過学習・メモリ増大を招くため除外する。
-# 代わりに集約特徴量（sire_progeny_win_rate / dam_progeny_win_rate）を使う。
+# ユニークな値は数万種類に及ぶ。高基数カテゴリは有効に汎化できず、
+# 過学習とメモリ使用量の増大を招くため除外する。
+# 代わりに集約特徴量（sire_progeny_win_rate / dam_progeny_win_rate）を使用する。
 HIGH_CARDINALITY_ID_FEATURES: list[str] = [
     "sire_id",
     "dam_sire_id",
 ]
 
-# 単勝オッズ由来の特徴量。市場予想を直接 model に流し込みたくない A/B 評価で
-# 除外可能にしておく。KEIBA_EXCLUDE_ODDS_FEATURES=1 のとき get_active_features
-# はこれらを取り除いた FEATURE_COLUMNS を返す。
+# 単勝オッズ由来の特徴量。市場予想を直接 model に入力しない A/B 評価のために
+# 除外できるようにしている。KEIBA_EXCLUDE_ODDS_FEATURES=1 のとき
+# get_active_features はこれらを除いた FEATURE_COLUMNS を返す。
 ODDS_FEATURE_COLUMNS: list[str] = [
     "odds_win",
     "popularity",
 ]
 
-# 欠損インジケータ (A1)。NNPreprocessor は数値の NaN を 0 (= 標準化後の平均) に
-# 埋めるため、「データ無し (新馬 / 新騎手 / 血統不明 / 馬体重未発表)」と「本当に
-# 平均的な馬」を NN が区別できない。distinct な欠損源ごとにバイナリ {col}_is_missing
-# を立て、この情報を回復する。collinear な源 (新馬は履歴系が同時に NaN) もあるが、
-# NN/embedding は冗長性に耐えるので distinct な機構を網羅する方を優先する。
-# KEIBA_MISSING_INDICATORS=1 で get_active_features に追加され、builder が emit する。
+# 欠損インジケータ (A1)。NNPreprocessor は数値の NaN を 0 (= 標準化後の平均) で
+# 補完するため、「データなし (新馬 / 新騎手 / 血統不明 / 馬体重未発表)」と「実際に
+# 平均的な馬」を NN が区別できない。欠損の発生源ごとにバイナリ列 {col}_is_missing
+# を追加し、この情報を補う。共線性のある発生源 (新馬は履歴系が同時に NaN) もあるが、
+# NN/embedding は冗長な入力を許容できるため、異なる発生源を網羅することを優先する。
+# KEIBA_MISSING_INDICATORS=1 で get_active_features に追加され、builder が出力する。
 MISSING_INDICATOR_SOURCE_COLS: list[str] = [
     "recent_avg_finish",         # 過去走なし = 新馬 / 未出走
     "days_since_last_race",      # 過去走なし / 長期休養明け
-    "jockey_recent_win_rate",    # 騎手統計なし (新騎手 / jockey_id 欠)
+    "jockey_recent_win_rate",    # 騎手統計なし (新騎手 / jockey_id 欠損)
     "trainer_course_place_rate", # 調教師 × コース統計なし
     "sire_progeny_win_rate",     # 血統不明
     "horse_weight",              # 馬体重未発表
 ]
 
 # B2 ペース想定特徴 (KEIBA_PACE_FEATURES=1)。脚質 (recent_early_position_ratio) を
-# フィールド内で集約した projected_pace (先行馬比率) と、自馬脚質 × ペースの交互作用
-# pace_fit。compute_within_race_features が算出し _build_race_rows がマージする。
+# 出走馬全体で集約した projected_pace (先行馬比率) と、自馬の脚質とペースの交互作用
+# pace_fit。compute_within_race_features が算出し、_build_race_rows がマージする。
 PACE_FEATURE_COLS: list[str] = [
     "projected_pace",
     "pace_fit",
@@ -195,10 +195,10 @@ PACE_FEATURE_COLS: list[str] = [
 # レース内相対の走破指標 (KEIBA_RELATIVE_FORM=1)。
 #
 # 既存の recent_avg_agari_3f / recent_avg_finish_time_norm は**生の秒数**なので、
-# 「その日の時計水準」が値に混ざる。重馬場の 34.0 と良馬場の 34.0 が同じ値になり、
-# 馬場・ペース・クラスの違うレースをまたいで比較できない。同じレースを走った馬
-# どうしは条件を共有するので、レース内平均からの差を取ると水準が落ちる。
-# ハンデ師の「上がり最速だった」「時計の速い決着だった」はこの相対量のこと。
+# 「その日の時計水準」の影響を含む。重馬場の 34.0 と良馬場の 34.0 が同じ値になり、
+# 馬場・ペース・クラスの異なるレース間では比較できない。同じレースを走った馬は
+# 条件を共有するため、レース内平均からの差を取ると水準の影響を除ける。
+# ハンデ師の言う「上がり最速だった」「時計の速い決着だった」は、この相対量を指す。
 RELATIVE_FORM_COLS: list[str] = [
     "recent_avg_agari_rel",        # 上がり3F のレース内偏差 (秒、負ほど速い)
     "recent_avg_agari_rank_pct",   # 上がり順位のパーセンタイル (小さいほど速い)
@@ -209,26 +209,26 @@ RELATIVE_FORM_COLS: list[str] = [
 def _exclude_odds_flag_set() -> bool:
     """KEIBA_EXCLUDE_ODDS_FEATURES が truthy か。
 
-    "1" / "true" / "yes" を真として扱う（大小文字無視）。
+    "1" / "true" / "yes" を真として扱う（大文字と小文字は区別しない）。
     """
     raw = os.environ.get("KEIBA_EXCLUDE_ODDS_FEATURES", "").strip().lower()
     return raw in {"1", "true", "yes"}
 
 
 def _missing_indicator_flag_set() -> bool:
-    """KEIBA_MISSING_INDICATORS が truthy か (大小文字無視)。"""
+    """KEIBA_MISSING_INDICATORS が truthy か (大文字と小文字は区別しない)。"""
     raw = os.environ.get("KEIBA_MISSING_INDICATORS", "").strip().lower()
     return raw in {"1", "true", "yes"}
 
 
 def _pace_features_flag_set() -> bool:
-    """KEIBA_PACE_FEATURES が truthy か (大小文字無視, B2)。"""
+    """KEIBA_PACE_FEATURES が truthy か (大文字と小文字は区別しない, B2)。"""
     raw = os.environ.get("KEIBA_PACE_FEATURES", "").strip().lower()
     return raw in {"1", "true", "yes"}
 
 
 def _relative_form_flag_set() -> bool:
-    """KEIBA_RELATIVE_FORM が truthy か (大小文字無視)。"""
+    """KEIBA_RELATIVE_FORM が truthy か (大文字と小文字は区別しない)。"""
     raw = os.environ.get("KEIBA_RELATIVE_FORM", "").strip().lower()
     return raw in {"1", "true", "yes"}
 
@@ -239,10 +239,10 @@ def missing_indicator_cols() -> list[str]:
 
 
 def _attach_missing_indicators(df: pd.DataFrame) -> None:
-    """KEIBA_MISSING_INDICATORS=1 のとき {col}_is_missing 列をその場で追加。
+    """KEIBA_MISSING_INDICATORS=1 のとき {col}_is_missing 列を df に直接追加する。
 
-    builder は NaN を NaN のまま残す (補完は preprocess) ので、ここで isna() を
-    取れば「補完前の欠損」を正しく捉えられる。源列が無い場合は全行欠損扱い (1.0)。
+    builder は NaN をそのまま残す (補完は preprocess が行う) ため、ここで isna() を
+    使用すれば補完前の欠損を判定できる。元の列がない場合は全行を欠損 (1.0) とする。
     """
     if not _missing_indicator_flag_set():
         return
@@ -255,13 +255,13 @@ def _attach_missing_indicators(df: pd.DataFrame) -> None:
 
 
 def get_active_features() -> list[str]:
-    """学習・推論で実際に使う特徴量列を返す。
+    """学習・推論で実際に使用する特徴量列を返す。
 
     KEIBA_EXCLUDE_ODDS_FEATURES=1 のとき ODDS_FEATURE_COLUMNS を除外した
     FEATURE_COLUMNS を返す。KEIBA_MISSING_INDICATORS=1 のとき末尾に
     missing_indicator_cols() を追加する (両フラグは併用可)。
 
-    呼び出しごとに環境変数を読むため、テストや CLI 一回限りの上書きが効く。
+    呼び出しごとに環境変数を読むため、テストや 1 回限りの CLI 実行でも上書きできる。
     """
     if _exclude_odds_flag_set():
         excluded = set(ODDS_FEATURE_COLUMNS)
@@ -294,9 +294,9 @@ def _build_entry_row(
     Relative features are absent here — _build_race_rows merges them in a
     second pass once the full field is known.
 
-    *_cache: 渡された場合は per-call SQL を avoid し、preload 済みの pandas
+    *_cache: 渡された場合は呼び出しごとの SQL を発行せず、preload 済みの pandas
     DataFrame から該当の特徴量を計算する（build_training_frame の N+1 解消用）。
-    None なら従来通り SQL を発行する。
+    None なら従来どおり SQL を発行する。
     """
     if horse_cache is not None:
         horse_feats = compute_horse_history_from_cache(
@@ -389,8 +389,8 @@ def _build_entry_row(
     row.update(trainer_feats)
     row.update(pedigree_feats)
 
-    # Phase C: 今走の class / 斤量 と 前走 (horse_feats の last_*) との差分。
-    # last_* が NaN (デビュー等) のときは差分も NaN。両モデルが NaN を処理する。
+    # Phase C: 今走の class / 斤量と、前走 (horse_feats の last_*) との差分。
+    # last_* が NaN (デビュー戦など) のときは差分も NaN。両モデルが NaN を処理する。
     last_cw = horse_feats.get("last_class_weight", math.nan)
     if last_cw is not None and not (isinstance(last_cw, float) and math.isnan(last_cw)):
         row["class_change"] = float(race_class_weight(race.race_class)) - float(last_cw)
@@ -446,8 +446,8 @@ def _build_race_rows(
     horse_course_place_rates = {
         row["horse_id"]: row.get("horse_course_place_rate", nan) for row in rows
     }
-    # B2: 脚質 (recent_early_position_ratio) をフラグ時のみ渡し projected_pace /
-    # pace_fit を算出させる。未設定なら None で従来の relative 特徴のみ。
+    # B2: フラグが有効なときに限り脚質 (recent_early_position_ratio) を渡し、
+    # projected_pace / pace_fit を算出する。未設定なら None で、従来の relative 特徴のみ。
     early_position_ratios = (
         {row["horse_id"]: row.get("recent_early_position_ratio", nan) for row in rows}
         if _pace_features_flag_set()
@@ -572,8 +572,8 @@ def build_training_frame(
     Leakage prevention: each entry's features are computed using only records
     strictly before that race's date.
 
-    `use_cache=True` (default) なら DB mtime + (start, end) ベースで pickle
-    キャッシュを読み書きする。env `KEIBA_DISABLE_FRAME_CACHE=1` でも無効化。
+    `use_cache=True` (default) なら DB mtime + (start, end) を基準として pickle
+    キャッシュを読み書きする。env `KEIBA_DISABLE_FRAME_CACHE=1` でも無効化できる。
     """
     cache_disabled = os.getenv("KEIBA_DISABLE_FRAME_CACHE") == "1"
     cache_active = use_cache and not cache_disabled
@@ -586,8 +586,8 @@ def build_training_frame(
             cache_active = False
         else:
             signature = _frame_content_signature(session)
-            # 欠損インジケータ / ペース特徴の有無で frame の列構成が変わるため cache
-            # key を分離する (同一 signature でフラグだけ切り替えても stale を返さない)。
+            # 欠損インジケータ / ペース特徴の有無で frame の列構成が変わるため、cache
+            # key を分ける (同一 signature でフラグのみを切り替えても古い cache を返さない)。
             if _missing_indicator_flag_set():
                 signature += "|mi"
             if _pace_features_flag_set():
@@ -607,7 +607,7 @@ def build_training_frame(
     import time as _time
 
     # 全 horse / jockey / trainer / pedigree の race history を一括ロードし、
-    # per-call SQL を完全に排除する (N+1 SQL の最大要因)。
+    # N+1 SQL の最大要因である呼び出しごとの SQL をなくす。
     log.info("Pre-loading horse / jockey / trainer / pedigree caches...")
     t_preload = _time.perf_counter()
     horse_cache = build_horse_history_cache(session)
@@ -629,7 +629,7 @@ def build_training_frame(
     log.info("Building features for %d races (all DB lookups now bulk-cached)", n_total)
 
     rows: list[dict[str, object]] = []
-    # 100 race ごとに進捗ログを出すのでユーザが進行状況を把握できる
+    # ユーザが進行状況を把握できるよう、100 race ごとに進捗ログを出力する
     progress_step = max(50, n_total // 50)
 
     t0 = _time.perf_counter()
@@ -663,9 +663,9 @@ def build_training_frame(
             df[col] = float("nan")
 
     # Guard: 高基数 ID 特徴量が混入していた場合に除去する。
-    # sire_id / dam_sire_id は netkeiba の馬 ID であり FEATURE_COLUMNS に含まれない。
-    # 将来の feature builder 変更で誤って行に追加されても学習データに入らないよう
-    # ここで明示的に drop する。
+    # sire_id / dam_sire_id は netkeiba の馬 ID であり、FEATURE_COLUMNS に含まれない。
+    # 将来の feature builder の変更で誤って行に追加されても学習データに含まれない
+    # よう、ここで明示的に drop する。
     _id_cols_in_df = [c for c in HIGH_CARDINALITY_ID_FEATURES if c in df.columns]
     if _id_cols_in_df:
         log.warning(
@@ -674,8 +674,8 @@ def build_training_frame(
         )
         df = df.drop(columns=_id_cols_in_df)
 
-    # 欠損インジケータ (A1) は補完前の NaN から作るので、ここ (NaN がまだ生きている
-    # 段階) で付与する。フラグ未設定なら no-op。
+    # 欠損インジケータ (A1) は補完前の NaN から生成するため、NaN が残っているこの
+    # 段階で付与する。フラグ未設定なら no-op。
     _attach_missing_indicators(df)
 
     if cache_active and cache_key is not None:

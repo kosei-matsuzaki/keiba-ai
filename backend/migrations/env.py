@@ -43,9 +43,9 @@ if not _current_url or "placeholder" in _current_url:
         pass
 
 if alembic_config.config_file_name is not None:
-    # disable_existing_loggers=False に明示: デフォルト True だと caller の
-    # ロガー (e.g. scraper.parsers.*) が黙らされ、テストで caplog が捕捉
-    # できなくなる。alembic 自体は再構成されるので何もデグレしない。
+    # disable_existing_loggers=False を明示する。デフォルトの True では caller の
+    # ロガー (e.g. scraper.parsers.*) が無効化され、テストで caplog がログを捕捉
+    # できなくなる。alembic 自体は再構成されるため、デグレードは発生しない。
     fileConfig(alembic_config.config_file_name, disable_existing_loggers=False)
 
 

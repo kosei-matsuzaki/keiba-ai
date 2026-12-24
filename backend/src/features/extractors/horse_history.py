@@ -29,10 +29,10 @@ from db.models.entry import Entry
 from db.models.race import Race
 
 # ---------------------------------------------------------------------------
-# Race class weight — レース格を 1-8 の整数 weight にマップする
+# Race class weight — レース格を 1-8 の整数 weight に変換する
 # ---------------------------------------------------------------------------
-# 強いレースほど重い weight。重み付き average に使う。
-# G1 が最も重く、新馬 / 未勝利が最も軽い。
+# 格の高いレースほど weight が大きい。重み付き平均に使用する。
+# G1 が最も大きく、新馬 / 未勝利が最も小さい。
 
 _RACE_CLASS_WEIGHTS: dict[str, int] = {
     "G1": 8,
@@ -52,14 +52,14 @@ _RACE_CLASS_WEIGHTS: dict[str, int] = {
     "新馬": 1,
 }
 
-# G1 / G2 / G3 (グレード戦) を判定する set。high_class_* 特徴量で使う。
+# G1 / G2 / G3 (グレード戦) を判定する set。high_class_* 特徴量で使用する。
 _HIGH_CLASS_SET: frozenset[str] = frozenset(
     ["G1", "GI", "G2", "GII", "G3", "GIII"]
 )
 
 
 def race_class_weight(race_class: str | None) -> int:
-    """race_class 文字列 → 1-8 の整数 weight。Unknown は 1 に丸める。"""
+    """race_class 文字列 → 1-8 の整数 weight。未知の文字列は 1 とする。"""
     if race_class is None:
         return 1
     return _RACE_CLASS_WEIGHTS.get(race_class, 1)
@@ -73,14 +73,14 @@ def is_high_class(race_class: str | None) -> bool:
 # ---------------------------------------------------------------------------
 # Margin / passing parsers — netkeiba 着差・通過順位文字列を float / int に変換
 # ---------------------------------------------------------------------------
-# `entries.margin` は前着馬との差を 馬身単位 で表す文字列:
+# `entries.margin` は前着馬との差を馬身単位で表す文字列:
 #   ハナ / アタマ / クビ        — 1 馬身未満 (head / nose / neck)
-#   1/2, 3/4                    — 純粋分数
+#   1/2, 3/4                    — 分数のみ
 #   1.1/4, 2.3/4 など           — 整数 + 分数
 #   1, 2, 3, ..., 10           — 整数馬身
-#   大 / 大差                    — 10 馬身超 (10 として保守的に保存)
+#   大 / 大差                    — 10 馬身超 (控えめに 10 として保存)
 #   同着                         — 0 馬身 (dead heat)
-#   3+ハナ など                  — 稀少 (~0.001%)。None で無視
+#   3+ハナ など                  — ごくまれ (~0.001%)。None として無視する
 
 _MARGIN_LITERAL: dict[str, float] = {
     "ハナ": 0.05,
@@ -93,14 +93,14 @@ _MARGIN_LITERAL: dict[str, float] = {
 
 
 def parse_margin(s: str | None) -> float | None:
-    """着差文字列を 馬身単位 float に変換する。
+    """着差文字列を馬身単位の float に変換する。
 
     Returns None for unparseable / empty / None / NaN inputs.
-    勝ち馬の着差は通常 None (前者が居ないため) なので呼び出し側で 0.0 に補完する。
+    勝ち馬には前着馬がおらず、着差は通常 None なので、呼び出し側で 0.0 に補完する。
     """
     if s is None:
         return None
-    # pandas は string 列の None を float NaN に変換するので isinstance check も入れる
+    # pandas は string 列の None を float NaN に変換するため、型も確認する
     if not isinstance(s, str):
         return None
     s = s.strip()
@@ -151,17 +151,17 @@ def _passing_std(positions: list[int] | None) -> float:
 
 
 def _clip01(x: float) -> float:
-    """[0, 1] にクリップ。passing 位置 / 頭数 の異常値 (>1 や負) 対策。"""
+    """[0, 1] にクリップする。passing 位置 / 頭数の異常値 (>1 や負) への対策。"""
     return min(max(x, 0.0), 1.0)
 
 
-# 馬の過去成績として builder に渡すキー。**単一の真実。**
+# 馬の過去成績として builder に渡すキー。**定義はここに一元化する。**
 #
-# 同じ値を SQL から作る版 (compute_horse_history) と、まとめ読みした DataFrame から
-# 作る版 (compute_horse_history_from_cache) と、履歴 0 件の版 (_empty_horse_history)
-# の 3 つがあり、値の作り方は違ってよいが **キーがずれると学習と推論で列がずれる**。
-# 以前は 3 箇所に同じキー列を書いていた。ずれていないことは
-# test_features_horse_history.py が固定している。
+# 同じキーを返す実装には、SQL から算出する版 (compute_horse_history)、一括で読み込んだ
+# DataFrame から算出する版 (compute_horse_history_from_cache)、履歴 0 件の版
+# (_empty_horse_history) の 3 つがある。値の算出方法は異なってよいが、
+# **キーが一致しないと学習と推論で列がずれる**。以前は 3 箇所に同じキー列を
+# 書いていた。キーの一致は test_features_horse_history.py で検証している。
 HORSE_HISTORY_KEYS: tuple[str, ...] = (
     "recent_avg_finish",
     "recent_n_starts",
@@ -192,7 +192,7 @@ HORSE_HISTORY_KEYS: tuple[str, ...] = (
     "last_weight_carried",
 )
 
-# 履歴が 1 件も無いときに 0 を返すキー (件数の類)。残りは NaN。
+# 履歴が 1 件もないときに 0 を返すキー (件数を表すもの)。残りは NaN。
 _COUNT_KEYS: frozenset[str] = frozenset((
     "recent_n_starts",
     "starts_same_distance",
@@ -204,7 +204,7 @@ _COUNT_KEYS: frozenset[str] = frozenset((
 
 
 def _empty_horse_history() -> dict[str, float | int | None]:
-    """履歴 0 件のときの返却値テンプレート。SQL/cache 両方が同一を返すよう一元化。"""
+    """履歴 0 件のときの返却値。SQL 版と cache 版が同じ値を返すよう一元化している。"""
     return {k: (0 if k in _COUNT_KEYS else math.nan) for k in HORSE_HISTORY_KEYS}
 
 
@@ -237,23 +237,23 @@ def compute_horse_history(
     of FEATURE_COLUMNS.
 
     Race-level (Q4) keys:
-      recent_avg_class_weight  — 直近 n_recent 戦の race_class を 1-8 weight
-                                 に変換した平均値。出走経験のレベル指標。
+      recent_avg_class_weight  — 直近 n_recent 戦の race_class を 1-8 の weight
+                                 に変換した値の平均。出走経験のレベルを示す指標。
                                  履歴 0 件のとき NaN。
-      high_class_starts        — G1/G2/G3 のいずれかへの出走回数 (生涯, 過去 only)。
+      high_class_starts        — G1/G2/G3 のいずれかへの出走回数 (過去の全戦績)。
       high_class_places        — G1/G2/G3 で finish_position ≤ 3 だった回数。
 
     Phase B keys (margin / finish_time / passing 由来):
-      recent_avg_margin             — 直近 n_recent 戦の 着差 (馬身) 平均。
-                                      勝ち馬は 0 として扱う。NaN if 全 None。
+      recent_avg_margin             — 直近 n_recent 戦の着差 (馬身) の平均。
+                                      勝ち馬は 0 として扱う。すべて None なら NaN。
       recent_avg_finish_time_norm   — 直近 n_recent 戦の finish_time/distance
-                                      (秒/m) 平均。距離正規化スピード。
+                                      (秒/m) の平均。距離で正規化した速度指標。
       recent_best_margin_in_top3    — 直近 n_recent 戦のうち 3 着以内に入った
-                                      ときの最小着差 (馬身)。 NaN if no top-3.
+                                      ときの最小着差 (馬身)。3 着以内がなければ NaN。
       recent_avg_position_change    — 直近 n_recent 戦の (last passing - finish)
-                                      平均。正なら追い込み, 負なら垂れた。
+                                      の平均。正なら追い込み、負なら失速。
       recent_passing_volatility     — 直近 n_recent 戦の通過順位 std の平均。
-                                      レース内ポジション変動の指標。
+                                      レース内の位置の変動を示す指標。
     """
     before_str = before_date.isoformat()
 
@@ -302,11 +302,11 @@ def compute_horse_history(
     recent_avg_agari_3f = sum(agari_values) / len(agari_values) if agari_values else nan
 
     # レース内の相対指標。**cache 版と同じ値を返さないと、学習 (cache 経路) と
-    # 推論 (この SQL 経路) で特徴量が変わる。** 履歴 GRU で同じ型の不具合を踏んで
-    # 単勝回収率が 0.912 → 0.823 に落ちたことがあるので、必ず両経路を揃える。
+    # 推論 (この SQL 経路) で特徴量が変わる。** 履歴 GRU で同種の不具合が発生し、
+    # 単勝回収率が 0.912 から 0.823 に低下したことがあるため、必ず両経路の値をそろえる。
     #
-    # 各過去走について「そのレースの完走馬全体」の平均が要るので、対象レースの
-    # race_id をまとめて 1 クエリで引く (per-race に 1 クエリ投げない)。
+    # 各過去走について「そのレースの完走馬全体」の平均が必要なため、レースごとに
+    # クエリを発行せず、対象レースの race_id をまとめて 1 クエリで取得する。
     past_race_ids = [r.Entry.race_id for r in recent_rows]
     field_rows = (
         session.execute(
@@ -326,8 +326,8 @@ def compute_horse_history(
         agari_field = same["agari_3f"].dropna()
         if a is not None and not agari_field.empty:
             agari_rels.append(float(a) - float(agari_field.mean()))
-            # pandas の rank(pct=True, method="average") と**同じ規約に揃える**。
-            # pandas の順位は 1 始まりなので、最速でも 1/n であって 0 ではない。
+            # pandas の rank(pct=True, method="average") と**同じ規約にそろえる**。
+            # pandas の順位は 1 始まりなので、最速でも値は 0 ではなく 1/n になる。
             # 0 始まりで計算すると全体が 0.5/n ずれ、学習 (cache 経路) と推論
             # (この SQL 経路) で特徴量の分布が変わる。
             n_less = float((agari_field < a).sum())
@@ -395,7 +395,7 @@ def compute_horse_history(
     )
 
     # Phase B: margin / finish_time / passing 由来の特徴量
-    # Phase C: 脚質 (passing 前後位置 ratio) も同じループで集める。
+    # Phase C: 脚質 (passing 前後位置 ratio) も同じループで集計する。
     margin_values: list[float] = []
     top3_margins: list[float] = []
     finish_time_norms: list[float] = []
@@ -406,7 +406,7 @@ def compute_horse_history(
     for r in recent_rows:
         m = parse_margin(r.Entry.margin)
         if m is None and r.Entry.finish_position == 1:
-            # 勝ち馬は 着差 文字列が無い → 0 馬身として扱う
+            # 勝ち馬には着差の文字列がないため、0 馬身として扱う
             m = 0.0
         if m is not None:
             margin_values.append(m)
@@ -459,8 +459,8 @@ def compute_horse_history(
         else nan
     )
     recent_best_agari_3f = min(agari_values) if agari_values else nan
-    # 前走 (most recent past race) の class weight / 斤量 — builder が今走値との
-    # 差 (class_change / weight_carried_diff) を計算するための raw 値。
+    # 前走の class weight / 斤量。builder が今走との差
+    # (class_change / weight_carried_diff) を計算するための raw 値。
     last_class_weight = float(race_class_weight(rows[0].Race.race_class))
     _last_wc = rows[0].Entry.weight_carried
     last_weight_carried = float(_last_wc) if _last_wc is not None else nan
@@ -527,8 +527,8 @@ def build_horse_history_cache(session: Session) -> HorseHistoryCache:
     Returns a HorseHistoryCache pre-grouped by horse_id with each group
     sorted descending by date (for fast recent-N head() calls).
 
-    Q4: race_class も同時取得し、recent_avg_class_weight などの計算で使う。
-    Phase B: margin / finish_time / passing も取得し、関連 5 特徴量の計算に使う。
+    Q4: race_class も同時に取得し、recent_avg_class_weight などの計算に使用する。
+    Phase B: margin / finish_time / passing も取得し、関連する 5 特徴量の計算に使用する。
     """
     query = (
         select(
@@ -558,42 +558,42 @@ def build_horse_history_cache(session: Session) -> HorseHistoryCache:
         ],
     )
     # ── レース内の相対指標 ───────────────────────────────────────────────
-    # 生の agari_3f / finish_time は「その日の時計水準」を含んでしまう。重馬場の
-    # 34.0 と良馬場の 34.0 は別物なのに、同じ値として扱われていた。**同じレースを
-    # 走った馬どうしは同じ条件を共有する**ので、レース内平均からの差を取ると
-    # 馬場・ペース・クラスの水準が落ちる。ハンデ師が「上がり最速だった」
-    # 「時計の速い決着だった」と言うのはこの相対量のこと。
+    # 生の agari_3f / finish_time は「その日の時計水準」の影響を含む。重馬場の
+    # 34.0 と良馬場の 34.0 は意味が異なるが、同じ値として扱われていた。**同じレースを
+    # 走った馬は同じ条件を共有する**ため、レース内平均からの差を取ると、
+    # 馬場・ペース・クラスによる水準の影響を除ける。ハンデ師の言う「上がり最速だった」
+    # 「時計の速い決着だった」は、この相対量を指す。
     #
-    # レース単位の集計なので、ここで 1 度だけベクトル化して持つ。
+    # レース単位の集計なので、ここで 1 度だけベクトル化して計算し、保持する。
     grp = df.groupby("race_id")
     df["agari_rel"] = df["agari_3f"] - grp["agari_3f"].transform("mean")
     # 上がり順位のパーセンタイル (0.0 = そのレースで最速)
     df["agari_rank_pct"] = grp["agari_3f"].rank(pct=True, method="average")
-    # 走破時計のレース内偏差 (秒)。距離で割らないのは、同一レース内の比較なので
-    # 距離が共通だから。
+    # 走破時計のレース内偏差 (秒)。同一レース内の比較では距離が共通なため、
+    # 距離では割らない。
     df["time_rel"] = df["finish_time"] - grp["finish_time"].transform("mean")
 
     # Pre-compute class_weight column once (vectorised) so per-pair lookup
     # is just a column read.
     df["class_weight"] = df["race_class"].map(_RACE_CLASS_WEIGHTS).fillna(1).astype(int)
 
-    # Phase B: margin / finish_time / passing 由来の派生列を 1 度だけ計算しておく。
-    # 行ごとに parse する SQL 版と同じ semantics を維持しつつ、per-pair lookup を
-    # 単純な column read で済ませるためのキャッシュ。
+    # Phase B: margin / finish_time / passing 由来の派生列を 1 度だけ計算する。
+    # 行ごとに parse する SQL 版と同じ semantics を維持しつつ、ペアごとの参照を
+    # 単純な列の読み取りで済ませるためのキャッシュ。
     margin_values = df["margin"].map(parse_margin)
-    # 勝ち馬 (finish_position == 1) かつ margin 文字列が parse できないときは
-    # 0 馬身として扱う (前者がいないため netkeiba は空にする)。
+    # 勝ち馬 (finish_position == 1) で margin 文字列を parse できないときは、
+    # 0 馬身として扱う (勝ち馬には前着馬がいないため、netkeiba では空になる)。
     winner_no_margin = (df["finish_position"] == 1) & margin_values.isna()
     margin_values = margin_values.where(~winner_no_margin, 0.0)
     df["margin_value"] = margin_values
 
-    # finish_time / distance: distance が 0 や None は inf / NaN を避けて NaN 化。
+    # finish_time / distance: distance が 0 や None の行は、inf にならないよう NaN にする。
     distance_safe = df["distance"].where(df["distance"] > 0)
     df["finish_time_norm"] = df["finish_time"] / distance_safe
 
     passing_lists = df["passing"].map(parse_passing)
     df["passing_std"] = passing_lists.map(_passing_std)
-    # last_pos - finish_position; 正なら追い込み (last 位より上昇), 負なら垂れた。
+    # last_pos - finish_position。正なら追い込み (最終コーナーより上昇)、負なら失速。
     df["passing_last_pos"] = passing_lists.map(
         lambda lst: float(lst[-1]) if lst else math.nan
     )
@@ -663,8 +663,8 @@ def compute_horse_history_from_cache(
     agari_recent = recent["agari_3f"].dropna()
     recent_avg_agari_3f = float(agari_recent.mean()) if not agari_recent.empty else nan
 
-    # レース内の相対指標。生の秒数と違い「その日の時計水準」が落ちているので、
-    # 馬場やペースの違うレースをまたいで比較できる (build_horse_history_cache 参照)。
+    # レース内の相対指標。生の秒数と異なり「その日の時計水準」の影響を除いているため、
+    # 馬場やペースの異なるレース間でも比較できる (build_horse_history_cache 参照)。
     def _rel_mean(col: str) -> float:
         if col not in recent.columns:
             return nan
@@ -726,7 +726,7 @@ def compute_horse_history_from_cache(
         high_class_starts = 0
         high_class_places = 0
 
-    # Phase B: margin / finish_time / passing 由来 (recent n_recent races のみ)
+    # Phase B: margin / finish_time / passing 由来 (直近 n_recent 戦のみ)
     margin_recent = recent["margin_value"].dropna() if "margin_value" in recent.columns else pd.Series(dtype=float)
     recent_avg_margin = float(margin_recent.mean()) if not margin_recent.empty else nan
 

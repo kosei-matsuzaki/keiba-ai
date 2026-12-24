@@ -42,15 +42,15 @@ C_MARKET  = "#94a3b8"   # the market's own numbers (slate)
 C_DIM     = "#9aa4b2"
 BG        = "#0c1420"
 
-# 1 つの箱に全部入れて fit() で収める。act ごとの手当ては置かない
-# (旧版はここを個別に shift していて、足すたびに片側へ寄っていた)。
+# すべてを 1 つの箱に入れ、fit() で収める。act ごとの個別調整は行わない
+# (以前は個別に shift していて、要素を足すたびに片側へ寄っていた)。
 CONTENT_W = 12.8
 CONTENT_H = 4.9
 CONTENT_C = np.array([0.0, -0.05, 0.0])
 CAP_W = 12.0
 MAX_GROW = 1.25
 
-# 字の大きさはこの 5 段だけ。役割で選ぶ (画面のどこに出るかではなく)
+# 字の大きさはこの 5 段のみ。画面のどこに表示するかではなく、役割で選ぶ
 T_END = 26      # 締めのカード
 T_CAP = 23      # 字幕
 T_HEAD = 20     # 図の見出し
@@ -58,15 +58,15 @@ T_LABEL = 16    # 図中のラベル
 T_NOTE = 15     # 補足
 T_MICRO = 13    # 目盛り・縮小図
 
-# 幕 2-4 は右端にエンコーダの地図を出したままにする。いま開いているブロックが
-# どこの話なのかを、言葉ではなく位置で示すため。
+# 幕 2-4 では右端にエンコーダの地図を表示し続ける。現在説明しているブロックが
+# エンコーダのどの部分なのかを、言葉ではなく位置で示すため。
 #
-# 網の部分は "encoder" の箱に畳んで、入力列だけ大きく残す。地図の仕事は
-# 「三つのうちどれか」を指すことなので、**指す対象が小さくなっては意味がない**。
-# 本文と地図は「左右に振り分ける」のではなく、2 つで 1 つの構図として置く。
-# 端に寄せると本文も地図も小さいまま中央が空く
-MAP_SCALE = 0.90         # 縮小図の倍率 (層の間だけ別に詰める)
-MAP_GAP = 0.75           # 縮小図の段の間隔。倍率だけ上げても幅は伸びない
+# ネットワークの部分は "encoder" の箱にまとめ、入力列のみ大きく残す。地図の役割は
+# 「三つのうちどれか」を示すことなので、**指す対象が小さくなっては意味がない**。
+# 本文と地図は「左右に振り分ける」のではなく、2 つで 1 つの構図として配置する。
+# 端に寄せると、本文も地図も小さいまま中央が空く
+MAP_SCALE = 0.90         # 縮小図の倍率 (層の間隔のみ別に詰める)
+MAP_GAP = 0.75           # 縮小図の段の間隔。倍率を上げるだけでは幅は広がらない
 MAP_C = np.array([3.50, -0.05, 0.0])
 MAP_DIM = 0.32
 MAP_FREE_W = 6.6
@@ -76,7 +76,7 @@ MAP_FREE_GROW = 1.5
 POOL = [0.25, 0.82, 0.48, 0.35, 0.9, 0.6, 0.18, 0.72, 0.42, 0.55,
         0.86, 0.3, 0.66, 0.5, 0.22, 0.78, 0.4, 0.7]
 
-#: LaTeX で組むと Pango より一回り小さく出るので、字数の設計をそのままにして倍率で合わせる
+#: LaTeX で組むと Pango より一回り小さく表示されるため、字数の設計は変えずに倍率で合わせる
 TEX_SIZE = 1.45
 
 _TEX_ESCAPE = {
@@ -87,7 +87,7 @@ _TEX_ESCAPE = {
 
 
 def _escape(s):
-    """LaTeX の特殊文字を逃がし、素の引用符を LaTeX の開き/閉じに割り振る。"""
+    """LaTeX の特殊文字をエスケープし、`"` を LaTeX の開き/閉じの引用符に変換する。"""
     out, opening = [], True
     for ch in s:
         if ch == '"':
@@ -111,23 +111,23 @@ def _tex_body(s):
 def jt(s, size=22, color=WHITE, weight=NORMAL, caps=False):
     """On-screen text, typeset by LaTeX rather than Pango.
 
-    manim の `Text` は Pango 経由で、**1 つの文の中で書体が入れ替わる**
-    (単語ごとに serif と等幅が混ざる) 上に字間が揃わない
-    — ManimCommunity/manim#2844。数式は既に Computer Modern なので、
-    文字も LaTeX で組めば書体が 1 つに揃い、この経路ごと無くなる。
+    manim の `Text` は Pango を経由するため、**1 つの文の中で書体が入れ替わり**
+    (単語ごとに serif と等幅が混在する)、字間も揃わない
+    (ManimCommunity/manim#2844)。数式は既に Computer Modern なので、
+    文字も LaTeX で組めば書体が 1 つに揃い、Pango を経由する必要もなくなる。
 
     バッククォートで囲んだ部分は等幅になる: ``jt("`odds_win` and popularity")``。
-    `--` は LaTeX が en ダッシュに組む (等幅の中では 2 本のハイフンのまま)。
+    `--` は LaTeX が en ダッシュに変換する (等幅の中では 2 本のハイフンのまま)。
     """
     body = _tex_body(s)
     if caps:
-        # 差し込み図の見出し用。素の小文字だと本文の言いかけに見えるので、
-        # スモールキャップスでラベルの側に寄せる
+        # 差し込み図の見出し用。通常の小文字では本文の書きかけに見えるため、
+        # スモールキャップスにしてラベルだと分かるようにする
         body = r"\textsc{" + body + "}"
     if weight == BOLD:
         body = r"\textbf{" + body + "}"
-    # mbox で折り返しを止める。standalone は既定幅で改行するので、そのままだと
-    # 長い注記だけ勝手に 2 行になり、1 行を前提にした fit() の見積もりが崩れる
+    # mbox で折り返しを防ぐ。standalone は既定幅で改行するため、そのままでは
+    # 長い注記だけが 2 行になり、1 行を前提とした fit() の見積もりが合わなくなる
     return Tex(r"\mbox{" + body + "}", color=color, font_size=size * TEX_SIZE)
 
 
@@ -148,8 +148,8 @@ def valdot(v, color, cell=0.30):
     """One number, drawn as a square.
 
     値と隠れ層のノードは同じ形にする。片方だけ形が違うと、同じ「1 つの数」が
-    別物に見える。角を落とさないのは、角丸は演算の箱 (W / head MLP / encoder)
-    の側の形だから。
+    別のものに見える。角を丸めないのは、角丸を演算の箱 (W / head MLP / encoder)
+    の形として使用しているため。
     """
     sq = Square(cell, stroke_width=1.0, stroke_color=color)
     sq.set_fill(color, opacity=0.12 + 0.72 * float(v))
@@ -199,9 +199,9 @@ def nlayer(k, color, x, span=1.15, size=0.23):
 def edges(l1, l2, color=C_DIM, faint=False):
     """All-to-all thin lines, drawn edge to edge rather than centre to centre.
 
-    中心から引くとセルの下に線が潜って濁る。外周から引くと、入力ベクトルと
-    隠れ層を同じ描き方でつなげるので、**入出力だけ矢印にする必要がなくなる**。
-    faint は縮小図用: 同じ本数を小さい面積に引くので、薄くしないと滲む。
+    中心から引くと、線がセルの下に重なって濁る。外周から引くと、入力ベクトルと
+    隠れ層を同じ描き方で接続できるため、入出力のみ矢印にする必要がなくなる。
+    faint は縮小図用。同じ本数を小さい面積に引くため、薄くしないと滲む。
     """
     e = VGroup()
     for a in l1:
@@ -239,9 +239,9 @@ def fit_beside_map(group):
 def fit(group, w=CONTENT_W, h=CONTENT_H, center=None, grow=MAX_GROW):
     """Scale a finished act to fill the content box, then centre it.
 
-    拡大も許すのは、act ごとに絵の大きさがばらつくため (小さく組んだ act だけ
-    画面の 1/3 しか使わない)。上限を置くのは、字が主役の act で文字だけ巨大に
-    ならないようにするため。
+    拡大も許可するのは、act ごとに図の大きさがばらつくため (小さく組んだ act だけ
+    画面の 1/3 しか使わない)。上限を設けるのは、字が主役の act で文字だけが巨大に
+    なるのを防ぐため。
     """
     if group.width > 0 and group.height > 0:
         s = min(w / group.width, h / group.height, grow)
@@ -292,8 +292,8 @@ class ModelMath(Scene):
                     self.act4_race, self.act5_pipeline, self.act6_attention,
                     self.act7_price, self.act8_training):
             act()
-            # 尺を組み直すときは、勘で削ると機構の説明から先に痩せる。どの幕に
-            # 時間が乗っているかを見てから削るための実測 (--dry_run で読める)
+            # 尺を調整するとき、勘で削ると機構の説明から先に短くなる。どの幕に
+            # 時間がかかっているかを確認してから削るための実測値 (--dry_run で確認できる)
             print(f"[timing] {act.__name__:16s} -> {self.renderer.time:7.1f}s")
 
         self.play(FadeOut(self._cap), FadeOut(self.title), FadeOut(self._act_head),
@@ -310,8 +310,8 @@ class ModelMath(Scene):
     def set_act(self, n, name, color):
         """Corner header: which act this is, in that act's colour.
 
-        どの幕も同じ枠なので、外から見て「いまどこか」の手がかりが画面に無い。
-        色はその幕が説明している対象の色をそのまま使う。
+        どの幕も同じ枠のため、見出しが無いと、現在どの幕なのかが画面から分からない。
+        色は、その幕が説明している対象の色をそのまま使用する。
         """
         num = jt(f"{n:02d}", 30, color)
         of = jt("/ 08", T_MICRO, C_DIM)
@@ -332,8 +332,8 @@ class ModelMath(Scene):
     def _wrap(s, limit=58):
         """Break one caption into at most two lines.
 
-        区切り記号があればそこで折る。単純に中央で折ると "-- and" のように
-        句のつながりを断つ位置に落ちて、二行目が言いかけから始まる。
+        区切り記号があれば、そこで折り返す。単純に中央で折り返すと "-- and" のように
+        句のつながりを断つ位置で切れ、二行目が句の途中から始まる。
         """
         if len(s) <= limit:
             return [s]
@@ -353,7 +353,7 @@ class ModelMath(Scene):
     def cap(self, s, color=WHITE, hold=0.5):
         """Bottom caption. Cross-fades -- morphing between unrelated strings smears.
 
-        1 行に詰めると字が小さくなるか端まで届く。2 行に折って、縁からも離す。
+        1 行に詰めると、字が小さくなるか端まで届く。2 行に折り返し、画面の縁からも離す。
         """
         new = VGroup(*[jt(line, T_CAP, color=color) for line in self._wrap(s)])
         new.arrange(DOWN, buff=0.20)
@@ -371,8 +371,8 @@ class ModelMath(Scene):
     def carry(self, mob):
         """Lift a copy to the top level so `clear_stage` can spare it.
 
-        act をまたいで持ち越すベクトルは、親 VGroup の子のままだと親ごと消える。
-        複製を独立に add してから元を消すと、見た目は繋がったまま残る。
+        act をまたいで引き継ぐベクトルは、親 VGroup の子のままだと親ごと消える。
+        複製を独立に add してから元を消すと、見た目は途切れずに残る。
         """
         c = mob.copy()
         self.add(c)
@@ -382,7 +382,7 @@ class ModelMath(Scene):
         """Fade everything except title / caption / carried mobjects.
 
         走査するのは self.mobjects なので、グループに入れ忘れた矢印も必ず消える
-        (旧版は isinstance(Arrow) で拾っていて、包んだ矢印が次の act に残っていた)。
+        (以前は isinstance(Arrow) で判定していて、グループ内の矢印が次の act に残っていた)。
         """
         spared = {id(self.title), id(self._cap), id(self._act_head)}
         spared |= {id(m) for m in keep}
@@ -393,12 +393,12 @@ class ModelMath(Scene):
     def build_map(self, column, labels, layers, wires, ability, drop):
         """Shrink the encoder into an inset on the right and keep it through acts 2-4.
 
-        描き直した略図ではなく**実物をそのまま小さくする**。層の間だけ詰めて幅を
-        落とし、結線は薄くして地の模様にする。枠と見出しを付けるのは、本文の隣に
-        置いたときに「余った図」ではなく差し込み図として読ませるため。
+        描き直した略図ではなく、**実物をそのまま縮小する**。層の間隔のみ詰めて幅を
+        抑え、結線は薄くして背景の模様にする。枠と見出しを付けるのは、本文の隣に
+        配置したときに「余った図」ではなく差し込み図として読めるようにするため。
 
-        ブロック名は載せない。色と位置で足りるうえ、名前の列に幅を取られると
-        **指す対象そのものが小さくなる**。
+        ブロック名は載せない。色と位置で十分に区別できるうえ、名前の列に幅を取られると
+        指す対象そのものが小さくなる。
         """
         k = MAP_SCALE
         small = [column.copy().scale(k), layers[0].copy().scale(k),
@@ -425,7 +425,7 @@ class ModelMath(Scene):
                   *[Transform(part, target) for part, target in zip(wires, wire_targets)],
                   run_time=1.1)
         self._map_blocks = list(column)
-        # clear_stage が見るのは最上位の mobject なので、子ではなく親の column を渡す
+        # clear_stage が参照するのは最上位の mobject なので、子ではなく親の column を渡す
         self._map_parts = [column, *layers, *wires, ability, panel, head]
         # 枠と見出しは幕 5 で全体図の 1 段目に畳む (差し込み図がそのまま箱になる)
         self._map_frame = (panel, head)
@@ -434,7 +434,7 @@ class ModelMath(Scene):
     def focus_map(self, idx):
         """Light up one block of the map and dim the other two.
 
-        この大きさでは濃淡だけだとどこが光っているのか分からないので、囲みも足す。
+        この大きさでは、濃淡だけではどのブロックが光っているのか分からないため、囲みも付ける。
         """
         anims = [block.animate.set_opacity(1.0 if i == idx else MAP_DIM)
                  for i, block in enumerate(self._map_blocks)]
@@ -478,10 +478,10 @@ class ModelMath(Scene):
         l_h1 = nlayer(5, WHITE, -1.4, span=1.20)
         l_h2 = nlayer(5, WHITE, 0.8, span=1.20)
         ability = vvec(vs(30, 4), C_ABILITY, cell=0.32).move_to([3.3, 0.0, 0])
-        # 入力・出力を矢印で結ばない。層と層を結ぶ細線と同じ描き方に揃えると、
-        # 全結合という中身も正しく出るし、扇形の矢印が要らなくなる
+        # 入力・出力を矢印で結ばない。層間を結ぶ細線と同じ描き方に揃えると、
+        # 全結合という中身も正しく表現でき、扇形の矢印も必要なくなる。
         # concat のまま渡すと 3 ブロックの右端中央 (=3 点) からしか線が出ない。
-        # 全結合なのだから、1 つの値ごとに引く
+        # 全結合なので、値 1 つごとに線を引く
         in_cells = VGroup(*[cell for block in concat for cell in block])
         e1, e2, e3 = edges(in_cells, l_h1), edges(l_h1, l_h2), edges(l_h2, ability)
         albl = jt("ability, 32-dim", T_LABEL, C_ABILITY).next_to(ability, DOWN, buff=0.20)
@@ -523,7 +523,7 @@ class ModelMath(Scene):
             vs(1, 6), C_AGG, names, "46 aggregate columns",
             name_color=[C_DIM] * 5 + [C_ODDS])
         fit_beside_map(block)
-        # 地図のブロックから中身が育って出てくる。どの部分の話かを言葉でなく動きで示す
+        # 地図のブロックを変形させて中身を表示する。どの部分の話かを言葉でなく動きで示す
         self.play(TransformFromCopy(self._map_blocks[0], col), FadeIn(block[0]), run_time=1.1)
         self.play(LaggedStart(*[AnimationGroup(GrowArrow(a), FadeIn(f))
                                 for a, f in zip(arrows, labels)], lag_ratio=0.14), run_time=1.4)
@@ -553,7 +553,7 @@ class ModelMath(Scene):
 
         self.cap("A GRU folds the sequence into one history vector.",
                  C_HIST)
-        # 地図の隣に置くぶん横幅が狭いので、鎖そのものを詰めて組む
+        # 地図の隣に配置するぶん横幅が狭いため、鎖そのものの間隔を詰めて組む
         hid_x, cell_x = [-3.5, -1.85, -0.2, 1.6], [-2.68, -1.03, 0.62]
         hvals = [[0.05] * 5, vs(10, 5), vs(13, 5), vs(16, 5)]
         hs = [vvec(hvals[j], C_HIST, cell=0.24).move_to([hid_x[j], 0.45, 0]) for j in range(4)]
@@ -626,22 +626,22 @@ class ModelMath(Scene):
         self.play(LaggedStart(*[AnimationGroup(GrowArrow(f), FadeIn(s))
                                 for f, s in zip(fans, stacks)], lag_ratio=0.2), run_time=1.5)
         self.wait(1.2)
-        # 地図は残して次の幕へ渡す。ここで消すと幕 5 で出し直しになる
+        # 地図は残して次の幕へ引き継ぐ。ここで消すと幕 5 で再表示が必要になる
         self.clear_stage(keep=self._map_parts)
     # ============================================================ 5. the pipeline
     def act5_pipeline(self):
         """Where the ability vectors go -- shown before the acts that open the stages.
 
-        幕 1-4 と同じ「全体を先に、部品を後で」を後半にも置く。これが無いと、
-        エンコーダの話が終わった直後に attention とスコアが唐突に始まる。
+        幕 1-4 と同じ「全体を先に、部品を後で」の構成を後半でも採用する。これが無いと、
+        エンコーダの説明が終わった直後に attention とスコアの説明が唐突に始まる。
 
-        エンコーダは紫の出どころを示すだけなので、渡し終わったら退場させる。
-        残す絵は「集合の中で読み合う」「値段が横から合流する」「確率が出る」の三つ。
+        エンコーダは紫のベクトルの出どころを示すだけなので、渡し終えたら画面から消す。
+        残す図は「集合の中で読み合う」「値段が横から合流する」「確率が出る」の三つ。
         """
         self.set_act(5, "the pipeline", C_DIM)
         self.cap("Every horse now has one. This is where they go.", C_ABILITY)
 
-        # --- 本番の配置 (エンコーダは入らない) -------------------------------
+        # --- 最終的な配置 (エンコーダは含まない) -----------------------------
         a_rows = VGroup(*[hvec(vs(30 + i, 4), C_ABILITY, cell=0.20) for i in range(4)])
         a_rows.arrange(DOWN, buff=0.24)
         horse_lbls = VGroup(*[jt(f"Horse {i + 1}", T_MICRO, C_DIM).next_to(a_rows[i], LEFT,
@@ -666,8 +666,8 @@ class ModelMath(Scene):
         for vals, color, name in [([0.46, 0.14, 0.28, 0.12], C_SCORE, "win"),
                                   ([0.83, 0.42, 0.66, 0.38], C_V, "place"),
                                   ([0.09, 0.05, 0.02], C_ODDS, "combos")]:
-            # 券種ごとに自分の最大値で正規化する。連系は絶対値が小さく、共通の
-            # 目盛りだと 3 本とも線に潰れる (実数は幕 7 で出す)
+            # 券種ごとに、その券種の最大値で正規化する。連系は絶対値が小さく、共通の
+            # 目盛りだと 3 本とも線のように潰れる (実際の値は幕 7 で表示する)
             top = max(vals)
             group = VGroup(*[Rectangle(width=0.16, height=0.62 * v / top, stroke_width=0,
                                        fill_color=color, fill_opacity=0.85) for v in vals])
@@ -676,8 +676,8 @@ class ModelMath(Scene):
         bars.arrange(DOWN, buff=0.30, aligned_edge=LEFT)
 
         row = VGroup(attn, merged, h_mlp, s_col, bars).arrange(RIGHT, buff=1.15)
-        # 前後にいるのは同じ 4 頭。1 頭ぶんの束だけ明るくして、その馬の新しい
-        # ベクトルが 4 頭ぜんぶから来ていることを見せる (幕 6 で開く場所)
+        # 前後に並ぶのは同じ 4 頭。1 頭分の束のみ明るくし、その馬の新しい
+        # ベクトルが 4 頭すべてから計算されることを示す (詳細は幕 6 で説明する)
         cross = VGroup()
         for i in range(4):
             for j in range(4):
@@ -699,15 +699,15 @@ class ModelMath(Scene):
         note.next_to(body, DOWN, buff=0.30)
         fit(VGroup(body, names, note))
 
-        # --- 差し込み図をほどいて 4 行を渡し、エンコーダは退場する -----------
+        # --- 差し込み図を展開して 4 行を渡し、エンコーダを画面から消す -------
         panel, head_lbl = self._map_frame
         col, h1, h2 = self._map_parts[0], self._map_parts[1], self._map_parts[2]
         wires, ability = self._map_parts[3:6], self._map_parts[6]
         parts = [col, h1, h2, ability, *wires]
-        # エンコーダが居るあいだは横をぜんぶ使う (どうせ渡し終えたら退場する)。
-        # 4 行の最終位置は控えておいて、退場と同時にそこへ戻す
+        # エンコーダの表示中は横幅をすべて使用する (渡し終えたら画面から消えるため)。
+        # 4 行の最終位置は控えておき、エンコーダを消すと同時にそこへ戻す
         final_center, final_h = attn.get_center().copy(), attn.height
-        # 地図は減光したままなので、複製ではなく組み直したものへ移す (幕 1 の明るさに戻る)
+        # 地図は減光したままなので、複製ではなく新しく組んだ図へ変形する (幕 1 の明るさに戻る)
         t_col = VGroup(vvec(vs(2, 4), C_AGG, cell=0.30), vvec(vs(16, 4), C_HIST, cell=0.30),
                        vvec(vs(5, 3), C_RACE, cell=0.30)).arrange(DOWN, buff=0.07)
         t_h1, t_h2 = nlayer(5, WHITE, 0.0, span=1.20), nlayer(5, WHITE, 0.0, span=1.20)
@@ -717,19 +717,19 @@ class ModelMath(Scene):
         enc = VGroup(t_col, t_h1, t_h2, t_ab,
                      edges(t_cells, t_h1, faint=True), edges(t_h1, t_h2, faint=True),
                      edges(t_h2, t_ab, faint=True))
-        # 見出しは下に置く。上だと左上の幕見出しの 2 行目に見える
+        # 見出しは下に配置する。上だと左上の幕見出しの 2 行目に見える
         enc_lbl = jt("ability encoder", T_NOTE, C_ABILITY, caps=True)
         enc_block = VGroup(enc, enc_lbl).arrange(DOWN, buff=0.30)
         fit(VGroup(enc_block, attn).arrange(RIGHT, buff=1.1))
         back = final_h / attn.height
-        # 幕 4 から地図がそのまま残っている。枠だけ外して定位置へ送る
+        # 幕 4 から地図がそのまま残っている。枠のみ外して定位置へ移動する
         self.play(FadeOut(panel), FadeOut(head_lbl), FadeOut(self._map_box), FadeIn(enc_lbl),
                   *[Transform(o, t) for o, t in zip(parts, enc)], run_time=1.1)
 
-        # エンコーダが出したその列を倒して 1 頭目にする。2 頭目からは、同じ
-        # エンコーダをもう一度回した結果として順に出てくる
-        # 列が抜けた先の結線も一緒に畳む。残すと宙に伸びた線だけが並んで、
-        # どれが馬でどれが配線なのか読めなくなる
+        # エンコーダが出力した列を横に倒して 1 頭目にする。2 頭目以降は同じ
+        # エンコーダをもう一度実行した結果として順に表示する。
+        # 列につながっていた結線も一緒に消す。残すと宙に伸びた線だけが並び、
+        # どれが馬でどれが配線なのか読み取れなくなる
         self.play(Transform(ability, a_rows[0], path_arc=-PI / 2),
                   FadeOut(wires[2]), FadeIn(horse_lbls[0]), run_time=1.2)
         self.play(LaggedStart(*[AnimationGroup(
@@ -770,7 +770,7 @@ class ModelMath(Scene):
                   Indicate(VGroup(h_mlp, names[1]), color=C_SCORE, scale_factor=1.08),
                   run_time=0.9)
         self.wait(0.9)
-        # ability の列は次の幕にそのまま渡す (幕をまたいでも同じ物だと分かる)
+        # ability の列は次の幕にそのまま引き継ぐ (幕をまたいでも同じものだと分かる)
         carried = self.carry(a_rows)
         self.clear_stage(keep=[carried])
         self._carry_ability = carried
@@ -794,8 +794,8 @@ class ModelMath(Scene):
                               lag_ratio=0.15), run_time=1.3)
         self.wait(0.7)
 
-        # 1 頭ぶんだけ q,k,v を意味つきで開く。4 頭ぶんを一度に出すと、
-        # 12 個の小さなベクトルが同時に現れて何を見ればよいか分からなくなる
+        # 1 頭分のみ q,k,v を意味つきで表示する。4 頭分を一度に表示すると、
+        # 12 個の小さなベクトルが同時に現れ、何を見ればよいか分からなくなる
         self.cap("One matrix W turns an ability into three vectors.", C_K)
         a1 = A[0].copy()
         a1_lbl = jt("Horse 1", T_LABEL, C_DIM).next_to(a1, LEFT, buff=0.35)
@@ -811,7 +811,7 @@ class ModelMath(Scene):
             trio.add(VGroup(lab, vec, mean))
         trio.arrange(DOWN, buff=0.34, aligned_edge=LEFT).next_to(w_box, RIGHT, buff=0.8)
         w_to_t = VGroup(*[arr(w_box.get_right(), t[0].get_left(), C_DIM, sw=1.6) for t in trio])
-        # 表示済みの A ごと fit し直すと絵が飛ぶので、1 頭だけの構図に組み直して移す
+        # 表示済みの A ごと fit し直すと図が飛ぶため、1 頭のみの構図を別に組んで変形する
         fit(VGroup(a1_lbl, a1, a_to_w, w_box, trio, w_to_t))
         self.play(ReplacementTransform(A[0], a1), ReplacementTransform(names[0], a1_lbl),
                   FadeOut(VGroup(*[VGroup(A[i], names[i]) for i in range(1, n)])), run_time=0.9)
@@ -821,7 +821,7 @@ class ModelMath(Scene):
         self.wait(1.6)
         self.clear_stage()
 
-        # 「照合 → 数字 → softmax → 重み」を数で見せる。矢印の太さだけで
+        # 「照合 → 数字 → softmax → 重み」を数値で示す。矢印の太さだけで
         # 重みを表すと、何が計算されたのか読み取れない
         self.cap("Match horse 1's query against every key: one number each.", C_Q)
         q = VGroup(mt("q_1", C_Q, 0.55), hvec(vs(40, 5), C_Q, cell=0.20)).arrange(RIGHT, buff=0.18)
@@ -847,7 +847,7 @@ class ModelMath(Scene):
                          .set_y(nums[i].get_y()) for i, w in enumerate(weights)])
         extra = VGroup(sm, wnums)
         shown = VGroup(q, krows, dots, nums, dot_lbl)
-        # softmax 側が増えたぶん右に伸びるので、その場で中央へ寄せ直す
+        # softmax 側が増えたぶん右に伸びるため、その場で中央へ寄せ直す
         dx = CONTENT_C[0] - VGroup(shown, extra).get_center()[0]
         extra.shift(RIGHT * dx)
         self.play(shown.animate.shift(RIGHT * dx), run_time=0.6)
@@ -862,8 +862,8 @@ class ModelMath(Scene):
 
         self.cap("Its new vector is the Values, mixed in those proportions.",
                  C_V)
-        # 係数つきの和は 1 本の数式で出す。v をセル列で描くと項が 4 つ並んだ時点で
-        # 横に伸びきり、fit() が全体を縮めて読めなくなる
+        # 係数つきの和は 1 本の数式で表示する。v をセル列で描くと、項が 4 つ並んだ時点で
+        # 横に広がりすぎ、fit() が全体を縮小して読めなくなる
         rhs = mt(r" + ".join(rf"{weights[i]:.2f}\,v_{{{i + 1}}}" for i in range(n)), WHITE, 0.85)
         out = hvec(vs(60, 6), C_ABILITY, cell=0.26)
         out_lbl = mt("a_1'", C_ABILITY, 0.7).next_to(out, LEFT, buff=0.2)
@@ -893,7 +893,7 @@ class ModelMath(Scene):
                 sq.move_to([-csz * 1.5 + j * csz, 1.0 - i * csz, 0])
                 grid.add(sq)
                 if i == 0:
-                    # 薄いセルの上では暗い字が沈むので、塗りの濃さで字色を変える
+                    # 薄いセルの上では暗い字が読みにくいため、塗りの濃さで字色を変える
                     ink = BG if atts[i][j] > 0.35 else WHITE
                     cellnums.add(jt(f"{atts[i][j]:.2f}", T_NOTE, ink, weight=BOLD).move_to(sq))
         rlab = VGroup(*[mt(f"i={i + 1}", WHITE, 0.42).next_to(grid[i * n], LEFT, buff=0.14)
@@ -909,8 +909,8 @@ class ModelMath(Scene):
             jt("an 8-horse race and an 18-horse race run through the same weights",
                17, C_DIM),
         ).arrange(DOWN, buff=0.16)
-        # 式と注記は行列の下ではなく横に置く。下へ積むと縦が伸びて、fit が行列
-        # そのものを小さくしてしまう
+        # 式と注記は行列の下ではなく横に配置する。下に積むと縦に伸び、fit が行列
+        # そのものを縮小してしまう
         core = VGroup(grid, cellnums, rlab, clab, row1)
         row1_l.next_to(VGroup(grid, clab), UP, buff=0.26)
         side = VGroup(att_eq, mask).arrange(DOWN, buff=0.40)
@@ -1003,9 +1003,9 @@ class ModelMath(Scene):
     def act8_training(self):
         """What training does to the machine acts 5-7 just built.
 
-        文章のパネルから始めると、何を見せられているのかが最後まで分からない。
-        まず「採点 → 賭ける → 増えたか → 直す」の輪を 1 枚で出し、そのあとで
-        W の中身・止める場所・二段階に降りる。
+        文章のパネルから始めると、何の説明なのかが最後まで分からない。
+        まず「採点 → 賭ける → 増えたか → 直す」の循環を 1 枚で示し、その後で
+        W の中身・学習を停止する位置・二段階学習の説明に進む。
         """
         self.set_act(8, "training", C_SCORE)
         self.cap("Score the race, bet it, see what the money did, adjust.",
@@ -1041,7 +1041,7 @@ class ModelMath(Scene):
         self.play(Create(back), FadeIn(back_lbl), run_time=1.0)
         self.wait(1.4)
 
-        # W だけ残して上へ送り、その中身に降りる
+        # W のみ残して上へ移動し、その中身の説明に進む
         self.cap("So everything turns on how W is defined.", C_ODDS)
         keep = VGroup(money, money_sub)
         self.play(FadeOut(VGroup(row[0], row[1], row[2], model_sub, bet_sub, links, back,

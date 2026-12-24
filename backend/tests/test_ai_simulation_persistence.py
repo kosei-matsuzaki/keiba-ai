@@ -27,7 +27,7 @@ from db.models.model_run import ModelRun
 def engine():
     e = create_engine("sqlite:///:memory:", future=True)
 
-    # simulation_runs.model_run_id の FK CASCADE / NOT NULL を効かせるため
+    # simulation_runs.model_run_id の FK CASCADE / NOT NULL を有効にするため、
     # 接続ごとに foreign_keys=ON にする (本番 db/session.py と同じ)。
     @event.listens_for(e, "connect")
     def _set_fk(dbapi_conn, _):
@@ -39,7 +39,7 @@ def engine():
 
 
 def _seed_model(session: Session, model_path: str = "/tmp/dummy-model") -> int:
-    """テスト用 ModelRun を 1 件作成し id を返す (simulation_runs の FK 親)。"""
+    """テスト用の ModelRun を 1 件作成し、id を返す (simulation_runs の FK の参照先)。"""
     run = ModelRun(
         created_at=datetime(2024, 1, 1, tzinfo=UTC).isoformat(),
         model_path=model_path,
@@ -50,7 +50,7 @@ def _seed_model(session: Session, model_path: str = "/tmp/dummy-model") -> int:
 
 
 def _make_result(race_budget: int = 5_000, final: int = 5_000) -> SimulationResult:
-    """テスト用 SimulationResult をでっち上げる。"""
+    """テスト用の SimulationResult を生成する。"""
     return SimulationResult(
         window_start="2024-01-01",
         window_end="2024-03-31",
@@ -81,7 +81,7 @@ def test_save_simulation_result_creates_row(engine):
         model_id = _seed_model(session)
         result = _make_result(race_budget=5_000, final=1_000)
         saved = save_simulation_result(session, result, model_id)
-        # Session 内で属性をすべて読む (commit 後の lazy refresh を避ける)
+        # Session 内で属性をすべて読み込む (commit 後の lazy refresh を避けるため)
         assert saved.id is not None
         assert saved.model_run_id == model_id
         assert saved.race_budget == 5_000
@@ -101,14 +101,14 @@ def test_save_simulation_result_prunes_when_over_limit(engine):
         for i in range(MAX_SAVED_RUNS + 5):
             result = _make_result(race_budget=5_000 + i, final=0)
             saved = save_simulation_result(session, result, model_id)
-            # created_at を古い順に手動で書き換え (insert 順 = 古い順 にしたい)
+            # created_at を手動で書き換え、insert 順と古い順を一致させる
             saved.created_at = (base + timedelta(minutes=i)).isoformat()
             session.commit()
 
-        # 最終的に 50 件だけ残る
+        # 最終的に 50 件のみ残る
         runs = list_simulation_runs(session, limit=200)
         assert len(runs) == MAX_SAVED_RUNS
-        # 予算の小さい (= 古い) 5 件は消えていて、新しい 50 件が残る
+        # 予算の小さい (= 古い) 5 件は削除され、新しい 50 件が残る
         budgets = sorted(r.race_budget for r in runs)
         assert budgets[0] >= 5_000 + 5
 
@@ -151,7 +151,7 @@ def test_delete_simulation_run_removes_row(engine):
         saved = save_simulation_result(session, _make_result(), model_id)
         assert delete_simulation_run(session, saved.id) is True
         assert get_simulation_run(session, saved.id) is None
-        # 既に消えているので False
+        # 既に削除済みのため False
         assert delete_simulation_run(session, saved.id) is False
 
 
@@ -161,7 +161,7 @@ def test_delete_simulation_run_removes_row(engine):
 
 
 def test_list_simulation_runs_filters_by_model(engine):
-    """model_run_id を渡すとそのモデルの run のみ返る。"""
+    """model_run_id を渡すと、そのモデルの run のみを返す。"""
     with Session(engine) as session:
         model_a = _seed_model(session, model_path="/tmp/model-a")
         model_b = _seed_model(session, model_path="/tmp/model-b")
@@ -182,7 +182,7 @@ def test_list_simulation_runs_filters_by_model(engine):
 
 
 def test_delete_model_cascades_to_simulation_runs(engine):
-    """ModelRun 削除で紐づく simulation_runs も消える (ON DELETE CASCADE)。"""
+    """ModelRun を削除すると、紐づく simulation_runs も削除される (ON DELETE CASCADE)。"""
     with Session(engine) as session:
         model_a = _seed_model(session, model_path="/tmp/model-a")
         model_b = _seed_model(session, model_path="/tmp/model-b")
@@ -191,7 +191,7 @@ def test_delete_model_cascades_to_simulation_runs(engine):
         sim_a_id, sim_b_id = sim_a.id, sim_b.id
         session.commit()
 
-        # model_a を削除 → sim_a だけ消え、sim_b は残る
+        # model_a を削除すると、sim_a のみ削除され、sim_b は残る
         session.delete(session.get(ModelRun, model_a))
         session.commit()
 
@@ -200,12 +200,12 @@ def test_delete_model_cascades_to_simulation_runs(engine):
 
 
 def test_renumber_model_ids_cascades_to_simulation_runs(engine):
-    """renumber_model_ids で model_runs.id が振り直されても FK が追従する
+    """renumber_model_ids で model_runs.id を再採番しても、FK の参照が更新される
     (ON UPDATE CASCADE)。"""
     from ai.model.registry import renumber_model_ids
 
     with Session(engine) as session:
-        # id を飛び番にするため 3 件作って真ん中を消す
+        # id に欠番を作るため、3 件作成して 2 件目を削除する
         _seed_model(session, model_path="/tmp/m1")
         m2 = _seed_model(session, model_path="/tmp/m2")
         m3 = _seed_model(session, model_path="/tmp/m3")
@@ -220,11 +220,11 @@ def test_renumber_model_ids_cascades_to_simulation_runs(engine):
         renumber_model_ids(session)
         session.commit()
 
-        # m3 は created_at 順で 2 番目 → id=2 に詰められ、sim も追従する
+        # m3 は created_at 順で 2 番目のため id=2 に再採番され、sim の参照も更新される
         runs = list_simulation_runs(session)
         assert len(runs) == 1
         new_model_id = runs[0].model_run_id
-        # FK 整合: 振り直された ModelRun が実在する
+        # FK の整合性: 再採番後の ModelRun が存在する
         assert session.get(ModelRun, new_model_id) is not None
         # m1 が id=1, m3 が id=2
         assert new_model_id == 2
@@ -237,7 +237,7 @@ def test_renumber_model_ids_cascades_to_simulation_runs(engine):
 
 
 def _seed_run_via_db(api_client: TestClient) -> int:
-    """api_client の app の engine を直接使って 1 件 seed、id を返す。"""
+    """api_client の app の engine を直接使用して 1 件 seed し、id を返す。"""
     app_engine = api_client.app.state.engine
     with Session(app_engine) as session:
         model_id = _seed_model(session)
@@ -264,7 +264,7 @@ def test_api_delete_run_404(api_client: TestClient):
 
 
 def test_api_list_then_get_then_delete(api_client: TestClient):
-    """直接 DB に 1 件 seed → list / get / delete が連動する。"""
+    """DB に直接 1 件 seed すると、list / get / delete が連動する。"""
     run_id = _seed_run_via_db(api_client)
 
     list_resp = api_client.get("/api/simulation/runs")
@@ -278,7 +278,7 @@ def test_api_list_then_get_then_delete(api_client: TestClient):
     assert body["run_id"] == run_id
     assert body["race_budget"] == 5_000
     assert body["final_profit"] == 5_000
-    # profit_timeseries が JSON decode されて含まれる
+    # profit_timeseries は JSON decode された状態で含まれる
     assert len(body["profit_timeseries"]) == 2
 
     del_resp = api_client.delete(f"/api/simulation/runs/{run_id}")

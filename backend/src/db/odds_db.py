@@ -71,25 +71,27 @@ class RaceOdds(OddsBase):
     data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     fetched_at: Mapped[str] = mapped_column(String, nullable=False)
     # 1 = 確定オッズ (status="result")、0 = 発走前ライブ (status="middle")。
-    # 確定バックフィル (jobs.ingest_odds) はライブ行 (0) を resume skip せず再取得し
-    # 確定値で上書きする。既存 DB の行はすべて確定 backfill 由来なので default 1。
+    # 確定オッズのバックフィル (jobs.ingest_odds) は、ライブ行 (0) を取得済みと
+    # みなさずに再取得し、確定値で上書きする。既存 DB の行はすべて確定オッズの
+    # バックフィルで登録したものなので default は 1。
     is_confirmed: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )
 
 
 class RaceOddsSnapshot(OddsBase):
-    """発走前ライブオッズの時系列。``race_odds`` と違い上書きしない。
+    """発走前ライブオッズの時系列。``race_odds`` と異なり上書きしない。
 
-    学習・backtest は確定オッズで判断しているが、実際に買う時点では確定していない。
-    締切直前にも票は大きく動くので、その差を測るには判断時点の値を残すしかない。
+    学習・backtest は確定オッズで判断しているが、実際に買う時点ではオッズは確定して
+    いない。締切直前にも票は大きく動くため、その差を計測するには判断時点の値を
+    保存しておく必要がある。
     """
 
     __tablename__ = "race_odds_snapshots"
 
     race_id: Mapped[str] = mapped_column(String, primary_key=True)
     bet_type: Mapped[str] = mapped_column(String, primary_key=True)
-    # UTC ISO 8601 (秒)。post_time は JST。どちらも offset 付きで fromisoformat できる。
+    # UTC ISO 8601 (秒)。post_time は JST。いずれも offset 付きで fromisoformat できる。
     fetched_at: Mapped[str] = mapped_column(String, primary_key=True)
     post_time: Mapped[str | None] = mapped_column(String, nullable=True)
     official_datetime: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -127,7 +129,7 @@ def init_odds_db(engine: Engine) -> None:
     with engine.begin() as conn:
         cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(race_odds)")}
         if "is_confirmed" not in cols:
-            # 並行 init で別プロセスが先に追加した場合（duplicate column）は無視。
+            # 並行する init で別プロセスが先に追加した場合（duplicate column）は無視する。
             with suppress(OperationalError):
                 conn.exec_driver_sql(
                     "ALTER TABLE race_odds ADD COLUMN is_confirmed INTEGER NOT NULL DEFAULT 1"
@@ -173,8 +175,8 @@ def upsert_race_odds(
 ) -> None:
     """Insert or replace the odds blob for one (race_id, bet_type).
 
-    is_confirmed=False は発走前ライブ snapshot を表し、確定バックフィルが後で
-    上書きできるようにする（resume skip させない）。
+    is_confirmed=False は発走前ライブ snapshot を表す。確定オッズのバックフィルは
+    この行を取得済みとみなさず、後から確定値で上書きする。
     """
     blob = compress_odds(combos)
     now = datetime.now(UTC).isoformat(timespec="seconds")
@@ -240,8 +242,9 @@ def fetched_bet_types(
 ) -> set[str]:
     """bet_types already stored for a race (resume: skip these).
 
-    confirmed_only=True なら確定行 (is_confirmed=1) のみ数える。確定バックフィルは
-    これを使い、発走前ライブ行 (0) を resume skip せず確定値で上書きする。
+    confirmed_only=True なら確定行 (is_confirmed=1) のみを対象とする。確定オッズの
+    バックフィルはこれを使用し、発走前ライブ行 (0) を取得済みとみなさずに確定値で
+    上書きする。
     """
     stmt = select(RaceOdds.bet_type).where(RaceOdds.race_id == race_id)
     if confirmed_only:

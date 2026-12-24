@@ -117,8 +117,8 @@ async def _ingest_race(
     Raises ScraperStopped to abort the whole run.
     """
     with odds_session_scope(odds_engine) as s:
-        # confirmed_only: 発走前ライブ行 (is_confirmed=0) は resume skip せず、確定値で
-        # 上書きするため "未取得" 扱いにする。
+        # confirmed_only: 発走前ライブ行 (is_confirmed=0) は確定値で上書きするため、
+        # 取得済みとみなさない。
         have = fetched_bet_types(s, race_id, confirmed_only=True)
 
     if _SENTINEL in have or have >= _ALL_BET_TYPES:
@@ -167,19 +167,19 @@ async def ingest_live_odds_for_race(
 ) -> dict[int, tuple[float | None, int | None]]:
     """Fetch **live** (発走前) odds for ALL bet types and store them in odds.db.
 
-    run_backfill の確定オッズ版に対する「当日ライブ版」。違いは:
+    確定オッズを取得する run_backfill に対し、当日のライブオッズを取得する。違いは:
       - ``parse_odds_payload(accept_live=True)`` で status="middle" も受理する。
-      - resume-skip しない（オッズは変動するので毎回上書きして最新化する）。
-      - ``__none__`` sentinel は書かない（未公開のレースは後で再取得すれば埋まる）。
-      - 発走前の値は ``race_odds_snapshots`` にも追記する（``race_odds`` の行は確定
+      - 取得済みでもスキップしない（オッズは変動するため、毎回上書きして最新化する）。
+      - ``__none__`` sentinel は書き込まない（未公開のレースは後の再取得で登録できるため）。
+      - 発走前の値は ``race_odds_snapshots`` にも追記する（``race_odds`` の行は確定オッズの
         バックフィルで上書きされ、判断時点の値が残らないため）。
 
     出馬表 ingest から呼ぶことで、entries.odds_win/popularity（type=1 由来）と
-    odds.db の全 combo 実オッズを 1 経路で取得する。ネットワーク/JSON 失敗は
-    per-type で握りつぶし best-effort（ScraperStopped のみ伝播）。
+    odds.db の全 combo の実オッズをまとめて取得する。ネットワークや JSON 解析の失敗は
+    type ごとにログに記録し、残りの取得を続ける（ScraperStopped のみ伝播する）。
 
     Returns:
-        ``{馬番: (単勝オッズ or None, 人気 or None)}``（type=1 由来、entries 補完用）。
+        ``{馬番: (単勝オッズ or None, 人気 or None)}``（type=1 由来。entries の補完に使用する）。
     """
     win_map: dict[int, tuple[float | None, int | None]] = {}
     for type_code, _bet_types in _FETCH_UNITS:
@@ -202,8 +202,8 @@ async def ingest_live_odds_for_race(
         if type_code == 1:
             win_map = parse_live_win_odds(payload)
 
-        # status="result"（発走後に再取得した場合）は確定として保存し、確定バックフィルが
-        # 後で再取得しないようにする。発走前ライブ ("middle") は is_confirmed=0。
+        # status="result"（発走後に再取得した場合）は確定値として保存し、確定オッズの
+        # バックフィルで再取得しないようにする。発走前ライブ ("middle") は is_confirmed=0。
         is_confirmed = isinstance(payload, dict) and payload.get("status") == "result"
         official_dt, parsed = parse_odds_payload(payload, accept_live=True)
         if not parsed:

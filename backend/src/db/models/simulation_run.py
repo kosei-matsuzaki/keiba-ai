@@ -1,6 +1,6 @@
 """SimulationRun ORM model — シミュレーション実行履歴。
 
-各 Ledger 「シミュレーション」 タブの実行ごとに 1 行 insert される。
+Ledger の「シミュレーション」タブで実行するたびに 1 行 insert される。
 新規 insert 時は古いものから順に削除し、合計 50 件以下に保つ
 (persistence helper 側で実装)。
 """
@@ -22,15 +22,15 @@ class SimulationRun(Base):
     __tablename__ = "simulation_runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    # 履歴一覧 API は created_at DESC で並べ替えるため index を張る
+    # 履歴一覧 API は created_at DESC で並べ替えるため index を作成する
     # （migration 0007 で ix_simulation_runs_created_at として作成済み）
     created_at: Mapped[str] = mapped_column(String, nullable=False, index=True)  # ISO 8601 UTC
 
-    # 紐づくモデル (model_runs.id)。シミュレーションは必ずどれか 1 モデルに対する
-    # バックテストなので NOT NULL。モデル削除時は ON DELETE CASCADE で本行も消える。
-    # renumber_model_ids が model_runs.id を振り直すため ON UPDATE CASCADE も付け、
-    # 子の参照が追従するようにする (registry.renumber_model_ids 参照)。
-    # FK enforcement は db/session.py の PRAGMA foreign_keys=ON 前提。
+    # 紐づくモデル (model_runs.id)。シミュレーションは必ずいずれか 1 モデルに対する
+    # バックテストのため NOT NULL。モデル削除時は ON DELETE CASCADE で本行も削除される。
+    # renumber_model_ids が model_runs.id を振り直すため、ON UPDATE CASCADE も付けて
+    # 子の参照も更新されるようにする (registry.renumber_model_ids 参照)。
+    # FK enforcement は db/session.py の PRAGMA foreign_keys=ON が前提。
     model_run_id: Mapped[int] = mapped_column(
         Integer,
         ForeignKey("model_runs.id", ondelete="CASCADE", onupdate="CASCADE"),
@@ -44,13 +44,13 @@ class SimulationRun(Base):
     race_budget: Mapped[int] = mapped_column(Integer, nullable=False)
     window_start: Mapped[str | None] = mapped_column(String)           # YYYY-MM-DD
     window_end: Mapped[str | None] = mapped_column(String)
-    # 表示用フォールバック (モデル名やパスを後から引けるよう保持)。
+    # 表示用フォールバック (モデル名やパスを後から参照できるよう保持)。
     model_path: Mapped[str] = mapped_column(String, nullable=False)
 
     # Top-level result fields (FK 不要 / 検索用)
     n_races: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     n_settled_races: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    #: 0 から始まる累計損益。マイナスもそのまま入る。
+    #: 0 から始まる累計損益。負の値もそのまま入る。
     final_profit: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     peak_profit: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
@@ -61,13 +61,13 @@ class SimulationRun(Base):
     by_course_json: Mapped[str] = mapped_column(String, nullable=False)
     profit_timeseries_json: Mapped[str] = mapped_column(String, nullable=False)
 
-    # この run が**どの条件で走ったか** (確率モデル・確信度のしきい値・履歴の無い
-    # レースの除外・券種・1 点あたりの金額など)。設定を変えて回し直したとき、
-    # 過去の run が何の条件だったか分からなくなるのを防ぐ。列を個別に足さず JSON
-    # 1 本にしたのは、この種のノブが今後も増減するため (migration 0013)。
+    # この run を**どの条件で実行したか** (確率モデル・確信度のしきい値・履歴の無い
+    # レースの除外・券種・1 点あたりの金額など)。設定を変えて再実行したときに、
+    # 過去の run の条件が分からなくなるのを防ぐ。列を個別に追加せず一つの JSON に
+    # まとめたのは、この種の設定項目が今後も増減するため (migration 0013)。
     # 0013 より前に保存された行は NULL = 「条件の記録なし」。
     conditions_json: Mapped[str | None] = mapped_column(String)
 
-    # SQLAlchemy unit-of-work が parent-first insert を解決できるよう scalar
-    # relationship を 1 本だけ張る (back_populates 等は意図的に省略)。
+    # SQLAlchemy の unit-of-work が parent-first insert を解決できるよう、scalar
+    # relationship を一つのみ定義する (back_populates 等は意図的に省略)。
     model_run: Mapped[ModelRun] = relationship("ModelRun", foreign_keys=[model_run_id])

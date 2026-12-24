@@ -312,7 +312,7 @@ def _assert_dicts_equal(a: dict, b: dict, *, ctx: str = "") -> None:
     assert a.keys() == b.keys(), f"keys differ {ctx}: {a.keys()} vs {b.keys()}"
     for k in a:
         va, vb = a[k], b[k]
-        # NaN を等しく扱う
+        # NaN 同士は等しいとみなす
         if isinstance(va, float) and math.isnan(va):
             assert isinstance(vb, float) and math.isnan(vb), f"{k} {ctx}: {va!r} vs {vb!r}"
         else:
@@ -321,7 +321,7 @@ def _assert_dicts_equal(a: dict, b: dict, *, ctx: str = "") -> None:
 
 def test_cache_parity_with_sql_version(rich_engine):
     """compute_horse_history_from_cache の出力が compute_horse_history と
-    bit-for-bit (NaN 含む) 一致することを多パターンで確認する。"""
+    ビット単位で (NaN を含めて) 一致することを複数のパターンで確認する。"""
     base = date(2024, 6, 15)
 
     test_cases = [
@@ -330,8 +330,8 @@ def test_cache_parity_with_sql_version(rich_engine):
         (base, 1600, "東京"),
         (base, 1600, None),
         (base, None, "東京"),
-        (base - timedelta(days=18), 1600, "東京"),  # 一部レースだけ含む cutoff
-        (base + timedelta(days=365), 1600, "東京"),  # 全レース含む
+        (base - timedelta(days=18), 1600, "東京"),  # 一部のレースのみを含む cutoff
+        (base + timedelta(days=365), 1600, "東京"),  # 全レースを含む
     ]
 
     with Session(rich_engine) as session:
@@ -363,7 +363,7 @@ def test_cache_parity_unknown_horse(rich_engine):
 
 
 def test_cache_single_sql_query(rich_engine):
-    """build_horse_history_cache が 1 SQL で全行を取得することを確認。
+    """build_horse_history_cache が 1 回の SQL で全行を取得することを確認する。
 
     sqlalchemy event listener で session 経由のクエリ数を数える。
     """
@@ -396,7 +396,7 @@ def test_cache_single_sql_query(rich_engine):
 
 @pytest.fixture()
 def phase_c_engine():
-    """passing / weight_carried / race_class を埋めた 2 戦の履歴。"""
+    """passing / weight_carried / race_class を設定した 2 戦分の履歴。"""
     engine = create_engine("sqlite:///:memory:", future=True)
     Base.metadata.create_all(engine)
     base = date(2024, 6, 15)
@@ -444,7 +444,7 @@ def test_phase_c_position_ratio_and_best_agari(phase_c_engine):
 
 
 def test_phase_c_cache_parity(phase_c_engine):
-    """新規 Phase C キーも SQL/cache で一致する。"""
+    """Phase C で追加したキーも SQL 版と cache 版で一致する。"""
     with Session(phase_c_engine) as session:
         cache = build_horse_history_cache(session)
         sql = compute_horse_history(
@@ -460,7 +460,7 @@ def test_phase_c_cache_parity(phase_c_engine):
 
 def test_phase_c_clip_when_passing_exceeds_runners(phase_c_engine):
     """passing 位置 > 頭数 の異常データでも ratio は [0,1] にクリップされる。"""
-    # n_runners を 5 に上書きして passing 8-7 が 8/5=1.6 → 1.0 にクリップされるか
+    # n_runners を 5 に上書きし、passing 8-7 の 8/5=1.6 が 1.0 にクリップされるかを確認する
     with Session(phase_c_engine) as session:
         session.query(Race).filter(Race.race_id == "R002").update({"n_runners": 5})
         session.commit()
@@ -540,7 +540,7 @@ def test_is_high_class():
 
 
 def test_horse_history_includes_class_features_sql(class_engine):
-    """SQL 版で recent_avg_class_weight / high_class_* が正しい。"""
+    """SQL 版で recent_avg_class_weight / high_class_* が正しく計算される。"""
     with Session(class_engine) as session:
         result = compute_horse_history(
             session, horse_id="H1", before_date=date(2024, 6, 15)
@@ -552,7 +552,7 @@ def test_horse_history_includes_class_features_sql(class_engine):
 
 
 def test_horse_history_class_features_cache_parity(class_engine):
-    """SQL 版と cache 版の出力が完全一致 (Q4 fields 含む)。"""
+    """SQL 版と cache 版の出力が完全に一致する (Q4 の項目を含む)。"""
     base = date(2024, 6, 15)
     with Session(class_engine) as session:
         cache = build_horse_history_cache(session)
@@ -577,7 +577,7 @@ def test_class_features_zero_for_unknown_horse(class_engine):
 
 
 def test_class_features_cutoff_excludes_future(class_engine):
-    """before_date で過去だけに絞る → G1/G3 は除外される。"""
+    """before_date で過去のレースのみに絞り込むと、G1/G3 は除外される。"""
     with Session(class_engine) as session:
         cache = build_horse_history_cache(session)
         cutoff = date(2024, 5, 28)  # RC1, RC2 のみ該当
@@ -603,7 +603,7 @@ def test_parse_margin_literals():
 
 
 def test_parse_margin_fractions():
-    # 純粋分数
+    # 分数のみ
     assert parse_margin("1/2") == pytest.approx(0.5)
     assert parse_margin("3/4") == pytest.approx(0.75)
     # 整数 + 分数
@@ -621,7 +621,7 @@ def test_parse_margin_integers():
 def test_parse_margin_invalid():
     assert parse_margin(None) is None
     assert parse_margin("") is None
-    assert parse_margin("3+ハナ") is None  # 稀少 hybrid 表記
+    assert parse_margin("3+ハナ") is None  # まれに現れる複合表記
     assert parse_margin("謎") is None
 
 
@@ -728,7 +728,7 @@ def test_phase_b_recent_avg_position_change(phase_b_engine):
 
 
 def test_phase_b_recent_passing_volatility(phase_b_engine):
-    """各 race の通過順位 std の平均 (population std)。
+    """レースごとの通過順位の標準偏差 (母標準偏差) の平均。
 
     R1: [2,2] std=0
     R2: [3,3] std=0
@@ -751,7 +751,7 @@ def test_phase_b_recent_passing_volatility(phase_b_engine):
 
 
 def test_phase_b_cache_parity(phase_b_engine):
-    """SQL 版と cache 版が完全一致 (Phase B fields 含む)。"""
+    """SQL 版と cache 版が完全に一致する (Phase B の項目を含む)。"""
     base = date(2024, 6, 15)
     with Session(phase_b_engine) as session:
         cache = build_horse_history_cache(session)
@@ -766,7 +766,7 @@ def test_phase_b_cache_parity(phase_b_engine):
 
 
 def test_phase_b_features_nan_for_unknown_horse(phase_b_engine):
-    """履歴 0 の馬は Phase B fields も NaN を返す。"""
+    """履歴が 0 件の馬は Phase B の項目も NaN を返す。"""
     with Session(phase_b_engine) as session:
         result = compute_horse_history(
             session, "UNKNOWN", before_date=date(2024, 6, 15)
@@ -779,13 +779,13 @@ def test_phase_b_features_nan_for_unknown_horse(phase_b_engine):
 
 
 def test_phase_b_no_top3_returns_nan():
-    """top-3 履歴が無いとき recent_best_margin_in_top3 は NaN。"""
+    """top-3 の履歴が無いとき recent_best_margin_in_top3 は NaN。"""
     engine = create_engine("sqlite:///:memory:", future=True)
     Base.metadata.create_all(engine)
     base = date(2024, 6, 15)
     with Session(engine) as session:
         session.add(Horse(horse_id="HX", name=None))
-        # finish=10 の race を 1 件だけ
+        # finish=10 のレースを 1 件のみ登録する
         session.add(Race(
             race_id="RX1",
             date=(base - timedelta(days=10)).isoformat(),
@@ -800,14 +800,14 @@ def test_phase_b_no_top3_returns_nan():
         result = compute_horse_history(session, "HX", before_date=base)
     assert result["recent_best_margin_in_top3"] is not None
     assert math.isnan(result["recent_best_margin_in_top3"])
-    # 他の Phase B feature はちゃんと値が入る
+    # 他の Phase B の特徴量には値が入る
     assert result["recent_avg_margin"] == pytest.approx(5.0)
     engine.dispose()
 
 
 def test_phase_b_partial_missing_data():
-    """一部 race で margin/passing/finish_time が None のとき、
-    その race だけスキップして残りで計算する。"""
+    """一部のレースで margin/passing/finish_time が None のとき、
+    そのレースのみをスキップし、残りのレースで計算する。"""
     engine = create_engine("sqlite:///:memory:", future=True)
     Base.metadata.create_all(engine)
     base = date(2024, 6, 15)
@@ -815,8 +815,8 @@ def test_phase_b_partial_missing_data():
         session.add(Horse(horse_id="HM", name=None))
         races = [
             # (race_id, days, finish, margin, time, passing)
-            ("RM1", 30, 3, "クビ", 95.0, "5-4-3"),    # 全部 OK
-            ("RM2", 20, 7, None,   None, None),       # 全 None (winner じゃない)
+            ("RM1", 30, 3, "クビ", 95.0, "5-4-3"),    # すべて有効
+            ("RM2", 20, 7, None,   None, None),       # すべて None (winner ではない)
             ("RM3", 10, 1, None,   90.0, "1-1"),      # winner: margin=None → 0
         ]
         for rid, d, _f, _m, _t, _p in races:
@@ -860,9 +860,9 @@ def test_phase_b_partial_missing_data():
 def test_all_three_paths_return_the_same_keys(rich_engine):
     """SQL 版 / cache 版 / 履歴 0 件版 のキー集合が HORSE_HISTORY_KEYS と一致する。
 
-    値が合っているかは test_cache_parity_with_sql_version が見ている。ここが見るのは
-    **キー列そのもの**で、以前はこれが 3 箇所に書き写されていた。ずれると学習と
-    推論で特徴量の列がずれる。
+    値の一致は test_cache_parity_with_sql_version で確認している。ここで確認するのは
+    **キーの一覧そのもの**で、以前は同じ一覧が 3 箇所に複製されていた。一覧が
+    食い違うと、学習と推論で特徴量の列がずれる。
     """
     expected = set(HORSE_HISTORY_KEYS)
     assert set(_empty_horse_history()) == expected

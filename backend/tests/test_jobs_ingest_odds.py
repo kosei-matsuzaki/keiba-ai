@@ -90,7 +90,7 @@ async def test_partial_resume_only_fetches_missing(engine) -> None:
 
 
 def _live_feed() -> dict[int, dict]:
-    """status="middle"（発走前ライブ）feed。単勝に人気を含む。"""
+    """status="middle"（発走前のライブオッズ）の feed。単勝には人気を含む。"""
     def wrap(odds: dict) -> dict:
         return {"status": "middle", "data": {"official_datetime": "2026-x", "odds": odds}}
 
@@ -107,7 +107,7 @@ def _live_feed() -> dict[int, dict]:
 
 
 async def test_live_ingest_stores_all_bet_types_and_returns_win_map(engine) -> None:
-    """ライブ (status=middle) でも全馬券が odds.db に保存され、type=1 由来の
+    """ライブオッズ (status=middle) でも全券種が odds.db に保存され、type=1 から取得した
     単勝オッズ・人気が返ること（出馬表 ingest が entries に反映するため）。"""
     client = FakeClient(_live_feed())
     win_map = await ingest_live_odds_for_race(client, engine, RID)
@@ -122,7 +122,7 @@ async def test_live_ingest_stores_all_bet_types_and_returns_win_map(engine) -> N
 
 
 async def test_live_ingest_overwrites_existing_no_resume_skip(engine) -> None:
-    """ライブは resume-skip せず毎回上書きして最新オッズに更新する。"""
+    """ライブ取得は resume-skip せず、毎回上書きして最新のオッズに更新する。"""
     with odds_session_scope(engine) as s:
         upsert_race_odds(s, RID, "単勝", "old", {"1": [9.9, 0.0, 9]})
 
@@ -134,29 +134,29 @@ async def test_live_ingest_overwrites_existing_no_resume_skip(engine) -> None:
 
 
 async def test_confirmed_backfill_overwrites_live_rows(engine) -> None:
-    """発走前ライブ行 (is_confirmed=0) は確定バックフィルで skip されず確定昇格する。
+    """発走前ライブ行 (is_confirmed=0) は確定バックフィルで skip されず、確定値に更新される。
 
-    これがないと、ライブで全馬券を入れたレースを後で確定 backfill が
-    resume-skip し、暫定オッズが残り続けてしまう（odds.db の確定性が壊れる）。
+    この動作がないと、ライブ取得で全券種を保存したレースを後の確定バックフィルが
+    resume-skip し、暫定オッズが残り続ける（odds.db の値が確定値だと保証できなくなる）。
     """
     from sqlalchemy import select
 
     from db.odds_db import RaceOdds
 
-    # 1) ライブで全馬券を保存（is_confirmed=0）
+    # 1) ライブ取得で全券種を保存（is_confirmed=0）
     await ingest_live_odds_for_race(FakeClient(_live_feed()), engine, RID)
     with odds_session_scope(engine) as s:
-        # 行は存在するが confirmed_only では「未取得」扱い
+        # 行は存在するが confirmed_only では「未取得」として扱う
         assert "馬連" in fetched_bet_types(s, RID)
         assert fetched_bet_types(s, RID, confirmed_only=True) == set()
 
-    # 2) 確定バックフィルは skip せず再取得して確定値で上書きする
+    # 2) 確定バックフィルは skip せずに再取得し、確定値で上書きする
     status = await _ingest_race(FakeClient(_full_feed()), engine, RID)
     assert status == "done"
 
     with odds_session_scope(engine) as s:
         rows = s.execute(select(RaceOdds).where(RaceOdds.race_id == RID)).scalars().all()
-    assert rows and all(r.is_confirmed == 1 for r in rows)  # 全行が確定に昇格
+    assert rows and all(r.is_confirmed == 1 for r in rows)  # 全行が確定済みになる
 
 
 async def test_confirmed_rows_are_resume_skipped(engine) -> None:
@@ -182,7 +182,7 @@ async def test_no_odds_writes_sentinel_and_skips_on_rerun(engine) -> None:
 
 
 async def test_live_ingest_keeps_snapshots_that_backfill_cannot_overwrite(engine) -> None:
-    """ライブ取得は snapshot を残し、確定バックフィルの後も判断時点の値が読めること。"""
+    """ライブ取得は snapshot を保存し、確定バックフィルの後も判断時点の値を取得できること。"""
     post = "2026-12-19T10:00:00+09:00"
     await ingest_live_odds_for_race(FakeClient(_live_feed()), engine, RID, post_time=post)
     await _ingest_race(FakeClient(_full_feed()), engine, RID)

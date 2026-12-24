@@ -54,12 +54,11 @@ def _cors_origins() -> list[str]:
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Startup
     engine = make_engine(db_path())
-    # 既存 DB に未適用のテーブル (alembic を ユーザー手動で apply していない
-    # ケース) を idempotent に作成する。
-    # simulation_runs などの新テーブルが無くても落ちないようにする。
+    # alembic の migration が未適用で既存 DB に無いテーブルを、idempotent に作成する。
+    # simulation_runs などの新しいテーブルが無い場合でも、エラーにならないようにする。
     Base.metadata.create_all(engine)
     app.state.engine = engine
-    # 別ファイル odds.db（confirmed/live 実オッズ）。読み取りに使う（推奨買目の実オッズ）。
+    # 別ファイルの odds.db（confirmed/live の実オッズ）。推奨買い目の実オッズの読み取りに使用する。
     odds_engine = make_odds_engine()
     init_odds_db(odds_engine)
     app.state.odds_engine = odds_engine

@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchRecommendations, type RecommendationParams } from '@/lib/api';
 
 /**
- * 推奨買目。params でこのレースだけ設定を上書きできる
- * (未指定の項目は Settings の全レース共通値が使われる)。
+ * 推奨買目。params を渡すと、このレースに限り設定を上書きできる
+ * (未指定の項目には Settings の全レース共通値を使用する)。
  */
 export function useRecommendations(
   raceId: string,

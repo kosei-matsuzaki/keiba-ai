@@ -178,7 +178,7 @@ def test_pedigree_cache_parity_known_sire_and_dam(pedigree_engine):
 
 
 def test_pedigree_cache_parity_unknown_names(pedigree_engine):
-    """Unknown / NULL sire/dam → SQL と同じ None を返す。"""
+    """不明または NULL の sire/dam には、SQL 版と同じ None を返す。"""
     base = date(2024, 6, 15)
     with Session(pedigree_engine) as session:
         cache = build_pedigree_cache(session)
@@ -193,7 +193,7 @@ def test_pedigree_cache_parity_unknown_names(pedigree_engine):
 
 
 def test_pedigree_cache_horse_to_sire_dam_lookup(pedigree_engine):
-    """horse_to_sire_dam が全ての horse を含み正しい sire/dam を返す。"""
+    """horse_to_sire_dam がすべての horse を含み、正しい sire/dam を返す。"""
     with Session(pedigree_engine) as session:
         cache = build_pedigree_cache(session)
     assert cache.horse_to_sire_dam["H001"] == ("ディープインパクト", "スターオブコジーン")

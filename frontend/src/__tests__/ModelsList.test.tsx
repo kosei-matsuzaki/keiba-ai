@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { Models } from '../routes/Models';
 import type { ModelMeta } from '../types/api';
 
-// モデル一覧・Activate・学習はモデル画面 (/models) が持つ。
+// モデル一覧・Activate・学習の操作は、モデル画面 (/models) にある。
 vi.mock('../lib/api', () => ({
   fetchMetricsSummary: vi.fn(),
   fetchThisWeekendRaces: vi.fn(),
@@ -98,24 +98,24 @@ beforeEach(() => {
 });
 
 describe('Models — モデル管理', () => {
-  it('モデル一覧を同じ画面に出す', async () => {
+  it('モデル一覧を同じ画面に表示する', async () => {
     renderModels();
     expect((await screen.findAllByText('2022-01-01/2025-01-01')).length).toBeGreaterThan(0);
     expect(screen.getByText('2022-01-01/2025-07-01')).toBeInTheDocument();
   });
 
-  it('active モデルにだけ Active バッジが付く', async () => {
+  it('active モデルにのみ Active バッジが付く', async () => {
     renderModels();
     await screen.findAllByText('Active');
     expect(screen.getAllByText('Active')).toHaveLength(1);
   });
 
-  it('行の操作は三点リーダーにまとめる (数字より操作が目立たないように)', async () => {
+  it('行の操作は三点リーダーにまとめる (操作が数値より目立たないようにするため)', async () => {
     const user = userEvent.setup();
     renderModels();
     const menus = await screen.findAllByRole('button', { name: /の操作$/ });
     expect(menus).toHaveLength(2);
-    // 畳んでいる間は操作そのものが出ていない
+    // メニューを閉じている間は、操作自体が表示されない
     expect(screen.queryByRole('menuitem', { name: 'Activate' })).not.toBeInTheDocument();
 
     await user.click(menus[1]);
@@ -124,7 +124,7 @@ describe('Models — モデル管理', () => {
     expect(screen.getByRole('menuitem', { name: '削除' })).toBeInTheDocument();
   });
 
-  it('Active な行では Activate を選べない', async () => {
+  it('Active な行では Activate を選択できない', async () => {
     const user = userEvent.setup();
     renderModels();
     const menus = await screen.findAllByRole('button', { name: /の操作$/ });
@@ -133,8 +133,8 @@ describe('Models — モデル管理', () => {
     expect(screen.getByRole('menuitem', { name: '削除' })).toBeDisabled();
   });
 
-  it('選べない理由は畳まずその場に出す', async () => {
-    // `title` に入れていたころは、押せない理由がホバーしないと分からなかった。
+  it('選択できない理由は隠さずその場に表示する', async () => {
+    // 以前は `title` に設定しており、選択できない理由がホバーしないと分からなかった。
     const user = userEvent.setup();
     renderModels();
     const menus = await screen.findAllByRole('button', { name: /の操作$/ });
@@ -142,8 +142,8 @@ describe('Models — モデル管理', () => {
     expect(screen.getByText('Active モデルは削除できません')).toBeInTheDocument();
   });
 
-  it('削除は最後にまとめ、手前に区切りを 1 本置く', async () => {
-    // 「削除」が真ん中に来た行と来ない行があると手が滑る。
+  it('削除は最後に配置し、直前に区切り線を 1 本入れる', async () => {
+    // 「削除」が途中に並ぶ行とそうでない行が混在すると、誤操作につながる。
     const user = userEvent.setup();
     renderModels();
     const menus = await screen.findAllByRole('button', { name: /の操作$/ });
@@ -153,21 +153,21 @@ describe('Models — モデル管理', () => {
     expect(screen.getByRole('separator')).toBeInTheDocument();
   });
 
-  it('キーボードだけで開いて選べる', async () => {
-    // 矢印で開く → 使える項目だけを行き来する → Esc で閉じて ⋯ にフォーカスが戻る。
+  it('キーボードのみで開いて選択できる', async () => {
+    // 矢印キーで開く → 有効な項目の間のみを移動する → Esc で閉じ、⋯ にフォーカスが戻る。
     const user = userEvent.setup();
     renderModels();
     const menus = await screen.findAllByRole('button', { name: /の操作$/ });
     menus[0].focus();
     await user.keyboard('{ArrowDown}');
-    // 1 行目は active なので Activate は無効。飛ばして「計測」が選ばれる。
+    // 1 行目は active のため Activate は無効。Activate を飛ばして「計測」が選択される。
     expect(screen.getByRole('menuitem', { name: '計測' })).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menuitem', { name: '計測' })).not.toBeInTheDocument();
     expect(menus[0]).toHaveFocus();
   });
 
-  it('Activate を押すと切り替え API を呼ぶ', async () => {
+  it('Activate を押すと切り替え API を呼び出す', async () => {
     const user = userEvent.setup();
     renderModels();
     const menus = await screen.findAllByRole('button', { name: /の操作$/ });
@@ -178,13 +178,13 @@ describe('Models — モデル管理', () => {
     });
   });
 
-  it('学習ボタンと ID 詰めボタンを同じ画面に持つ', async () => {
+  it('学習ボタンと「ID を詰める」ボタンを同じ画面に表示する', async () => {
     renderModels();
     expect(await screen.findByRole('button', { name: 'ID を詰める' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /再学習/ })).toBeInTheDocument();
   });
 
-  it('「計測」で実運用の賭けルールの測り直しを投げる (未算出を埋める手段)', async () => {
+  it('「計測」で実運用の賭けルールによる再計測を実行する (未算出の値を算出する手段)', async () => {
     const user = userEvent.setup();
     renderModels();
     const menus = await screen.findAllByRole('button', { name: /の操作$/ });
@@ -203,7 +203,7 @@ describe('Models — モデル管理', () => {
     });
   });
 
-  it('一覧の取得に失敗したらエラー状態を出す', async () => {
+  it('一覧の取得に失敗したらエラー状態を表示する', async () => {
     vi.mocked(fetchModels).mockRejectedValue(new Error('network error'));
     renderModels();
     await waitFor(() => {

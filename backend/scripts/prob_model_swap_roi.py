@@ -1,23 +1,23 @@
-"""確率モデルを GBDT に替えたら、active NN の回収率はどうなるか。
+"""確率モデルを GBDT に替えたとき、active NN の回収率がどう変わるかを評価する。
 
-確率モデルは馬を選ばない。だが本番では 3 つの判断を握っていて、そこを通じて
-回収率に効く:
+確率モデルは馬を選ばない。ただし、本番では次の 3 つの判断に使用されるため、
+回収率に影響する:
 
   1. 複勝を買うか       `is_place_worth_buying(確信度, place_min_hit_prob)`
   2. 複勝を何点買うか   `points_for_confidence("複勝", 確信度)` = 5×(確信度/0.50)^2 を 1〜15
-  3. どの連系を買うか   確率モデル由来の combo 確率が `combo_min_hit_prob` を超えたもの全部
+  3. どの連系を買うか   確率モデル由来の combo 確率が `combo_min_hit_prob` を超えたものすべて
 
-**買う馬を選ぶのは active NN のまま。** ここで替えるのは確信度の出所だけ。
+**買う馬を選ぶのは active NN のまま。** ここで替えるのは確信度の出所のみ。
 
-複勝は「active が選んだ馬」に対する確率モデルの 3 着内率を確信度に使う
-(`pick_confidence` と同じ)。連系は確率モデル側が候補を出す
-(`merge_combination_sources` が単複だけ active 側を使う、と決めているため)。
+複勝は「active が選んだ馬」に対する確率モデルの 3 着内率を確信度に使用する
+(`pick_confidence` と同じ)。連系は確率モデルの候補を使用する
+(`merge_combination_sources` が active 側の候補を使用するのは単複のみのため)。
 
-連系の PL 列挙は確率上位 6 頭に絞る。下限を超える買い目が 7 位以下の馬で構成される
-ことはまず無い。払戻は payouts の実額で、combo は normalize_combo を通す。
+連系の PL 列挙は確率上位 6 頭に限定する。下限を超える買い目に 7 位以下の馬が含まれる
+ことはほとんど無い。払戻は payouts の実額で、combo は normalize_combo で正規化する。
 
 回収率は**賭け金で重みづける** (複勝は点数が確信度で変わるため、点数を無視すると
-「厚く張った買い目が外れた」ことが数字に出ない)。
+「点数の多い買い目が外れた」ことが数値に反映されない)。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.prob_model_swap_roi --races 1000
@@ -74,7 +74,7 @@ def _pl(p: list[float]) -> float:
 
 def _combos_above(probs: dict[int, float], k: int, ordered: bool,
                   floor: float) -> list[tuple[str, float]]:
-    """的中確率が下限を超える買い目すべて。本番と同じく点数の上限は持たない。"""
+    """的中確率が下限を超える買い目をすべて返す。本番と同じく点数の上限は設けない。"""
     top = sorted(probs, key=lambda h: -probs[h])[:_TOP_HORSES]
     out = []
     for c in itertools.combinations(top, k):
@@ -177,7 +177,7 @@ def main() -> int:
                 continue
             done += 1
 
-            # active が選ぶ馬 (ここは出所によらず同じ)
+            # active が選ぶ馬 (確信度の出所によらず同じ)
             top_place_horse = a.sort_values("place_prob", ascending=False).iloc[0]["horse_id"]
 
             sources = {
@@ -228,8 +228,8 @@ def main() -> int:
             if stake == 0:
                 continue
             print(f"{bet_type:8s} {label:8s} {pts:>9,.0f} {pts / done:>10.2f} {ret / stake:>8.3f}")
-    print("\n複勝は点数が確信度で変わるので、回収率は賭け金で重みづけている。"
-          "\n連系は 1 組合せ 1 点で、何点買うかは的中確率の下限が決める（本番と同じ）。")
+    print("\n複勝は点数が確信度で変わるため、回収率は賭け金で重みづけている。"
+          "\n連系は 1 組合せ 1 点で、何点買うかは的中確率の下限で決まる（本番と同じ）。")
     return 0
 
 

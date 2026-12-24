@@ -1,21 +1,21 @@
-"""連系の市場は単勝の市場より粗いか。GBDT の勝率 → Plackett-Luce と突き合わせる。
+"""連系の市場は単勝の市場より粗いか。GBDT の勝率 → Plackett-Luce で求めた確率と比較する。
 
-単勝では GBDT は市場と互角にしかならなかった (field NLL 1.9192 対 1.9206)。
-だが群衆が下手なのは組合せが多く流動性の低い市場のはずで、そこなら勝てるかもしれない
-—— というのがこの検証。控除率は連系のほうが高い (単勝 20% / 三連単 27.5%) ので、
-**勝てる幅がその差を超えないと意味がない**。
+単勝では GBDT は市場と互角にとどまった (field NLL はそれぞれ 1.9192 と 1.9206)。
+しかし、群衆の予想が不正確なのは組合せが多く流動性の低い市場のはずで、そこでは市場を
+上回れるかもしれない。これがこの検証の仮説である。控除率は連系のほうが高い
+(単勝 20% / 三連単 27.5%) ため、**市場を上回る幅がその差を超えないと意味がない**。
 
-測り方は単勝のときと同じで、**回収率ではなく確率**を見る:
+評価方法は単勝のときと同じで、回収率ではなく確率を見る:
 
     NLL = -log P(実際に当たった組合せ)
 
-モデル側は勝率から Plackett-Luce で解析的に出す。PL は全組合せで合計 1 になる
-真の分布なので正規化は要らない。市場側は 1/オッズ を全組合せで正規化する
-(控除率を割り戻す)。当たり組合せは payouts ではなく finish_position から作る
-—— payouts の combo は表記ゆれがあるうえ、ここでは 1〜3 着の馬番だけで足りる。
+モデル側は勝率から Plackett-Luce で解析的に算出する。PL は全組合せの合計が 1 になる
+確率分布であるため、正規化は必要ない。市場側は 1/オッズ を全組合せで正規化する
+(控除率を割り戻す)。当たり組合せは payouts ではなく finish_position から求める。
+payouts の combo は表記ゆれがあるうえ、ここでは 1〜3 着の馬番のみで足りるためである。
 
-ワイドと枠連は外す。ワイドは当たりが 3 通りあって単一の分布にならず、枠連は
-馬番ではなく枠番なので同じ土俵に乗らない。
+ワイドと枠連は除外する。ワイドは当たりが 3 通りあって単一の分布にならず、枠連は
+馬番ではなく枠番で表すため、同じ条件で比較できない。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.gbdt_exotic_check
@@ -41,7 +41,7 @@ from features.builder import CATEGORICAL_FEATURES, FEATURE_COLUMNS, build_traini
 log = get_logger(__name__)
 
 _EPS = 1e-12
-# 券種 -> (何頭使うか, 順序を見るか)
+# 券種 -> (対象の頭数, 順序を区別するか)
 _BET_TYPES = {
     "馬連": (2, False),
     "馬単": (2, True),
@@ -63,7 +63,7 @@ def _pl_ordered(p: list[float]) -> float:
 
 
 def _pl_combo(probs: dict[int, float], horses: tuple[int, ...], ordered: bool) -> float:
-    """当たり組合せの確率。順不同なら全順列を足す。"""
+    """当たり組合せの確率。順不同なら全順列の和とする。"""
     import itertools
 
     if ordered:
@@ -79,7 +79,7 @@ def _combo_key(horses: tuple[int, ...], ordered: bool) -> str:
 
 
 def _load_odds(race_ids: list[str]) -> dict[str, dict[str, dict[str, float]]]:
-    """{race_id: {bet_type: {combo: odds}}}。無い race_id はキーを持たない。"""
+    """{race_id: {bet_type: {combo: odds}}}。オッズのない race_id はキーを持たない。"""
     con = sqlite3.connect(f"file:{odds_db_path()}?mode=ro", uri=True)
     out: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
     want = set(_BET_TYPES)
@@ -160,7 +160,7 @@ def main() -> int:
             continue
         top = g.nsmallest(3, "finish_position")
         if len(top) < 3 or top["finish_position"].tolist() != [1.0, 2.0, 3.0]:
-            continue  # 同着・着順欠損は外す
+            continue  # 同着・着順欠損は除外する
         order = tuple(int(x) for x in top["post_position"])
         probs = {int(r.post_position): float(r.p_win) for r in g.itertuples()}
         if len(probs) < 3:
@@ -191,8 +191,8 @@ def main() -> int:
         print(f"{bet_type:8s} {len(v):>7,} {model:>9.4f} {market:>9.4f} "
               f"{model - market:>+8.4f} {takeout[bet_type]:>7}")
     print(
-        "\n差が負なら GBDT の確率が市場より正しい。**負であることに加えて、"
-        "\n単勝で測った差 (-0.0014) より大きくないと「連系のほうが粗い」とは言えない。**"
+        "\n差が負なら、GBDT の確率は市場より正確である。ただし、負であることに加えて、"
+        "\n差の大きさが単勝で計測した差 (-0.0014) を上回らないと「連系のほうが粗い」とはいえない。"
     )
     return 0
 

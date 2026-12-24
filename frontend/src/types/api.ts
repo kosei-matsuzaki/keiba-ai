@@ -38,7 +38,7 @@ export interface RaceSummary {
   name: string | null;
 }
 
-/** 確定払戻 1 行 (100 円あたり)。答え合わせで推奨買目と突き合わせる。 */
+/** 確定払戻 1 行 (100 円あたり)。答え合わせで推奨買い目と照合する。 */
 export interface PayoutEntry {
   bet_type: string;
   combo: string;
@@ -88,7 +88,7 @@ export interface CombinationPredictions {
   sanrentan: CombinationPrediction[];  // 三連単
 }
 
-/** このレースについて手元にどれだけ情報があるか。新馬戦は履歴特徴が全滅する。 */
+/** このレースの予想に使用できる情報の量。新馬戦では履歴特徴を一切使用できない。 */
 export interface RaceInfoCoverage {
   n_runners: number;
   n_debut: number;
@@ -105,25 +105,25 @@ export interface PredictionResponse {
   info_coverage?: RaceInfoCoverage | null;
 }
 
-/** カレンダーのセルに出す重賞 1 本分。 */
+/** カレンダーのセルに表示する重賞 1 レース分。 */
 export interface GradedRace {
   race_id: string;
   name: string;
-  /** G1 / G2 / G3 / 重賞。格が読めないと重みが分からないので必ず添える。 */
+  /** G1 / G2 / G3 / 重賞。格が分からないと重要度を判断できないため、必ず含める。 */
   race_class: string;
   course: string;
 }
 
-/** GET /api/races/calendar — カレンダー 1 日分の取込状況。 */
+/** GET /api/races/calendar — カレンダー 1 日分の取り込み状況。 */
 export interface CalendarDay {
   date: string;
   /** 取り込んだレース数。 */
   race_count: number;
-  /** 着順が確定しているレース数。0 なら出馬表だけ取れている状態。 */
+  /** 着順が確定しているレース数。0 なら出馬表のみ取り込み済みの状態。 */
   result_count: number;
   courses: string[];
-  /** その日の G3 以上。格上から並び、同格は race_id 順 = 開催場コード →
-   *  レース番号 (レース番号順ではない)。無い日は空。 */
+  /** その日の G3 以上。格の高い順に並び、同格は race_id 順 = 開催場コード →
+   *  レース番号 (レース番号順ではない)。該当するレースが無い日は空。 */
   graded: GradedRace[];
   highlight_race_id: string | null;
   highlight_name: string | null;
@@ -131,11 +131,11 @@ export interface CalendarDay {
 }
 
 export interface CalendarResponse {
-  /** 1 レース以上ある日だけが入る。含まれない日 = 未取得。 */
+  /** 1 レース以上ある日のみを含む。含まれない日は未取得。 */
   days: CalendarDay[];
 }
 
-/** GET /api/races/coverage — 取込済みデータ全体の状況。 */
+/** GET /api/races/coverage — 取り込み済みデータ全体の状況。 */
 export interface DataCoverage {
   first_date: string | null;
   last_date: string | null;
@@ -179,7 +179,7 @@ export interface MetricsSummary {
   market_log_loss: number | null;
   n_races: number | null;
   model_id: number | null;
-  /** 'backtest'（実運用の賭けルールで実測）か 'training'（学習時）か。**ラベルが変わる** */
+  /** 'backtest'（実運用の賭けルールで実測）か 'training'（学習時）か。**値により画面のラベルが変わる** */
   source: 'backtest' | 'training' | null;
   eval_start: string | null;
   eval_end: string | null;
@@ -241,7 +241,7 @@ export interface JobInfo {
   started_at: string;
   finished_at: string | null;
   error: string | null;
-  /** 完了時の結果 payload。simulation の場合 { run_id: number } が入る。 */
+  /** 完了時の結果 payload。simulation の場合は { run_id: number }。 */
   result?: Record<string, unknown> | null;
 }
 
@@ -270,12 +270,12 @@ export interface ScraperRunRequest {
 export interface ScraperRunShutubaRequest {
   /** YYYY-MM-DD。race_ids 未指定時は必須。両方指定時は race_ids 優先。 */
   date?: string;
-  /** 12 桁 race_id のリスト。指定時は calendar fetch を skip。 */
+  /** 12 桁 race_id のリスト。指定時はカレンダーの取得を省略する。 */
   race_ids?: string[];
   limit?: number;
 }
 
-/** POST /api/scraper/run_results — 期間内の確定レース（結果＋確定オッズ）を未取得分だけ取込。 */
+/** POST /api/scraper/run_results — 期間内の確定レース（結果と確定オッズ）のうち、未取得分のみを取り込む。 */
 export interface ScraperRunResultsRequest {
   /** 開始日 YYYY-MM-DD（to とセットで指定）。 */
   from?: string;
@@ -294,16 +294,16 @@ export interface SettingsResponse {
   night_min_seconds: number;
   win_min_odds: number;
   scraper_stopped: boolean;
-  /** 1 レースに使ってよい上限 (円)。使い切らなくてよい。 */
+  /** 1 レースに使用できる上限 (円)。使い切る必要はない。 */
   race_budget: number;
   /**
-   * 確率モデル（proper scoring rule で学習）のディレクトリ。data/ からの相対でも可。
-   * 設定すると複勝の確信度フィルタと連系の確率がこのモデル由来になる。null で無効。
+   * 確率モデル（proper scoring rule で学習）のディレクトリ。data/ からの相対パスでも可。
+   * 設定すると、複勝の確信度フィルタと連系の確率にこのモデルを使用する。null で無効。
    */
   probability_model_path: string | null;
-  /** 複勝を買う下限。確率モデルが本命に付けた 3 着内率 */
+  /** 複勝を買う下限。確率モデルが算出した、本命の 3 着内率で指定する */
   place_min_hit_prob: number;
-  /** 連系を買う確信度の下限 (券種ごと)。線を超えた買い目だけを買う。 */
+  /** 連系を買う確信度の下限 (券種ごと)。下限を超えた買い目のみを買う。 */
   combo_min_hit_prob: Record<string, number>;
 }
 
@@ -325,7 +325,7 @@ export interface SettingsUpdate {
 /**
  * est_odds の出所:
  *   confirmed = payouts / entries.odds_win 由来の確定値
- *   scraped   = odds.db に取り込んだ実市場オッズ（全 combo 確定オッズ）
+ *   scraped   = odds.db に取り込んだ実市場オッズ（全 combo の確定オッズ）
  *   implied   = 単勝オッズから Plackett-Luce で推定した値
  *   unknown   = 推定不能（est_odds は null）
  */
@@ -336,21 +336,21 @@ export interface RecommendationCandidate {
   combo: string;
   pattern: string;
   /**
-   * 画面「確信度」。その買い目が当たる確率で、買う順序を決める値。券種をまたいで
-   * 同じ意味 (単勝=1着 / 複勝=3着以内 / 連系=組合せ的中)。単複は active の確率。
+   * 画面の「確信度」。その買い目が当たる確率で、買う順序の決定に使用する。意味は全券種で
+   * 共通 (単勝=1着 / 複勝=3着以内 / 連系=組合せ的中)。単複は active の確率。
    */
   confidence: number;
   /**
-   * 画面「確率モデル」。上と同じ量を確率専用モデルが答えたもの。複勝を買うかと
-   * 厚みはこちらで決める。連系は confidence と同値。確率モデル未設定なら null。
+   * 画面の「確率モデル」。confidence と同じ確率を、確率専用モデルで算出した値。複勝を
+   * 買うかどうかと点数はこの値で決まる。連系は confidence と同値。確率モデル未設定なら null。
    */
   probability_model_confidence?: number | null;
-  /** 推定込みのオッズ。確定オッズが取れなければ単勝由来の推定値。 */
+  /** 推定値を含むオッズ。確定オッズを取得できなければ、単勝オッズから推定した値。 */
   est_odds: number | null;
   /**
    * est_odds の出所。UI でバッジ表示する。
    * 古い API レスポンスとの互換性のため optional だが、
-   * 新サーバは必ず "confirmed" / "implied" / "unknown" のいずれかを返す。
+   * 現行のサーバは必ず "confirmed" / "implied" / "unknown" のいずれかを返す。
    */
   est_odds_source?: EstOddsSource;
   /** 期待値 = confidence × est_odds。est_odds が null の場合は null。 */
@@ -361,20 +361,20 @@ export interface RecommendationCandidate {
 
 export interface RecommendationsResponse {
   race_id: string;
-  /** このレースに使ってよい上限 (円)。 */
+  /** このレースに使用できる上限 (円)。 */
   race_budget: number;
   /** 1 点あたりの金額 (円)。賭け金は必ずこの倍数で、stake / stake_unit が点数。 */
   stake_unit?: number;
   candidates: RecommendationCandidate[];
   /**
    * 'live'    = 当日レースの市場オッズ（entries.odds_win 由来。締切前の単勝オッズ）
-   * 'past'    = 確定オッズ（payouts/entries より。外れ combo は null）
-   * 'unknown' = オッズ取得待ち or 該当データなし
+   * 'past'    = 確定オッズ（payouts/entries より。外れた combo は null）
+   * 'unknown' = オッズの取得待ち、または該当データなし
    */
   odds_source: 'live' | 'past' | 'unknown';
-  /** 確率モデルが AI の本命に与えた 3 着内率。確率モデル未設定なら null */
+  /** 確率モデルが算出した、AI の本命の 3 着内率。確率モデル未設定なら null */
   place_probability_model_confidence?: number | null;
-  /** 複勝を買う下限。上がこれ未満なら複勝は見送る */
+  /** 複勝を買う下限。上の 3 着内率がこれ未満なら複勝を見送る */
   place_confidence_threshold?: number | null;
 }
 
@@ -406,7 +406,7 @@ export interface BetComboIn {
   stake: number;
 }
 
-/** POST /api/bets/bulk — 流し/ボックス/フォーメーションを展開した複数点をまとめて登録。 */
+/** POST /api/bets/bulk — 流し/ボックス/フォーメーションを展開した複数点を一括登録する。 */
 export interface BetRecordBulkIn {
   race_id: string;
   bet_type: BetType;
@@ -497,40 +497,40 @@ export interface SimulationGroupStats {
 /** 日次の資産推移ポイント (グラフ表示用)。 */
 export interface ProfitPoint {
   date: string;       // YYYY-MM-DD
-  profit: number;     // その日の最終 race 後の累計損益 (0 スタート・マイナスあり)
+  profit: number;     // その日の最終 race 後の累計損益 (0 から開始・負の値もある)
   invested: number;   // その日の累計 stake
   payout: number;     // その日の累計 payout (整数化)
   n_bets: number;
 }
 
 export interface SimulationConditions {
-  /** 確率モデルのディレクトリ名。null なら使っていない（Active モデルだけで実行） */
+  /** 確率モデルのディレクトリ名。null なら未使用（active モデルのみで実行） */
   probability_model: string | null;
   /** 複勝を買う確信度の下限。確率モデル未使用なら null */
   place_min_confidence: number | null;
   enabled_bet_types: string[];
-  /** 1 レースに使ってよい上限 (円)。使い切る目標ではない。 */
+  /** 1 レースに使用できる上限 (円)。使い切る必要はない。 */
   race_budget: number;
   /** 連系を買う確信度の下限 (券種ごと)。 */
   combo_min_hit_prob: Record<string, number>;
-  /** 単勝を買うオッズの下限。2026-09-05 より前の run には入っていない。 */
+  /** 単勝を買うオッズの下限。2026-09-05 より前の run には値が無い。 */
   win_min_odds?: number;
-  /** 券種ごとに候補へ残した通り数。同上。 */
+  /** 券種ごとに候補として残した組合せの数。値の有無は win_min_odds と同じ。 */
   top_k_combinations?: number | null;
 }
 
 export interface SimulationResponse {
   window: { start: string | null; end: string | null };
   model_path: string;
-  /** バックテストに使ったモデル (model_runs.id)。 */
+  /** バックテストに使用したモデル (model_runs.id)。 */
   model_run_id: number | null;
-  /** 1 レースに使ってよい上限 (円)。使い切る目標ではない。 */
+  /** 1 レースに使用できる上限 (円)。使い切る必要はない。 */
   race_budget: number;
   /** 期間内の総 race 数 (stake=0 の race も含む) */
   n_races: number;
-  /** finish_position が確定して settle できた race 数 */
+  /** finish_position が確定し、精算できた race 数 */
   n_settled_races: number;
-  /** 期間終了時の累計損益 (0 スタート)。マイナスならトータル負け。 */
+  /** 期間終了時の累計損益 (0 から開始)。負の値なら期間全体で損失。 */
   final_profit: number;
   /** 期間中の累計損益の最大値。 */
   peak_profit: number;
@@ -538,28 +538,28 @@ export interface SimulationResponse {
   by_bet_type: SimulationGroupStats[];
   by_race_class: SimulationGroupStats[];
   by_course: SimulationGroupStats[];
-  /** 日次の損益推移 (date 昇順・0 スタート)。 */
+  /** 日次の損益推移 (date 昇順・0 から開始)。 */
   profit_timeseries: ProfitPoint[];
   /**
-   * この run がどの条件で走ったか。設定を変えて回し直したとき、過去の run が
-   * 何の条件だったか分からなくなるのを防ぐために保存している。
-   * 古い run（migration 0013 より前）は null = 「条件の記録なし」。
+   * この run の実行条件。設定を変えて再実行したあとも、過去の run の条件を
+   * 確認できるように保存している。
+   * 古い run（migration 0013 より前）は null で、「条件の記録なし」を表す。
    */
   conditions: SimulationConditions | null;
-  /** 期間中の累計損益の最小値 (マイナスになりうる)。 */
+  /** 期間中の累計損益の最小値 (負の値になりうる)。 */
   trough_profit: number;
-  /** 途中で止まらずに回すのに必要だった資金 (= −trough_profit)。 */
+  /** 途中で資金切れにならず、最後まで実行するために必要だった金額 (= −trough_profit)。 */
   required_capital: number;
-  /** バックエンドが自動保存した row の id。null なら未保存 (旧サーバ互換)。 */
+  /** バックエンドが自動保存した行の id。null なら未保存 (旧サーバ互換)。 */
   run_id: number | null;
 }
 
-/** 保存済みシミュレーション実行の一覧表示用 (重い json は含まない)。 */
+/** 保存済みシミュレーション実行の一覧表示用 (サイズの大きい JSON は含まない)。 */
 export interface SimulationRunSummary {
   id: number;
   /** ISO 8601 UTC */
   created_at: string;
-  /** バックテストに使ったモデル (model_runs.id)。 */
+  /** バックテストに使用したモデル (model_runs.id)。 */
   model_run_id: number | null;
   race_budget: number;
   window_start: string | null;
@@ -579,20 +579,20 @@ export interface SimulationRequest {
   start?: string;          // YYYY-MM-DD
   end?: string;            // YYYY-MM-DD
   /**
-   * 1 レースに使ってよい上限 (円)。**使い切る目標ではない。**
-   * 実際に賭ける額は複勝と連系の確信度の下限が決めるので、
+   * 1 レースに使用できる上限 (円)。**使い切る必要はない。**
+   * 実際の賭け金は複勝と連系の確信度の下限によって決まるため、
    * レースごとに変わる。RACE 画面の「使う金額」と同じ意味。
    */
   race_budget: number;
-  /** 対象モデル (model_runs.id)。未指定で active モデル。 */
+  /** 対象モデル (model_runs.id)。未指定なら active モデル。 */
   model_id?: number;
-  /** この実行だけの対象券種。未指定なら設定値 (RACE 画面と同じ意味)。 */
+  /** この実行に限り適用する対象券種。未指定なら設定値 (RACE 画面と同じ意味)。 */
   bet_types?: string[];
 }
 
 // ── 馬の過去走 ────────────────────────────────────────────────────────────────
 
-/** 出走馬一覧から引く「このレースより前」の 1 走。 */
+/** 出走馬一覧から取得する「このレースより前」の 1 走。 */
 export interface HorsePastRun {
   race_id: string;
   date: string;
@@ -620,7 +620,7 @@ export interface HorsePastRun {
 
 export interface HorseHistoryResponse {
   horse_id: string;
-  /** この日より厳密に前の走りだけが入る。 */
+  /** この日より前の走りのみを含む (当日は含まない)。 */
   before: string | null;
   runs: HorsePastRun[];
 }

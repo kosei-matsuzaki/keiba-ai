@@ -1,7 +1,7 @@
 """Tests for /api/horses/{horse_id}/history.
 
-出走馬一覧から「この馬は前走どうだったか」を引く API。**当日以降は返さない** —
-予想の根拠として読むものなので、特徴量側 (features/builder.py) と同じ制約を持つ。
+出走馬一覧から、その馬の過去の成績を取得する API。**当日以降の成績は返さない。**
+予想の根拠として参照するため、特徴量 (features/builder.py) と同じ制約を設けている。
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def test_history_returns_runs_newest_first(app_with_temp_db: FastAPI, tmp_path: 
 def test_history_excludes_the_race_day_itself(
     app_with_temp_db: FastAPI, tmp_path: Path
 ) -> None:
-    """**同じ日は返さない。** 当日の結果は「前走までの成績」ではない。"""
+    """**同じ日のレースは返さない。** 当日の結果は「前走までの成績」に含まれない。"""
     from core.paths import db_path
     from db.session import make_engine, session_scope
 
@@ -106,7 +106,7 @@ def test_history_limit(app_with_temp_db: FastAPI, tmp_path: Path) -> None:
 
 
 def test_history_unknown_horse_is_empty(app_with_temp_db: FastAPI, tmp_path: Path) -> None:
-    """未知の馬でも 404 にしない (出走馬一覧から引くので、空で返す方が扱いやすい)。"""
+    """未知の馬でも 404 にしない (出走馬一覧から取得するため、空で返す方が扱いやすい)。"""
     with _client(app_with_temp_db) as client:
         resp = client.get("/api/horses/NOPE/history")
     assert resp.status_code == 200
@@ -114,10 +114,10 @@ def test_history_unknown_horse_is_empty(app_with_temp_db: FastAPI, tmp_path: Pat
 
 
 def _seed_rivals(session: Session) -> None:
-    """R1 に H1 以外の馬を足して、上がり順位が付く状態にする。
+    """R1 に H1 以外の馬を追加し、上がりの順位が付く状態にする。
 
-    H1 の R1 での上がりは 35.0（`_seed` が 34.0 + i で入れる）。
-    ライバルを 34.5 / 35.0 / 36.0 で入れると、34.5 が 1 位、35.0 が 2 頭で
+    H1 の R1 での上がりは 35.0（`_seed` が 34.0 + i で登録する）。
+    ライバルを 34.5 / 35.0 / 36.0 で登録すると、34.5 が 1 位、35.0 が 2 頭で
     同着 2 位、36.0 が 4 位になる。
     """
     from db.models.entry import Entry
@@ -130,10 +130,10 @@ def _seed_rivals(session: Session) -> None:
 
 
 def test_agari_rank_is_within_the_race(app_with_temp_db: FastAPI, tmp_path: Path) -> None:
-    """上がりは「そのレースで何番目か」で読むもの。値だけでは色を付けられない。
+    """上がりは、そのレースで何番目かによって評価する。値のみでは色分けできない。
 
-    同じ 33.8 でも高速馬場なら平凡、時計のかかる馬場なら最速なので、
-    順位はレース内の他馬と比べて出す。
+    同じ 33.8 でも、高速馬場では平凡、時計のかかる馬場では最速になるため、
+    順位はレース内の他馬と比較して算出する。
     """
     from core.paths import db_path
     from db.session import make_engine, session_scope
@@ -148,12 +148,12 @@ def test_agari_rank_is_within_the_race(app_with_temp_db: FastAPI, tmp_path: Path
 
     # H1 の 35.0 は 34.5 に次ぐ 2 位（H3 と同着）
     assert runs["R1"]["agari_rank"] == 2
-    # R2 / R3 は H1 しか走っていないので単独 1 位
+    # R2 / R3 は H1 しか出走していないため単独 1 位
     assert runs["R2"]["agari_rank"] == 1
 
 
 def test_agari_rank_is_none_without_agari(app_with_temp_db: FastAPI, tmp_path: Path) -> None:
-    """上がりが取れていない走りには順位を付けない（無彩色で出す側の入力）。"""
+    """上がりを取得できていない出走には順位を付けない（画面では無彩色で表示する）。"""
     from core.paths import db_path
     from db.models.entry import Entry
     from db.models.horse import Horse

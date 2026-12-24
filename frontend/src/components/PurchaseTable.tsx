@@ -19,20 +19,20 @@ import { useCreateBetsBulk } from '@/hooks/useCreateBetsBulk';
 import type { BetType, RecommendationCandidate } from '@/types/api';
 
 /**
- * 買い目を **窓口で買う単位** で出す表。
+ * 買い目を **窓口で買う単位** で表示する表。
  *
  * 1 点ずつの表は「何を買うか」は分かるが、そのまま投票するには操作が多すぎる。
- * 同じ集合を流し・ボックス・フォーメーションに畳んで、1 行 = 1 回の投票操作にする。
- * 畳めない集合を畳んだことにすると**買う点数が変わる**ので、形が一致しないときは
- * 素直に「個別」として点数を出す (`lib/purchaseGroups.ts`)。
+ * 同じ集合を流し・ボックス・フォーメーションにまとめ、1 行を 1 回の投票操作とする。
+ * まとめられない集合をまとめた形で表示すると**買う点数が変わる**ため、形が一致しないときは
+ * 「個別」として点数を表示する (`lib/purchaseGroups.ts`)。
  *
- * 行を開くと 1 点ずつの明細が出る。金額の変更と単発購入はそこで行う。
+ * 行を開くと 1 点ずつの明細を表示する。金額の変更と 1 点ごとの購入はそこで行う。
  */
 interface PurchaseTableProps {
   candidates: RecommendationCandidate[];
   runners: number;
   raceId: string;
-  /** 明細行に出す購入 UI。1 点ずつ買う導線は既存のものを渡す。 */
+  /** 明細行に表示する購入 UI。1 点ずつ購入するための既存の UI を渡す。 */
   renderBuy: (candidate: RecommendationCandidate) => ReactNode;
 }
 
@@ -46,7 +46,7 @@ function HorseList({ horses, runners }: { horses: number[]; runners: number }) {
   );
 }
 
-/** 式を馬番チップで組み立てる。窓口の記入欄と同じ並びにする。 */
+/** 買い目の式を馬番チップで表示する。並びは窓口の記入欄に合わせる。 */
 function Formula({ group, runners }: { group: PurchaseGroup; runners: number }) {
   const { shape } = group;
   if (shape.kind === 'nagashi') {
@@ -89,7 +89,7 @@ export function PurchaseTable({ candidates, runners, raceId, renderBuy }: Purcha
   const [open, setOpen] = useState<Set<string>>(new Set());
   const bulk = useCreateBetsBulk();
 
-  /** 1 グループ = 1 券種なので、そのまま bulk API の 1 リクエストになる。 */
+  /** 1 グループは 1 券種なので、そのまま bulk API の 1 リクエストになる。 */
   function buyGroup(group: PurchaseGroup) {
     bulk.mutate({
       race_id: raceId,
@@ -155,7 +155,7 @@ export function PurchaseTable({ candidates, runners, raceId, renderBuy }: Purcha
                 <TableCell className="text-right tabular-nums">
                   {formatYen(g.totalStake)}
                 </TableCell>
-                {/* 行クリックは開閉なので、購入は伝播を止める */}
+                {/* 行のクリックは開閉に使用するため、購入ボタンではイベントの伝播を止める */}
                 <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                   <Button
                     size="sm"
@@ -179,13 +179,13 @@ export function PurchaseTable({ candidates, runners, raceId, renderBuy }: Purcha
                               <TableHead>組合せ</TableHead>
                               <TableHead
                                 className="text-right"
-                                title="その組合せが当たる確率。買う順序はこれで決めている"
+                                title="その組合せが当たる確率。買う順序はこの値で決まる"
                               >
                                 確信度
                               </TableHead>
                               <TableHead
                                 className="text-right"
-                                title="連系の確信度は確率モデルが直接出しているので、左と同じ数字"
+                                title="連系の確信度は確率モデルが直接算出しているため、左の列と同じ値"
                               >
                                 確率モデル
                               </TableHead>
@@ -253,7 +253,7 @@ export function PurchaseTable({ candidates, runners, raceId, renderBuy }: Purcha
           className="ml-auto h-7"
           disabled={bulk.isPending || groups.length === 0}
           onClick={buyAll}
-          title="表示されている買い目をすべて購入記録に入れます"
+          title="表示されている買い目をすべて購入記録に登録します"
         >
           {bulk.isPending ? '記録中…' : `全部買う (${formatYen(total)})`}
         </Button>

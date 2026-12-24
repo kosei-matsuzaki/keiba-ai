@@ -44,7 +44,7 @@ class TestArimaKinen:
         assert parsed.name == "有馬記念"
 
     def test_race_class_is_g1(self, arima_html):
-        """smalltxt に "G1" があるので race_class="G1" になること。"""
+        """smalltxt に "G1" があるため、race_class="G1" になること。"""
         parsed = parse_race_result(arima_html, "202412220601")
         assert parsed.race_class == "G1"
 
@@ -96,7 +96,7 @@ def legacy_html() -> str:
 
 class TestLegacyFixture:
     def test_race_class_g1(self, legacy_html):
-        """旧 RaceData02 形式でも race_class="G1" が抽出できること。"""
+        """旧 RaceData02 形式でも race_class="G1" を抽出できること。"""
         parsed = parse_race_result(legacy_html, "202406010101")
         assert parsed.race_class == "G1"
 
@@ -109,22 +109,22 @@ class TestLegacyFixture:
         assert parsed.distance == 2400
 
 
-# ── Roman numeral 正規化テスト ───────────────────────────────────────────────
+# ── ローマ数字の正規化テスト ───────────────────────────────────────────────
 
 class TestRomanNumeralNormalization:
-    """h1 にローマ数字 GIII / GII / GI が含まれる graded race の正規化検証。
+    """h1 にローマ数字 GIII / GII / GI が含まれる重賞の正規化を検証する。
 
-    実 db.netkeiba 結果ページではグレード表記が `<h1>第29回プロキオン
-    ステークス(GIII)</h1>` のように Roman numeral で書かれており、
-    Unicode 全角ローマ数字 (GⅢ / GⅡ / GⅠ) を期待する旧 regex では
-    マッチせず "OP" に誤分類されていた回帰防止。
+    db.netkeiba の実際の結果ページでは、グレードが `<h1>第29回プロキオン
+    ステークス(GIII)</h1>` のように英字のローマ数字で表記される。
+    Unicode 全角ローマ数字 (GⅢ / GⅡ / GⅠ) を想定した旧正規表現では
+    マッチせず、"OP" に誤分類されていたため、その再発を防ぐ。
     """
 
     @staticmethod
     def _build_html(h1_text: str) -> str:
-        # _parse_entries は table の存在を必須要件とする (実 netkeiba ページは
-        # 必ず table を持つため)。race_class 検証だけしたいテストでも最小の
-        # 空テーブルを置かないと ParseError で先に進めない。
+        # _parse_entries は table の存在を必須とする (実際の netkeiba のページには
+        # 必ず table があるため)。race_class のみを検証するテストでも、最小の
+        # 空テーブルがなければ ParseError が発生する。
         return f'''<!DOCTYPE html><html><head><title>test</title></head>
 <body>
 <div class="data_intro">
@@ -157,7 +157,7 @@ class TestRomanNumeralNormalization:
         assert parsed.race_class == "G1"
 
     def test_giii_does_not_match_g1(self):
-        """GIII 中の "GI" 部分が G1 に誤マッチしないこと。"""
+        """GIII に含まれる "GI" が G1 に誤マッチしないこと。"""
         html = self._build_html("テストGIII記念")
         parsed = parse_race_result(html, "202410030412")
         assert parsed.race_class == "G3"
