@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from core.config import load_settings
 from core.logging import configure_logging, get_logger
 from core.paths import db_path
+from core.tracks import is_local_race_id
 from db.base import Base
 from db.models.entry import Entry
 from db.models.horse import Horse
@@ -95,7 +96,7 @@ async def _ensure_masters(
 ) -> None:
     """Upsert horses, jockeys, trainers referenced by entries.
 
-    For new horses (no existing name in DB), additionally fetches the horse
+    For horses without detail in DB, additionally fetches the horse
     detail page and pedigree page to populate name, sex, birth_date, sire, dam.
     Fetching is best-effort: failures log a warning but do not fail the ingest.
     """
@@ -107,9 +108,14 @@ async def _ensure_masters(
         if e.horse_id and e.horse_id not in horses_seen:
             horses_seen.add(e.horse_id)
 
-            # Check whether horse already has a name to decide if detail fetch is needed.
+            # 詳細 (性別・生年月日・血統) が揃っていない馬だけ取得する。名前だけで判断すると、
+            # 出馬表や地方の交流重賞で名前だけ先に入った馬の血統が、ずっと空のままになる。
             existing = session.get(Horse, e.horse_id)
-            need_detail = client is not None and (existing is None or existing.name is None)
+            need_detail = client is not None and (
+                existing is None
+                or existing.name is None
+                or (existing.sire is None and existing.birth_date is None)
+            )
 
             horse_kwargs: dict[str, object] = {"horse_id": e.horse_id, "name": e.horse_name}
 
@@ -254,7 +260,11 @@ async def ingest_one_race_result(
             parsed.date = date_str
 
         _upsert_race(session, parsed)
-        await _ensure_masters(session, parsed, client=client)
+        # 地方の交流重賞は、中央の馬の過去走として使うだけなので、地方所属の馬の詳細
+        # (1 頭 2 ページ) までは取りに行かない。中央で走ったときに取得する。
+        await _ensure_masters(
+            session, parsed, client=None if is_local_race_id(race_id) else client
+        )
         _insert_entries(session, parsed)
         n_payouts = _upsert_payouts(session, race_id, html)
         record_scrape_log(session, result_url, "ok", cache_module.content_hash(html))
@@ -296,7 +306,7 @@ async def run_ingest(
     calendar_url = _CALENDAR_URL.format(date=date_str.replace("-", ""))
     logger.info("Fetching calendar: %s", calendar_url)
     calendar_html = await client.fetch(calendar_url, cache_max_age_hours=24)
-    # Central JRA only by default. Set KEIBA_INCLUDE_NAR=1 to also ingest 地方.
+    # 既定は中央と地方の交流重賞。KEIBA_INCLUDE_NAR=1 で地方の全レースを含める。
     include_nar = os.getenv("KEIBA_INCLUDE_NAR", "0") == "1"
     race_ids = parse_race_ids_from_calendar(calendar_html, include_nar=include_nar)
 

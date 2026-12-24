@@ -27,7 +27,7 @@ from db.models.entry import Entry
 from db.models.horse import Horse
 from db.models.jockey import Jockey
 from db.models.payout import Payout
-from db.models.race import Race
+from db.models.race import Race, is_central_race
 
 router = APIRouter()
 
@@ -95,7 +95,7 @@ def get_this_weekend_races(
     sat, sun = this_weekend_dates()
     stmt = (
         select(Race)
-        .where(Race.date.in_([sat.isoformat(), sun.isoformat()]))
+        .where(is_central_race(), Race.date.in_([sat.isoformat(), sun.isoformat()]))
         .order_by(Race.date, Race.race_id)
     )
     races = session.scalars(stmt).all()
@@ -111,7 +111,7 @@ def get_upcoming_races(
     until = (date.today() + timedelta(days=days)).isoformat()
     stmt = (
         select(Race)
-        .where(Race.date >= today, Race.date <= until)
+        .where(is_central_race(), Race.date >= today, Race.date <= until)
         .order_by(Race.date)
     )
     races = session.scalars(stmt).all()
@@ -159,7 +159,7 @@ def get_recent_races(
             )
         stmt = (
             select(Race)
-            .where(Race.date >= d_from.isoformat(), Race.date <= d_to.isoformat())
+            .where(is_central_race(), Race.date >= d_from.isoformat(), Race.date <= d_to.isoformat())
             .order_by(Race.date.desc())
             .limit(limit)
         )
@@ -168,7 +168,7 @@ def get_recent_races(
         since = (date.today() - timedelta(days=days)).isoformat()
         stmt = (
             select(Race)
-            .where(Race.date < today, Race.date >= since)
+            .where(is_central_race(), Race.date < today, Race.date >= since)
             .order_by(Race.date.desc())
             .limit(limit)
         )
@@ -198,7 +198,7 @@ def get_races_by_date(
 
     stmt = (
         select(Race)
-        .where(Race.date == target.isoformat())
+        .where(is_central_race(), Race.date == target.isoformat())
         .order_by(Race.race_id)
     )
     races = session.scalars(stmt).all()
@@ -291,7 +291,7 @@ def get_races_calendar(
 
     races = session.scalars(
         select(Race)
-        .where(Race.date >= start.isoformat(), Race.date <= end.isoformat())
+        .where(is_central_race(), Race.date >= start.isoformat(), Race.date <= end.isoformat())
         .order_by(Race.date, Race.race_id)
     ).all()
     if not races:
@@ -303,6 +303,7 @@ def get_races_calendar(
             select(Entry.race_id)
             .join(Race, Race.race_id == Entry.race_id)
             .where(
+                is_central_race(),
                 Race.date >= start.isoformat(),
                 Race.date <= end.isoformat(),
                 Entry.finish_position.is_not(None),
@@ -367,15 +368,25 @@ def get_data_coverage(
     データのある期間、レース数、そのうち結果まで取得済みのレース数を
     1 レスポンスにまとめて返す。
     """
-    first_date = session.scalar(select(func.min(Race.date)))
-    last_date = session.scalar(select(func.max(Race.date)))
-    race_count = session.scalar(select(func.count()).select_from(Race)) or 0
-    entry_count = session.scalar(select(func.count()).select_from(Entry)) or 0
+    first_date = session.scalar(select(func.min(Race.date)).where(is_central_race()))
+    last_date = session.scalar(select(func.max(Race.date)).where(is_central_race()))
+    race_count = (
+        session.scalar(select(func.count()).select_from(Race).where(is_central_race())) or 0
+    )
+    entry_count = (
+        session.scalar(
+            select(func.count())
+            .select_from(Entry)
+            .join(Race, Race.race_id == Entry.race_id)
+            .where(is_central_race())
+        )
+        or 0
+    )
     result_count = (
         session.scalar(
-            select(func.count(func.distinct(Entry.race_id))).where(
-                Entry.finish_position.is_not(None)
-            )
+            select(func.count(func.distinct(Entry.race_id)))
+            .join(Race, Race.race_id == Entry.race_id)
+            .where(is_central_race(), Entry.finish_position.is_not(None))
         )
         or 0
     )
@@ -385,7 +396,9 @@ def get_data_coverage(
     since = (date.today() - timedelta(days=span_days)).isoformat()
     recent_days_with_data = (
         session.scalar(
-            select(func.count(func.distinct(Race.date))).where(Race.date >= since)
+            select(func.count(func.distinct(Race.date))).where(
+                is_central_race(), Race.date >= since
+            )
         )
         or 0
     )

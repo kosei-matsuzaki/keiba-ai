@@ -580,7 +580,7 @@ backtest が未実行の場合に限り、学習時の指標に fallback する�
 | `KEIBA_CORS_EXTRA` | （なし） | バックエンド | 追加 CORS 許可オリジン（カンマ区切り） |
 | `KEIBA_DATA_DIR` | `<repo root>/data/` | バックエンド | データベース・モデル・settings.json の保存ルート。既定は `core/paths.py` の `_repo_root()`（`.git` を持つ階層）を基準とし、**cwd には依存しない** |
 | `KEIBA_KEEP_MISC_CACHE` | `0` | バックエンド（ingest_range） | `1` に設定すると `ingest_range` が各日完了後の `data/raw/misc/` 自動削除をスキップする。デバッグ用 opt-out フラグ |
-| `KEIBA_INCLUDE_NAR` | `0` | バックエンド（ingest） | `1` に設定すると地方競馬（NAR）のレース ID も ingest 対象に含める。デフォルトは中央（JRA）のみ |
+| `KEIBA_INCLUDE_NAR` | `0` | バックエンド（ingest） | `1` に設定すると地方競馬（NAR）の全レースも ingest 対象に含める。デフォルトは中央（JRA）と地方の交流重賞 |
 | `KEIBA_ODDS_DB` | `<data>/odds.db` | バックエンド | オッズ用データベースのパスを上書き |
 | `KEIBA_LOG_DIR` | （なし） | バックエンド | 設定するとファイルログを `<dir>/<name>-<ts>.log` に出力する（opt-in）|
 | `KEIBA_SCRAPER_STOP` | `0` | バックエンド（scraper） | `1` でスクレイピングを停止（UI / API と並ぶ 3 経路目）|

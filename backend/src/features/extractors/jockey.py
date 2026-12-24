@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from db.models.entry import Entry
-from db.models.race import Race
+from db.models.race import Race, is_central_race
 
 
 def compute_jockey_stats(
@@ -44,6 +44,7 @@ def compute_jockey_stats(
         .where(Entry.jockey_id == jockey_id)
         .where(Race.date < before_str)
         .where(Race.date >= since_str)
+        .where(is_central_race())
     )
     recent_rows = session.execute(recent_stmt).all()
 
@@ -67,6 +68,7 @@ def compute_jockey_stats(
             .where(Entry.jockey_id == jockey_id)
             .where(Race.date < before_str)
             .where(Race.course == course)
+            .where(is_central_race())
         )
         course_rows = session.execute(course_stmt).all()
         if course_rows:
@@ -117,6 +119,7 @@ def build_jockey_history_cache(session: Session) -> JockeyHistoryCache:
         )
         .join(Race, Entry.race_id == Race.race_id)
         .where(Entry.jockey_id.is_not(None))
+        .where(is_central_race())
     )
     rows = session.execute(query).all()
     df = pd.DataFrame(

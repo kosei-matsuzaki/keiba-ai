@@ -299,8 +299,8 @@ def mock_client_with_detail() -> NetkeibaClient:
 
 
 @pytest.mark.asyncio
-async def test_ingest_skips_horse_detail_when_existing_name_present(db_session):
-    """horses.name が登録済みの馬には detail/ped fetch を行わない。
+async def test_ingest_skips_horse_detail_when_detail_present(db_session):
+    """詳細まで登録済みの馬には detail/ped fetch を行わない。
 
     client.fetch の呼び出しを記録し、/horse/<id>/ と /horse/ped/<id>/ への
     リクエストが発生していないことを確認する。
@@ -324,8 +324,9 @@ async def test_ingest_skips_horse_detail_when_existing_name_present(db_session):
 
     client.fetch = recording_fetch  # type: ignore[method-assign]
 
-    # 既存馬（name 登録済み）を事前に insert
-    db_session.add(Horse(horse_id="2019105293", name="ドウデュース"))
+    # 詳細まで登録済みの馬と、出馬表で名前だけ登録された馬を事前に insert
+    db_session.add(Horse(horse_id="2019105293", name="ドウデュース", sire="ハーツクライ"))
+    db_session.add(Horse(horse_id="2019100001", name="名前だけ"))
     db_session.commit()
 
     parsed = ParsedRaceResult(
@@ -341,8 +342,13 @@ async def test_ingest_skips_horse_detail_when_existing_name_present(db_session):
 
     # detail / ped fetch が一度も発生しないこと
     assert all("/horse/" not in url for url in fetched_urls), (
-        f"Unexpected detail/ped fetch for horse with existing name: {fetched_urls}"
+        f"Unexpected detail/ped fetch for horse with existing detail: {fetched_urls}"
     )
+
+    # 名前だけの馬は取得する。飛ばすと血統がずっと空のままになる
+    parsed.entries = [ParsedEntry(race_id="R1", horse_id="2019100001", horse_name="名前だけ")]
+    await _ensure_masters(db_session, parsed, client=client)
+    assert any("2019100001" in url for url in fetched_urls)
 
 
 @pytest.mark.asyncio

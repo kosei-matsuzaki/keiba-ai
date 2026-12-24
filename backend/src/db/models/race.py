@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Integer, String
+from sqlalchemy import ColumnElement, Integer, String, and_, func, not_
 from sqlalchemy.orm import Mapped, mapped_column
 
+from core.tracks import LOCAL_CODE_MAX, LOCAL_CODE_MIN
 from db.base import Base
 
 
@@ -24,3 +25,21 @@ class Race(Base):
     payout_win: Mapped[int | None] = mapped_column(Integer)
     payout_place: Mapped[str | None] = mapped_column(String)  # JSON string
     name: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+def is_central_race() -> ColumnElement[bool]:
+    """中央のレースに絞る SQL 条件。
+
+    `races` には地方の交流重賞も入っている (馬の過去走に使うため)。**レースを対象として
+    選ぶクエリと、騎手・調教師・血統の集計には必ずこの条件を付ける。** 付けないと、
+    学習・評価・画面に地方のレースが混ざり、エラーは出ない。
+    付けないのは、馬の過去走を読むクエリだけである。
+    """
+    code = func.substr(Race.race_id, 5, 2)
+    return not_(
+        and_(
+            func.length(Race.race_id) == 12,
+            code >= LOCAL_CODE_MIN,
+            code <= LOCAL_CODE_MAX,
+        )
+    )

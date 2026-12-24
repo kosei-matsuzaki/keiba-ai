@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from db.models.entry import Entry
-from db.models.race import Race
+from db.models.race import Race, is_central_race
 
 
 def compute_trainer_stats(
@@ -36,6 +36,7 @@ def compute_trainer_stats(
         .join(Race, Entry.race_id == Race.race_id)
         .where(Entry.trainer_id == trainer_id)
         .where(Race.date < before_str)
+        .where(is_central_race())
     )
     if course is not None:
         stmt = stmt.where(Race.course == course)
@@ -78,6 +79,7 @@ def build_trainer_history_cache(session: Session) -> TrainerHistoryCache:
         )
         .join(Race, Entry.race_id == Race.race_id)
         .where(Entry.trainer_id.is_not(None))
+        .where(is_central_race())
     )
     rows = session.execute(query).all()
     df = pd.DataFrame(

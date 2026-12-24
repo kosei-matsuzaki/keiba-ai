@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from db.models.entry import Entry
 from db.models.horse import Horse
-from db.models.race import Race
+from db.models.race import Race, is_central_race
 
 
 def _progeny_win_rate(
@@ -49,6 +49,7 @@ def _progeny_win_rate(
         .join(Race, Race.race_id == Entry.race_id)
         .where(horse_attr == name)
         .where(Race.date < before_date_str)
+        .where(is_central_race())
     )
     n_total = session.execute(base).scalar() or 0
 
@@ -144,6 +145,7 @@ def build_pedigree_cache(session: Session) -> PedigreeCache:
         .select_from(Entry)
         .join(Horse, Horse.horse_id == Entry.horse_id)
         .join(Race, Race.race_id == Entry.race_id)
+        .where(is_central_race())
     )
     rows = session.execute(query).all()
     df = pd.DataFrame(

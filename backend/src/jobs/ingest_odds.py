@@ -39,7 +39,7 @@ from sqlalchemy import select
 from core.config import load_settings
 from core.logging import configure_logging, get_logger
 from core.paths import db_path
-from db.models.race import Race
+from db.models.race import Race, is_central_race
 from db.odds_db import (
     append_odds_snapshot,
     fetched_bet_types,
@@ -95,7 +95,8 @@ def _select_race_ids(
     oldest_first: bool,
     limit: int | None,
 ) -> list[str]:
-    stmt = select(Race.race_id)
+    # オッズ API は中央専用。地方の交流重賞は対象にしない。
+    stmt = select(Race.race_id).where(is_central_race())
     if start is not None:
         stmt = stmt.where(Race.date >= start)
     if end is not None:

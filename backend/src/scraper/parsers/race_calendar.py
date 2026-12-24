@@ -26,27 +26,20 @@ import re
 from bs4 import BeautifulSoup
 
 from core.logging import get_logger
+from core.tracks import is_central_race_id
 
 logger = get_logger(__name__)
 
 _RACE_ID_RE = re.compile(r"race_id=(\d{12})")
 _RACE_PATH_RE = re.compile(r"/race/(\d{12})")
 
-# JRA 中央競馬場のトラックコード (race_id の 5-6 桁目)。
-# 11 以上は地方 (NAR/JBA): 30=門別, 35=盛岡, 36=水沢, 42=浦和, 43=船橋, 44=大井,
-# 45=川崎, 46=金沢, 47=笠松, 48=名古屋, 50=園田, 51=姫路, 54=高知, 55=佐賀 など。
-# 予測モデルは中央競馬を前提とするため、カレンダーの解析時点で地方を除外する。
-# 地方も含める場合は環境変数 KEIBA_INCLUDE_NAR=1 を設定する。
-_CENTRAL_TRACK_CODES = frozenset({"01", "02", "03", "04", "05", "06", "07", "08", "09", "10"})
+# 地方の交流重賞の格 (一覧のレース名の末尾に "(JpnI)" の形で付く)。東京大賞典だけは
+# 国際格付けの "(GI)"。地方だけの重賞は "(重賞)" と書かれるので一致しない。
+_LOCAL_GRADED_RE = re.compile(r"\((?:Jpn|G)(?:III|II|I|[123])\)")
 
 
 class ParseError(Exception):
     pass
-
-
-def _is_central_race(race_id: str) -> bool:
-    """Return True if the race_id encodes a JRA central track (codes 01-10)."""
-    return len(race_id) >= 6 and race_id[4:6] in _CENTRAL_TRACK_CODES
 
 
 def parse_race_ids_from_calendar(
@@ -58,11 +51,12 @@ def parse_race_ids_from_calendar(
       - ?race_id=<id> query parameter
       - /race/<id>/ path segment
 
-    By default, only JRA central races are returned (track codes 01-10);
-    NAR / 地方 races are filtered out. Pass include_nar=True to keep them.
+    既定では、中央のレース (競馬場コード 01〜10) と、地方の交流重賞 (Jpn 格と、国際格の
+    東京大賞典) を返す。交流重賞は中央の馬の過去走に使うため取り込む (core/tracks.py)。
+    ほかの地方のレースも含めるときは include_nar=True を渡す。
 
     Raises:
-        ParseError: If no central race IDs could be found (likely a selector change).
+        ParseError: 返すレースが 1 件も無い場合 (セレクタの変更が疑われる)。
     """
     soup = BeautifulSoup(html, "lxml")
     race_ids: list[str] = []
@@ -78,7 +72,11 @@ def parse_race_ids_from_calendar(
         if race_id in seen:
             continue
         seen.add(race_id)
-        if not include_nar and not _is_central_race(race_id):
+        if (
+            not include_nar
+            and not is_central_race_id(race_id)
+            and not _LOCAL_GRADED_RE.search(a.get("title") or a.get_text(strip=True))
+        ):
             nar_skipped += 1
             continue
         race_ids.append(race_id)
@@ -89,7 +87,7 @@ def parse_race_ids_from_calendar(
         if not raise_if_empty:
             return []
         logger.error(
-            "No central race IDs found in calendar HTML — netkeiba page structure may have changed "
+            "No target race IDs found in calendar HTML — netkeiba page structure may have changed "
             "(skipped %d NAR ids)",
             nar_skipped,
         )
@@ -97,7 +95,7 @@ def parse_race_ids_from_calendar(
 
     if nar_skipped:
         logger.info(
-            "Extracted %d central race IDs from calendar (skipped %d NAR)",
+            "Extracted %d race IDs from calendar (skipped %d NAR)",
             len(race_ids),
             nar_skipped,
         )

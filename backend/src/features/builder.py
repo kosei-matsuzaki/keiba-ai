@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session
 from core.paths import data_dir
 from db.models.entry import Entry
 from db.models.horse import Horse
-from db.models.race import Race
+from db.models.race import Race, is_central_race
 from features.extractors.course import extract_race_features
 from features.extractors.horse_history import (
     HorseHistoryCache,
@@ -551,7 +551,8 @@ def _load_races_in_range(
     start_date: str | None,
     end_date: str | None,
 ) -> list[Race]:
-    stmt = select(Race).order_by(Race.date)
+    # 地方の交流重賞は馬の過去走にだけ使い、学習・評価の対象にはしない。
+    stmt = select(Race).where(is_central_race()).order_by(Race.date)
     if start_date:
         stmt = stmt.where(Race.date >= start_date)
     if end_date:

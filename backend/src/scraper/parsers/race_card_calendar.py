@@ -40,6 +40,7 @@ import re
 from bs4 import BeautifulSoup
 
 from core.logging import get_logger
+from core.tracks import is_central_race_id
 
 logger = get_logger(__name__)
 
@@ -52,17 +53,10 @@ _RACE_ID_QS_RE = re.compile(r"race_id=(\d{12})")
 # allow_empty=True 時に「開催なし」と「ページ構造の変化」を区別するために使用する。
 _RACELIST_CONTAINER_RE = re.compile(r"^RaceList_")
 
-# JRA 中央競馬場トラックコード (race_id の 5-6 桁目)
-_CENTRAL_TRACK_CODES = frozenset({"01", "02", "03", "04", "05", "06", "07", "08", "09", "10"})
 
 
 class ParseError(Exception):
     pass
-
-
-def _is_central_race(race_id: str) -> bool:
-    """Return True if race_id encodes a JRA central track (codes 01-10)."""
-    return len(race_id) >= 6 and race_id[4:6] in _CENTRAL_TRACK_CODES
 
 
 def parse_race_ids_from_card_calendar(
@@ -99,7 +93,7 @@ def parse_race_ids_from_card_calendar(
         if race_id in seen:
             continue
         seen.add(race_id)
-        if not include_nar and not _is_central_race(race_id):
+        if not include_nar and not is_central_race_id(race_id):
             nar_skipped += 1
             continue
         race_ids.append(race_id)
@@ -156,7 +150,7 @@ def parse_post_times_from_card_calendar(
                 break
         if race_id is None or race_id in out:
             continue
-        if not include_nar and not _is_central_race(race_id):
+        if not include_nar and not is_central_race_id(race_id):
             continue
         span = li.select_one(".RaceList_Itemtime")
         tm = _POST_TIME_RE.search(span.get_text()) if span is not None else None

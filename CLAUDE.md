@@ -32,6 +32,7 @@ cd frontend && pnpm build
 
 - スクレイピングのループでは `scraper/stop_flag.py` の `is_stopped()` を毎回見る。見ないと UI からも `KEIBA_SCRAPER_STOP=1` でも止められない
 - `race_id` や `horse_id` などの ID は文字列で扱う
+- `races` には地方の交流重賞も入っている。対象のレースを選ぶクエリには `is_central_race()` (`db/models/race.py`) を付ける。付けないと学習・評価・画面に地方が混ざり、エラーは出ない
 - `payouts.combo` は `1 - 10` のように空白が入り、買い目は `1-10` と書く。突き合わせるときは必ず `core.bet_types.normalize_combo` を通す。通さないと連系が全部外れになる
 
 ### 特徴量とモデル

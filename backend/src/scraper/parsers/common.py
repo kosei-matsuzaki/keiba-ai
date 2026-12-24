@@ -53,21 +53,16 @@ WEATHER_RE = re.compile(r"天候\s*[:：]\s*([^\s/]+)")
 # 長い表記 (稍重/不良) を短い表記 (良/重) より先に並べ、誤マッチを防ぐ。
 TRACK_CONDITION_RE = re.compile(r"馬場\s*[:：]\s*(稍重|不良|良|重)")
 
-# JRA トラックコード（race_id の 5-6 桁目）→ コース名
-COURSE_CODE_MAP: dict[str, str] = {
-    "01": "札幌", "02": "函館", "03": "福島", "04": "新潟", "05": "東京",
-    "06": "中山", "07": "中京", "08": "京都", "09": "阪神", "10": "小倉",
-}
-
 # ── レースクラス正規化 ────────────────────────────────────────────────────────
 
 # 英字表記のローマ数字 (GIII) / Unicode のローマ数字 (GⅢ) / 半角数字 (G3) に対応する。
 # 順序が重要: GⅢ/GIII/G3 → GⅡ/GII/G2 → GⅠ/G1 と、長い接頭辞から評価する。
-# GI(?![IV]) は、"GII"/"GIII" の先頭部分に誤マッチしないための否定先読み。
+# I(?![IV]) は、"GII"/"GIII" の先頭部分に誤マッチしないための否定先読み。
+# 地方の交流重賞は "JpnI" と表記される。中央の馬にとっては同じ格なので G1〜G3 に含める。
 _CLASS_NORM_RULES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"GⅢ|GIII|G3"), "G3"),
-    (re.compile(r"GⅡ|GII|G2"), "G2"),
-    (re.compile(r"GⅠ|G1|GI(?![IV])"), "G1"),
+    (re.compile(r"(?:G|Jpn)(?:Ⅲ|III|3)"), "G3"),
+    (re.compile(r"(?:G|Jpn)(?:Ⅱ|II|2)"), "G2"),
+    (re.compile(r"(?:G|Jpn)(?:Ⅰ|1|I(?![IV]))"), "G1"),
     (re.compile(r"Listed|\(L\)"), "Listed"),
     (re.compile(r"重賞"), "重賞"),
     (re.compile(r"未勝利"), "未勝利"),

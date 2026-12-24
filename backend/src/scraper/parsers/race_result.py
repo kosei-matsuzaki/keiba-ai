@@ -26,8 +26,8 @@ from dataclasses import dataclass, field
 from bs4 import BeautifulSoup, Tag
 
 from core.logging import get_logger
+from core.tracks import COURSE_CODE_MAP
 from scraper.parsers.common import (
-    COURSE_CODE_MAP,
     SURFACE_DIST_RE,
     WEATHER_RE,
     WEIGHT_RE,
@@ -122,7 +122,7 @@ def _parse_header(soup: BeautifulSoup, result: ParsedRaceResult, race_id: str) -
     存在しなければ旧形式の class="RaceData02" / "RaceName" にフォールバックする。
     race_class をページ全体のテキストから探すフォールバックは廃止した（"TOP" への誤マッチ防止）。
     """
-    # Course は race_id の 5-6 桁目（JRA トラックコード）から導出
+    # Course は race_id の 5-6 桁目（競馬場コード）から導出
     if len(race_id) >= 6:
         result.course = COURSE_CODE_MAP.get(race_id[4:6])
 

@@ -68,8 +68,8 @@ from dataclasses import dataclass, field
 from bs4 import BeautifulSoup, Tag
 
 from core.logging import get_logger
+from core.tracks import COURSE_CODE_MAP
 from scraper.parsers.common import (
-    COURSE_CODE_MAP,
     SURFACE_DIST_RE,
     TRACK_CONDITION_RE,
     WEATHER_RE,

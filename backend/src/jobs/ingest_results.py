@@ -33,6 +33,7 @@ from core.config import load_settings
 from core.dates import today_jst
 from core.logging import configure_logging, get_logger
 from core.paths import db_path
+from core.tracks import is_local_race_id
 from db.base import Base
 from db.models.race import Race
 from db.odds_db import init_odds_db, make_odds_engine
@@ -158,6 +159,10 @@ async def run_ingest_recent_results(
         elif status == "error":
             counters["errors"] += 1
         # "skipped" は結果を取り込み済み
+
+        # オッズ API は中央専用のため、地方の交流重賞は結果だけを取り込む。
+        if is_local_race_id(race_id):
+            continue
 
         # 2) 確定オッズ（odds.db）。終了済みレースのため API は status=result を返す。
         #    確定済みの行は _ingest_race がスキップし、ライブのみの行は確定値で上書きする。
