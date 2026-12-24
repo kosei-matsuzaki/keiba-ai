@@ -11,6 +11,7 @@
 import { HTTPError } from 'ky';
 import ky from 'ky';
 import { getApiBaseUrl } from './api-base';
+import { isRemote } from './remote';
 import type {
   CalendarResponse,
   DataCoverage,
@@ -62,7 +63,22 @@ function getClient(): Promise<ReturnType<typeof ky.create>> {
       // ky の既定タイムアウトは 10 秒。この API には SQLite の集計や推論で
       // それを超えるものがあるため、既定を 30 秒に延長する。
       // 推論系 (predictions / recommendations) はさらに個別に延長する。
-      return ky.create({ prefixUrl: `${baseUrl}/api`, retry: 0, timeout: 30_000 });
+      return ky.create({
+        prefixUrl: `${baseUrl}/api`,
+        retry: 0,
+        timeout: 30_000,
+        hooks: {
+          afterResponse: [
+            // 公開用の画面でログインの期限が切れた
+            (_request, _options, response) => {
+              if (isRemote && response.status === 401) {
+                const here = window.location.pathname + window.location.search;
+                window.location.assign(`/login?next=${encodeURIComponent(here)}`);
+              }
+            },
+          ],
+        },
+      });
     })();
   }
   return _clientPromise;
@@ -253,6 +269,7 @@ export interface BetFilterParams {
   to?: string;          // YYYY-MM-DD
   bet_type?: string;
   source?: string;      // 'recommendation' | 'manual'
+  race_ids?: string;    // カンマ区切り。一覧だけで使える
 }
 
 /**

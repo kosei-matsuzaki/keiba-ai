@@ -17,7 +17,7 @@ import { useEdgeReport } from '@/hooks/useEdge';
 import { cn } from '@/lib/cn';
 import { BET_LABEL } from '@/lib/edge';
 import { formatCount, formatPercent } from '@/lib/formatters';
-import type { EdgeBet, EdgeBetReport } from '@/types/api';
+import type { EdgeBet, EdgeBetReport, EdgeTrioReport } from '@/types/api';
 
 const signed = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${formatCount(Math.abs(Math.round(x)))}`;
 const tone = (roi: number | null) =>
@@ -41,12 +41,12 @@ export function EdgeValidation() {
       <div>
         <SectionHeading>割安度モデル</SectionHeading>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          全券種のオッズから市場の見立てを読み取り、過去走・騎手・血統などで見直して、オッズのわりに評価の低い馬を探します。
+          各馬が1着や3着以内に入る確率をオッズから求め、過去走・騎手・血統などをもとに AI が見直します。その確率に対してオッズが高い、割安な馬を探すモデルです。
           下の成績は {data.first_year}年から {data.last_date} までの {formatCount(v.races)}{' '}
           レースのもので、各年の予測にはその年より前のデータしか使っていません。
         </p>
         <p className="mt-2 max-w-3xl text-sm">
-          確定オッズを見て買えたと仮定した値です。実際に買えるのは締切前なので、その後のオッズの動きが大きいほど回収率は下がります（下の表）。
+          この成績は確定オッズを見てから買えたと仮定した値です。実際には締切前に買うため、その後のオッズの動きが大きいほど回収率は下がります（下の表）。
         </p>
         <EdgeExplainer report={data} />
       </div>
@@ -55,6 +55,56 @@ export function EdgeValidation() {
           <BetReport key={bet} bet={bet} report={v.bets[bet]} />
         ))}
       </div>
+      {data.trio && <TrioReport report={data.trio} />}
+    </section>
+  );
+}
+
+/** 三連複の成績。条件を選んだ後の年の値を並べ、まだ優位と言えないことが分かるようにする。 */
+function TrioReport({ report }: { report: EdgeTrioReport }) {
+  const rows = [
+    { label: `${report.first_year}年以降`, ...report.chosen },
+    { label: `${report.later_from}年以降のみ`, ...report.later },
+    ...report.drift
+      .filter((d) => d.sigma >= 0.1)
+      .map((d) => ({ label: `オッズが ±${Math.round(d.sigma * 100)}% ほど動く`, ...d })),
+  ];
+  return (
+    <section className="min-w-0 max-w-3xl">
+      <h3 className="text-base font-bold">三連複（試験中）</h3>
+      <p className="mt-1 text-sm text-muted-foreground">
+        AI の見立てを 3 頭の組み合わせに広げ、オッズ {report.max_odds} 倍未満で期待値が {report.rule.toFixed(2)}{' '}
+        以上の組を候補にします。条件は {report.later_from - 1}年までの成績で選びました。{report.later_from}
+        年以降の成績でも回収率が 100% を上回るとは言い切れないため、単勝・複勝の買い候補とは分けています。
+      </p>
+      <Table aria-label="三連複の成績" className="mt-3">
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-0">期間・条件</TableHead>
+            <TableHead className="text-right">点数</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">的中率</TableHead>
+            <TableHead className="text-right">回収率</TableHead>
+            <TableHead className="pr-0 text-right">95% 区間</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((r) => (
+            <TableRow key={r.label}>
+              <TableCell className="pl-0">{r.label}</TableCell>
+              <TableCell className="cell-num">{formatCount(r.bets)}</TableCell>
+              <TableCell className="cell-num hidden sm:table-cell">{formatPercent(r.hit_rate)}</TableCell>
+              <TableCell className={cn('cell-num font-bold', tone(r.roi))}>{formatPercent(r.roi)}</TableCell>
+              <TableCell className="cell-num pr-0 text-muted-foreground">
+                {r.ci ? `${formatPercent(r.ci[0], 0)}〜${formatPercent(r.ci[1], 0)}` : '—'}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <p className="mt-2 text-xs text-muted-foreground">
+        馬連・ワイド・馬単・三連単も同じ方法で検証しましたが、{report.later_from}
+        年以降の回収率が 100% に届かなかったため、候補にしていません。
+      </p>
     </section>
   );
 }
@@ -196,7 +246,7 @@ function Drift({ rows }: { rows: EdgeBetReport['drift'] }) {
       <Table aria-label="オッズのずれと回収率">
         <TableHeader>
           <TableRow>
-            <TableHead className="pl-0">買ったあとのオッズの動き</TableHead>
+            <TableHead className="pl-0">買った後のオッズの動き</TableHead>
             <TableHead className="text-right">点数</TableHead>
             <TableHead className="text-right">回収率</TableHead>
             <TableHead className="pr-0 text-right">95% 区間</TableHead>
@@ -229,9 +279,9 @@ function Drift({ rows }: { rows: EdgeBetReport['drift'] }) {
       </button>
       {open && (
         <p className="mt-1 text-xs text-muted-foreground">
-          検証では締切後の確定オッズを見て買うかどうかを決めています。実際には締切前のオッズで決めるため、
-          馬ごとにばらばらにずらして計算し直したのがこの表です。実際の動きは特定の馬に偏ることがあり、
-          どの行に近いかは発走前のオッズを記録して確かめる必要があります。
+          上の成績では、締切後の確定オッズを見て買うかどうかを決めています。実際には締切前のオッズで決めるため、
+          選ぶときのオッズを馬ごとに無作為にずらして再計算し、この表にまとめました。実際の値動きは特定の馬に偏ることもあり、
+          どの行に近い成績になるかは、発走前のオッズを記録して確認する必要があります。
         </p>
       )}
     </div>

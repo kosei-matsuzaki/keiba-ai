@@ -6,6 +6,7 @@ import { useBetBreakdown } from '@/hooks/useBetBreakdown';
 import { useBetList } from '@/hooks/useBetList';
 import { useDeleteBets } from '@/hooks/useDeleteBets';
 import { buildBetExportUrl, type BetFilterParams } from '@/lib/api';
+import { isRemote } from '@/lib/remote';
 import {
   formatDateTime,
   formatPercent,
@@ -544,15 +545,17 @@ export function Ledger() {
             <SelectItem value="manual">手動のみ</SelectItem>
           </SelectContent>
         </Select>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleCsvDownload}
-          className="ml-auto"
-        >
-          <Download className="h-4 w-4" />
-          CSV
-        </Button>
+        {!isRemote && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCsvDownload}
+            className="ml-auto"
+          >
+            <Download className="h-4 w-4" />
+            CSV
+          </Button>
+        )}
       </div>
 
       {/* KPI cards */}

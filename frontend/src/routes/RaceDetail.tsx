@@ -19,9 +19,12 @@ import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { useRecommendations } from '@/hooks/useRecommendations';
 import { useRunShutuba } from '@/hooks/useRunShutuba';
 import { formatErrorMessage, isNotFoundError, isServiceUnavailableError } from '@/lib/api';
+import { TrioList } from '@/components/TrioList';
 import { picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
 import { formatDayLabel, raceNumber, splitGrade } from '@/lib/races';
+import { clockOf } from '@/lib/raceTime';
+import { isRemote } from '@/lib/remote';
 import { toast } from '@/lib/toast';
 import type { EdgeRace, PayoutEntry, RaceDetail as Race, RaceInfoCoverage } from '@/types/api';
 
@@ -60,9 +63,11 @@ export function RaceDetail() {
           <EmptyState
             message={missing ? 'このレースは取り込まれていません' : 'レースを読み込めませんでした'}
             description={
-              missing
-                ? 'レース一覧で開催日を選ぶと、その日のレースを取り込めます。'
-                : 'API が起動しているか確かめてください。'
+              isRemote
+                ? 'ここで見られるのは、直近4開催日と、出馬表を取り込んだこの先の開催日です。'
+                : missing
+                  ? 'レース一覧で開催日を選ぶと、その日のレースを取り込めます。'
+                  : 'API が起動しているか確認してください。'
             }
           >
             <Button asChild variant="outline">
@@ -113,6 +118,7 @@ export function RaceDetail() {
           description={
             <ul className="flex flex-wrap gap-x-4">
               {[
+                race.post_time && `${clockOf(race.post_time)} 発走`,
                 race.course,
                 `${race.surface}${race.distance}m`,
                 race.track_condition && `馬場 ${race.track_condition}`,
@@ -126,7 +132,7 @@ export function RaceDetail() {
             </ul>
           }
         >
-          {hasEntries && (
+          {hasEntries && !isRemote && (
             <Button
               variant="outline"
               size="sm"
@@ -144,11 +150,17 @@ export function RaceDetail() {
       {!hasEntries ? (
         <EmptyState
           message={updating ? '出馬表を取り込んでいます' : '出馬表がまだありません'}
-          description="netkeiba から出走馬・騎手・オッズを取得します。"
+          description={
+            isRemote
+              ? '枠順が決まると表示されます。'
+              : 'netkeiba から出走馬・騎手・オッズを取得します。'
+          }
         >
-          <Button onClick={updateEntries} disabled={updating}>
-            出馬表を取り込む
-          </Button>
+          {!isRemote && (
+            <Button onClick={updateEntries} disabled={updating}>
+              出馬表を取り込む
+            </Button>
+          )}
         </EmptyState>
       ) : (
         <>
@@ -158,7 +170,7 @@ export function RaceDetail() {
             <EdgeBoard entries={race.entries} edge={edge} raceDate={race.date} />
           </section>
           {(race.payouts?.length ?? 0) > 0 && <Payouts payouts={race.payouts ?? []} />}
-          <PreviousModel race={race} />
+          {!isRemote && <PreviousModel race={race} />}
         </>
       )}
     </div>
@@ -180,6 +192,7 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
     );
   }
   const best = Math.max(...edge.runners.map((r) => viewOf(r, 'place').ev));
+  const trio = edge.trio ?? [];
   return (
     <section className="flex flex-col gap-3">
       <SectionHeading aside={<PickResult picks={picks} />}>買い候補</SectionHeading>
@@ -187,14 +200,23 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
         <PickList picks={picks} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          このレースにはありません。複勝の期待値は、いちばん高い馬でも {formatRatio(best)} です。
+          このレースに買い候補はありません。複勝の期待値は、最も高い馬でも {formatRatio(best)} です。
         </p>
       )}
       <p className="text-2xs text-muted-foreground">
         {edge.odds === 'confirmed'
-          ? '確定オッズで計算しています。発走前に見えるオッズとは違うため、当日に同じ買い方ができたとは限りません。'
-          : '発走前のオッズで計算しています。締切までにオッズが 20% ほど動く場合、過去の検証では回収率が 100% を下回りました。'}
+          ? '確定オッズで計算しています。発走前のオッズとは異なるため、当日に同じ馬を選べたとは限りません。'
+          : `${edge.odds_at ? `${clockOf(edge.odds_at)} 時点` : '発走前'}のオッズで計算しています。締切までにオッズが 20% ほど動く場合、過去の検証では回収率が 100% を下回りました。`}
       </p>
+      {trio.length > 0 && (
+        <div className="mt-2 flex flex-col gap-2">
+          <h3 className="text-sm font-bold">三連複（試験中）</h3>
+          <TrioList trio={trio} runners={edge.runners.length} />
+          <p className="text-2xs text-muted-foreground">
+            回収率が 100% を上回るとは、まだ確かめられていません。
+          </p>
+        </div>
+      )}
     </section>
   );
 }
@@ -288,7 +310,7 @@ function PreviousModel({ race }: { race: Race }) {
       </SectionHeading>
       {!requested && (
         <p className="text-sm text-muted-foreground">
-          着順の並びを学習した以前のモデルです。連系の買い目を見るときに使います。
+          着順の並びを学習した Set Transformer の予想です。連系の買い目を確認するときに使用します。
         </p>
       )}
       {requested && (

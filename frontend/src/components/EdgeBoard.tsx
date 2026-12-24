@@ -274,8 +274,8 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       </div>
       {edge && bet === 'place' && (
         <p className="mt-2 text-2xs text-muted-foreground">
-          払戻見込は、一緒に3着以内へ入りそうな馬の人気をふまえた複勝の倍率です。
-          {BET_LABEL.place}の払戻は、ほかにどの馬が来るかで変わります。
+          {BET_LABEL.place}の払戻は、一緒に3着以内に入る馬によって変わります。
+          払戻見込は、ほかの馬の人気から見込んだ倍率です。
         </p>
       )}
     </div>
@@ -370,7 +370,7 @@ function Reasons({ runner }: { runner: EdgeRunner }) {
   }
   return (
     <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs">
-      <dt className="text-muted-foreground">市場の見立てを動かした材料</dt>
+      <dt className="text-muted-foreground">市場の見立てを見直した理由</dt>
       {shown.map((r) => (
         <dd key={r.label}>
           {r.label}

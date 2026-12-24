@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/lib/toast';
 import { formatErrorMessage } from '@/lib/api';
 import { useTrainingStore } from '@/store/app';
+import { isRemote } from '@/lib/remote';
 import type { ModelMeta, TrainRequest } from '@/types/api';
 
 /**
@@ -67,6 +68,16 @@ function StatusBand({
  * 最初に表示するのは `/race` (`router.tsx` が `/` からリダイレクトする)。
  */
 export function Models() {
+  if (!isRemote) return <ManageModels />;
+  return (
+    <div className="flex flex-col gap-8 p-4 sm:p-6">
+      <PageHeader title="モデル" />
+      <EdgeValidation />
+    </div>
+  );
+}
+
+function ManageModels() {
   const summary = useMetricsSummary();
   const modelsQuery = useModels();
   const queryClient = useQueryClient();

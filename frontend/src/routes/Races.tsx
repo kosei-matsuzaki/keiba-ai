@@ -19,6 +19,8 @@ import { cn } from '@/lib/cn';
 import { picksOf, type Pick } from '@/lib/edge';
 import { formatDayLabel, groupByCourse, isGraded, raceNumber, splitGrade } from '@/lib/races';
 import type { CourseSection } from '@/lib/races';
+import { clockOf } from '@/lib/raceTime';
+import { isRemote } from '@/lib/remote';
 import type { RaceSummary } from '@/types/api';
 
 /** Today's date in YYYY-MM-DD (local time). */
@@ -70,6 +72,7 @@ function CourseColumn({
                     {label || race.race_class || 'レース名なし'}
                   </span>
                   <span className="flex gap-3 font-mono text-2xs text-muted-foreground">
+                    {race.post_time && <span>{clockOf(race.post_time)}</span>}
                     <span>
                       {race.surface}
                       {race.distance}m
@@ -180,13 +183,21 @@ export function Races() {
           <Skeleton className="h-96 w-full" />
         ) : isError ? (
           <EmptyState
-            message="レースを読み込めませんでした"
-            description="API が起動しているか確かめてください。"
+            message={isRemote ? 'この日のレースは見られません' : 'レースを読み込めませんでした'}
+            description={
+              isRemote
+                ? 'ここで見られるのは、直近4開催日と、出馬表を取り込んだこの先の開催日です。'
+                : 'API が起動しているか確認してください。'
+            }
           />
         ) : races.length === 0 ? (
           <EmptyState
             message="この日のレースはまだ取り込まれていません"
-            description="開催が無かった日か、未取得の日です。「この日のデータ」から取り込めます。"
+            description={
+              isRemote
+                ? '開催が無い日か、まだ取り込んでいない日です。'
+                : '開催が無かった日か、未取得の日です。「この日のデータ」から取り込めます。'
+            }
           />
         ) : (
           <>
@@ -208,7 +219,7 @@ export function Races() {
               ) : (
                 <p className="text-sm text-muted-foreground">
                   {(edge.data?.races.length ?? 0) > 0
-                    ? 'この日は、期待値が基準を超えた馬がいません。'
+                    ? 'この日は、期待値が基準に届いた馬はいません。'
                     : '単勝と複勝のオッズが揃っていないため、割安な馬を計算できません。'}
                 </p>
               )}
@@ -231,12 +242,16 @@ export function Races() {
       <aside className="flex min-w-0 flex-col gap-8">
         {/* 開いた日の月を表示する。日が変わって月をまたいだときは作り直す */}
         <RaceCalendar key={date.slice(0, 7)} value={date} onChange={select} />
-        <WeekendNotice onJump={select} />
-        <DayIngestPanel
-          date={date}
-          raceCount={races.length}
-          hasResults={races.length > 0 && !isPending}
-        />
+        {!isRemote && (
+          <>
+            <WeekendNotice onJump={select} />
+            <DayIngestPanel
+              date={date}
+              raceCount={races.length}
+              hasResults={races.length > 0 && !isPending}
+            />
+          </>
+        )}
         <section className="flex flex-col gap-2">
           <h2 className="text-label-ja">取り込んだデータ</h2>
           <DataCoverageBand />

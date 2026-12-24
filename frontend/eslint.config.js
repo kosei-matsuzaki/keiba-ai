@@ -6,7 +6,7 @@ import reactRefreshPlugin from 'eslint-plugin-react-refresh';
 import globals from 'globals';
 
 export default [
-  { ignores: ['dist', 'node_modules'] },
+  { ignores: ['dist', 'dist-cloud', 'node_modules'] },
   // vite.config.ts runs in Node.js — allow Node globals
   {
     files: ['vite.config.ts'],

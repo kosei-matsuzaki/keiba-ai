@@ -7,6 +7,8 @@ import { ModelDetail } from './routes/ModelDetail';
 import { Settings } from './routes/Settings';
 import { StyleGuide } from './routes/StyleGuide';
 import { Ledger } from './routes/Ledger';
+import { Buy } from './routes/Buy';
+import { isRemote } from './lib/remote';
 
 /**
  * 旧 `/races*` を `/race*` へリダイレクトする。
@@ -34,7 +36,9 @@ export const router = createBrowserRouter([
       // 最初に表示するのはレース画面。このアプリを開く目的は「その日のレースを見る」ことで、
       // モデルの成績を見るのは再学習したときだけなので、`/models` に分けている。
       // `/` に画面を割り当てず `/race` へ送るのは、**1 つの画面に URL を 2 つ持たせないため**。
-      { index: true, element: <Navigate to="/race" replace /> },
+      // 公開用の画面は買うときに開くことが多いので、買う画面から始める。
+      { index: true, element: <Navigate to={isRemote ? '/buy' : '/race'} replace /> },
+      { path: 'buy', element: <Buy /> },
       { path: 'race', element: <Races /> },
       { path: 'race/:race_id', element: <RaceDetail /> },
       // 既存ブックマーク互換: 旧 /races* /upcoming /past /ingest は /race へ
@@ -45,13 +49,17 @@ export const router = createBrowserRouter([
       { path: 'ingest', element: <Navigate to="/race" replace /> },
       // モデルの成績・一覧・学習・役割の割り当てをまとめた 1 画面
       { path: 'models', element: <Models /> },
-      { path: 'models/:model_id', element: <ModelDetail /> },
-      // Settings: 全レース共通の予想パラメータ + スクレイパー動作設定
-      { path: 'settings', element: <Settings /> },
       { path: 'ledger', element: <Ledger /> },
       // デザインルールを実物で確認する画面。毎日使う画面ではないため
       // Topbar には表示せず、docs/ui-style.md から案内する。
       { path: 'style', element: <StyleGuide /> },
+      ...(isRemote
+        ? [{ path: '*', element: <Navigate to="/buy" replace /> }]
+        : [
+            { path: 'models/:model_id', element: <ModelDetail /> },
+            // Settings: 全レース共通の予想パラメータ + スクレイパー動作設定
+            { path: 'settings', element: <Settings /> },
+          ]),
     ],
   },
 ]);

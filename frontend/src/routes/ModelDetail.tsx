@@ -135,7 +135,7 @@ export function ModelDetail() {
     <div className="flex flex-col gap-8 p-4 sm:p-6">
       <PageHeader title={title}>
         <Button variant="outline" size="sm" asChild>
-          <Link to="/">
+          <Link to="/models">
             <ArrowLeft className="mr-1.5 h-4 w-4" />
             一覧へ
           </Link>

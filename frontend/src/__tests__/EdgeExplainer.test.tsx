@@ -62,8 +62,8 @@ describe('EdgeExplainer', () => {
   it('市場の見立てと AI の見立ての違いを並べる', () => {
     open();
     const table = screen.getByRole('table', { name: '市場の見立てと AI の見立ての違い' });
-    const row = within(table).getByText('見る材料').closest('tr')!;
-    expect(within(row).getByText('オッズだけ')).toBeInTheDocument();
+    const row = within(table).getByText('使用するデータ').closest('tr')!;
+    expect(within(row).getByText('オッズのみ')).toBeInTheDocument();
     expect(within(row).getByText(/過去走・騎手/)).toBeInTheDocument();
     expect(screen.getByText(/60 倍以上は、確率のわずかな誤差/)).toBeInTheDocument();
   });

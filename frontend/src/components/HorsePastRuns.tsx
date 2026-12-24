@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchHorseHistory } from '@/lib/api';
 import { formatOdds } from '@/lib/formatters';
 import { cn } from '@/lib/cn';
+import { isRemote } from '@/lib/remote';
 
 /**
  * その馬の**このレースより前**の成績。出走馬一覧の行を開くと表示する。
@@ -60,7 +61,7 @@ export function HorsePastRuns({ horseId, before, limit = 5 }: HorsePastRunsProps
     return <p className="py-2 text-xs text-muted-foreground">過去走を読み込み中…</p>;
   }
   if (query.isError) {
-    return <p className="py-2 text-xs text-destructive">過去走を取得できませんでした</p>;
+    return <p className="py-2 text-xs text-destructive">{isRemote ? '終わったレースの過去走は、PC の画面で見られます' : '過去走を取得できませんでした'}</p>;
   }
   if (query.data.runs.length === 0) {
     return (

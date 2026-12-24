@@ -7,6 +7,10 @@ export interface HealthResponse {
   status: string;
   version: string;
   db_path: string;
+  /** PC から最後に更新された時刻。公開用の画面だけが返す。 */
+  synced_at?: string | null;
+  /** ログイン中の役割。公開用の画面だけが返す。 */
+  role?: 'admin' | 'viewer';
 }
 
 // ── Race ─────────────────────────────────────────────────────────────────────
@@ -36,6 +40,8 @@ export interface RaceSummary {
   race_class: string | null;
   n_runners: number | null;
   name: string | null;
+  /** 発走時刻 (日本時間の ISO 8601)。出馬表を取り込むまでは null。 */
+  post_time?: string | null;
 }
 
 /** 確定払戻 1 行 (100 円あたり)。答え合わせで推奨買い目と照合する。 */
@@ -661,7 +667,20 @@ export interface EdgeRace {
   source: 'walkforward' | 'model';
   variant: 'full' | 'win_place';
   odds: 'confirmed' | 'live';
+  /** 発走前のオッズの時点 (日本時間)。確定オッズなら null。 */
+  odds_at?: string | null;
   runners: EdgeRunner[];
+  /** 三連複の買い候補 (試験中)。期待値の高い順。 */
+  trio?: EdgeTrio[];
+}
+
+export interface EdgeTrio {
+  numbers: number[];
+  odds: number;
+  p: number;
+  ev: number;
+  /** 100 円あたりの払戻。外れは 0、結果が未確定なら null。 */
+  paid: number | null;
 }
 
 export interface EdgeDay {
@@ -698,6 +717,18 @@ export interface EdgeBand extends Omit<EdgeSummary, 'level'> {
   runners: number;
 }
 
+/** 三連複の検証結果。`later` は、条件を選んだ後の年だけの成績。 */
+export interface EdgeTrioReport {
+  rule: number;
+  max_odds: number;
+  first_year: number;
+  later_from: number;
+  days: number;
+  chosen: Omit<EdgeSummary, 'level'>;
+  later: Omit<EdgeSummary, 'level'>;
+  drift: (Omit<EdgeSummary, 'level'> & { sigma: number })[];
+}
+
 export interface EdgeReport {
   first_year: number;
   last_date: string;
@@ -706,6 +737,7 @@ export interface EdgeReport {
   rules: Record<EdgeBet, number>;
   methods: Record<EdgeBet, EdgeMethod[]>;
   bands: Record<EdgeBet, EdgeBand[]>;
+  trio?: EdgeTrioReport;
   variants: Record<
     'full' | 'win_place',
     {
