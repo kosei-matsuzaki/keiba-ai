@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from ai.evaluation.backtest import evaluate
 from ai.model.registry import delete_model_files, renumber_model_ids, set_active_by_id
-from ai.training.train_nn import train_nn
 from api.deps import get_job_registry, get_or_404, get_session, get_settings_store
 from api.jobs import JobRegistry
 from api.schemas import JobAccepted, ModelMeta, TrainRequest, UpdateModelRequest
@@ -213,6 +212,9 @@ async def train_model(
     registry: Annotated[JobRegistry, Depends(get_job_registry)],
 ) -> JobAccepted:
     async def _coro() -> None:
+        # torch は読み込むだけで 1GB 以上使うので、学習を始めるときに読む
+        from ai.training.train_nn import train_nn  # noqa: PLC0415
+
         await asyncio.to_thread(
             train_nn,
             train_end=body.train_end,

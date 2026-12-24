@@ -11,6 +11,10 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+# OpenBLAS はスレッドごとにメモリを確保し、既定では API だけで 1GB 以上を占める。
+# numpy が読み込まれる前に決める必要があるため、import より前に置く。
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -18,6 +22,7 @@ import db.models  # noqa: F401  Base.metadata に全モデルを登録
 from api.jobs import JobRegistry
 from api.routers import (
     bets,
+    edge,
     health,
     horses,
     jobs,
@@ -94,6 +99,7 @@ def create_app() -> FastAPI:
     application.include_router(health.router, prefix="/api")
     application.include_router(races.router, prefix="/api")
     application.include_router(horses.router, prefix="/api")
+    application.include_router(edge.router, prefix="/api")
     application.include_router(bets.router, prefix="/api")
     application.include_router(predictions.router, prefix="/api")
     application.include_router(metrics.router, prefix="/api")

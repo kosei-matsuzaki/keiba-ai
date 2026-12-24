@@ -162,7 +162,7 @@ def test_train_endpoint_returns_job_accepted(
         return {}
 
     with (
-        patch("api.routers.models.train_nn", return_value={}),
+        patch("ai.training.train_nn.train_nn", return_value={}),
         TestClient(app_with_temp_db) as client,
     ):
         resp = client.post("/api/models/train", json={})
