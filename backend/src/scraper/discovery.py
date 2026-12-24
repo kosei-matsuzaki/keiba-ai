@@ -22,11 +22,13 @@ from dataclasses import dataclass
 
 import httpx
 
-from core.config import load_settings
+from core.config import Settings, load_settings
 from core.dates import this_weekend_dates
 from scraper.parsers.race_card_calendar import ParseError as CardCalendarParseError
 from scraper.parsers.race_card_calendar import parse_race_ids_from_card_calendar
+from scraper.rate_limiter import AsyncRateLimiter
 from scraper.robots import RobotsCache
+from scraper.stop_flag import is_stopped
 
 _RACE_LIST_SUB_URL = (
     "https://race.netkeiba.com/top/race_list_sub.html?kaisai_date={date}"
@@ -53,7 +55,7 @@ _EMPTY_BODY_MESSAGE = (
 
 
 async def _fetch_race_list_sub_html(
-    kaisai_date: str, user_agent: str, robots_cache: RobotsCache
+    kaisai_date: str, settings: Settings, robots_cache: RobotsCache
 ) -> str:
     """指定日の race_list_sub.html を fetch して HTML 文字列を返す。
 
@@ -65,10 +67,13 @@ async def _fetch_race_list_sub_html(
     # robots.txt を確認する（既存の scraper と同じ方式。同期メソッドのため await は不要）
     if not robots_cache.is_allowed(url):
         raise DiscoveryError("robots.txt disallows race_list_sub URL")
+    if is_stopped():
+        raise DiscoveryError("取り込みを停止しています。再開してからもう一度お試しください。")
+    await AsyncRateLimiter(settings).acquire()
 
     try:
         async with httpx.AsyncClient(
-            headers={"User-Agent": user_agent},
+            headers={"User-Agent": settings.user_agent},
             timeout=_FETCH_TIMEOUT_SEC,
             follow_redirects=True,
         ) as http_client:
@@ -114,7 +119,7 @@ async def discover_today_race_ids(kaisai_date: str) -> list[str]:
     robots_cache = RobotsCache(settings.user_agent)
 
     html = await _fetch_race_list_sub_html(
-        kaisai_date, settings.user_agent, robots_cache
+        kaisai_date, settings, robots_cache
     )
     # 旧 JSON API の実装は場コードで絞り込まず全件を返していたため、その動作を維持する
     # (race.netkeiba.com の race_list_sub は実質 JRA のみ)
@@ -156,7 +161,7 @@ async def discover_this_weekend_race_ids(refresh: bool = False) -> WeekendDiscov
     all_ids: set[str] = set()
     for day in (this_sat, this_sun):
         html = await _fetch_race_list_sub_html(
-            day.strftime("%Y%m%d"), settings.user_agent, robots_cache
+            day.strftime("%Y%m%d"), settings, robots_cache
         )
         all_ids.update(_parse_race_ids(html, include_nar=False))
 

@@ -60,16 +60,10 @@ def test_win_min_odds_default_matches_deployment():
 
 
 def test_evaluate_callers_pass_the_settings_value():
-    """`evaluate()` を呼ぶ本番経路は win_min_odds を settings から渡すこと。
+    """backtest の CLI は、`evaluate()` に win_min_odds を settings から渡すこと。
 
-    2026-09-05 まで Dashboard の「計測」と CLI は既定の 1.1 で実行されており、
-    Settings で単勝のオッズ下限を変えても KPI のみ反映されなかった。
+    2026-09-05 まで既定の 1.1 で実行されており、設定を変えても評価に反映されなかった。
     """
-    from api.routers import models as models_router
-
-    src = inspect.getsource(models_router.evaluate_model)
-    assert "win_min_odds=bet_settings.win_min_odds" in src
-
     cli = inspect.getsource(backtest._cli)
     assert "else _bet_settings.win_min_odds" in cli
     assert "win_min_odds=win_min_odds," in cli

@@ -3,11 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   formatErrorMessage,
-  formatErrorMessageSync,
   getStatus,
   isNotFoundError,
-  isServiceUnavailableError,
-  isValidationError,
 } from '@/lib/api';
 
 function makeHTTPError(status: number, body?: unknown): HTTPError {
@@ -51,17 +48,6 @@ describe('status type guards', () => {
     expect(isNotFoundError(makeHTTPError(503))).toBe(false);
     expect(isNotFoundError(null)).toBe(false);
   });
-
-  it('isServiceUnavailableError detects 503 only', () => {
-    expect(isServiceUnavailableError(makeHTTPError(503))).toBe(true);
-    expect(isServiceUnavailableError(makeHTTPError(404))).toBe(false);
-  });
-
-  it('isValidationError detects 400 and 422', () => {
-    expect(isValidationError(makeHTTPError(400))).toBe(true);
-    expect(isValidationError(makeHTTPError(422))).toBe(true);
-    expect(isValidationError(makeHTTPError(404))).toBe(false);
-  });
 });
 
 describe('formatErrorMessage', () => {
@@ -92,15 +78,5 @@ describe('formatErrorMessage', () => {
 
   it('handles unknown', async () => {
     expect(await formatErrorMessage('weird value')).toBe('不明なエラーが発生しました');
-  });
-});
-
-describe('formatErrorMessageSync', () => {
-  it('handles known status without async', () => {
-    expect(formatErrorMessageSync(makeHTTPError(404))).toContain('見つかりません');
-  });
-
-  it('returns plain Error message', () => {
-    expect(formatErrorMessageSync(new Error('boom'))).toBe('boom');
   });
 });

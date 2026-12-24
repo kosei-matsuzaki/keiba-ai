@@ -37,6 +37,23 @@ def test_scraper_status_after_stop(api_client: TestClient) -> None:
     stop_flag.clear_stopped()
 
 
+def test_scraper_resume_clears_the_stop_flag(api_client: TestClient) -> None:
+    api_client.post("/api/scraper/stop")
+    assert api_client.post("/api/scraper/resume").json() == {"ok": True}
+    assert api_client.get("/api/scraper/status").json()["stopped"] is False
+
+
+def test_discovery_respects_the_stop_flag(api_client: TestClient) -> None:
+    api_client.post("/api/scraper/stop")
+    with (
+        patch("scraper.discovery.RobotsCache.is_allowed", return_value=True),
+        patch("httpx.AsyncClient.get") as get,
+    ):
+        resp = api_client.get("/api/scraper/discover_today_race_ids")
+    assert resp.status_code == 502
+    get.assert_not_called()
+
+
 def test_scraper_run_returns_job_accepted(api_client: TestClient) -> None:
     """POST /api/scraper/run should accept the job immediately.
 

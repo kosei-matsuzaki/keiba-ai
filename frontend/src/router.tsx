@@ -3,7 +3,6 @@ import { App } from './App';
 import { Races } from './routes/Races';
 import { RaceDetail } from './routes/RaceDetail';
 import { Models } from './routes/Models';
-import { ModelDetail } from './routes/ModelDetail';
 import { Settings } from './routes/Settings';
 import { StyleGuide } from './routes/StyleGuide';
 import { Ledger } from './routes/Ledger';
@@ -47,7 +46,6 @@ export const router = createBrowserRouter([
       { path: 'upcoming', element: <Navigate to="/race" replace /> },
       { path: 'past', element: <Navigate to="/race" replace /> },
       { path: 'ingest', element: <Navigate to="/race" replace /> },
-      // モデルの成績・一覧・学習・役割の割り当てをまとめた 1 画面
       { path: 'models', element: <Models /> },
       { path: 'ledger', element: <Ledger /> },
       // デザインルールを実物で確認する画面。毎日使う画面ではないため
@@ -56,8 +54,6 @@ export const router = createBrowserRouter([
       ...(isRemote
         ? [{ path: '*', element: <Navigate to="/buy" replace /> }]
         : [
-            { path: 'models/:model_id', element: <ModelDetail /> },
-            // Settings: 全レース共通の予想パラメータ + スクレイパー動作設定
             { path: 'settings', element: <Settings /> },
           ]),
     ],

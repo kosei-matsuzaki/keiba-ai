@@ -149,7 +149,7 @@ export function Buy() {
 
   return (
     <div className="flex max-w-3xl flex-col gap-8 p-4 sm:p-6">
-      <PageHeader title={`${formatDayLabel(date)} に買う馬券`} description={<Updated now={now} date={date} />}>
+      <PageHeader title={`${formatDayLabel(date)} の買い候補`} description={<Updated now={now} date={date} />}>
         {days.length > 1 &&
           days.map((d) => (
             <Button
@@ -177,7 +177,7 @@ export function Buy() {
             </Button>
           }
         >
-          買い候補
+          発走前のレース
         </SectionHeading>
         {loading ? (
           <Skeleton className="h-64 w-full" />
@@ -186,32 +186,32 @@ export function Buy() {
         ) : (
           <p className="text-sm text-muted-foreground">
             {ready === 0
-              ? '単勝と複勝のオッズがまだ揃っていません。発売が始まると、買い候補をここに表示します。'
-              : 'これから発走するレースに、期待値が基準に届いた馬はいません。'}
+              ? '単勝と複勝のオッズがまだ揃っていません。発売開始後に、買い候補をここに表示します。'
+              : '発走前のレースに、期待値が基準以上の馬はいません。'}
           </p>
         )}
         {!loading && ready < races.length && ready > 0 && (
           <p className="text-2xs text-muted-foreground">
-            {races.length} レースのうち {ready} レースを計算しました。残りのレースは、オッズが揃いしだい計算します。
+            {races.length} レースのうち {ready} レースを計算済みです。残りのレースは、オッズが揃った時点で計算します。
           </p>
         )}
         <p className="text-2xs text-muted-foreground">
-          オッズは締切まで動きます。過去の検証では、買い候補を選んでから締切までにオッズが 20%
-          ほど動くと、回収率は 100% を下回りました。買う前に最新のオッズを確認してください。
-          「試験中」の三連複は、回収率が 100% を上回るとは、まだ確かめられていません。
+          オッズは締切まで変動します。過去の検証では、買い候補の決定後にオッズが 20% 程度変動すると、回収率は
+          100% を下回りました。購入前に最新のオッズを確認してください。三連複は試験中です。検証では、回収率が
+          100% を上回ると言えるだけの結果はまだ得られていません。
         </p>
       </section>
 
       {closed.length > 0 && (
         <section className="flex flex-col gap-3">
-          <SectionHeading>発走したレース</SectionHeading>
+          <SectionHeading>発走済みのレース</SectionHeading>
           <ul className="flex flex-col gap-3">{closed.map(row)}</ul>
         </section>
       )}
 
       {owner && (
         <section className="flex flex-col gap-3">
-          <SectionHeading aside={<AddBetDialog />}>買った馬券</SectionHeading>
+          <SectionHeading aside={<AddBetDialog />}>購入した馬券</SectionHeading>
           <BetList bets={bets} races={races} />
         </section>
       )}
@@ -250,7 +250,7 @@ function PlanBar({
       <YenField label="1点の金額" value={plan.stake} onChange={(stake) => onChange({ stake })} />
       <YenField label="1日の予算" value={plan.budget} onChange={(budget) => onChange({ budget })} />
       <div>
-        <dt className="text-2xs text-muted-foreground">買った金額</dt>
+        <dt className="text-2xs text-muted-foreground">購入金額</dt>
         <dd className="mt-1 font-mono text-base font-bold leading-10 tabular-nums">{formatYen(spent)}</dd>
       </div>
       <div>
@@ -507,7 +507,7 @@ function BetList({ bets, races }: { bets: BetRecordOut[]; races: RaceSummary[] }
   if (bets.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        まだ記録がありません。馬券は即PATなどで購入し、購入した馬券をここに記録してください。
+        まだ記録がありません。即PATなどで馬券を購入した後、ここに記録してください。
       </p>
     );
   }

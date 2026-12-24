@@ -1,13 +1,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { stopScraper } from '@/lib/api';
+import { resumeScraper, stopScraper } from '@/lib/api';
 
-export function useScraperStop() {
+function useScraperSwitch<T>(mutationFn: () => Promise<T>) {
   const queryClient = useQueryClient();
-
   return useMutation({
-    mutationFn: stopScraper,
+    mutationFn,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['scraper', 'status'] });
+      void queryClient.invalidateQueries({ queryKey: ['scraper', 'status'] });
     },
   });
 }
+
+export const useScraperStop = () => useScraperSwitch(stopScraper);
+export const useScraperResume = () => useScraperSwitch(resumeScraper);

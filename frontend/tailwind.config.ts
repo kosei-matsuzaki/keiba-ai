@@ -49,6 +49,7 @@ export default {
           DEFAULT: 'hsl(var(--border))',
           strong: 'hsl(var(--border-strong))',
         },
+        input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
         turf: 'hsl(var(--turf))',
         destructive: {

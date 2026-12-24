@@ -5,7 +5,6 @@ import { EmptyState } from '@/components/EmptyState';
 import { InfoTip } from '@/components/InfoTip';
 import { MetricCard } from '@/components/MetricCard';
 import { PageHeader } from '@/components/PageHeader';
-import { RowActionsMenu } from '@/components/RowActionsMenu';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -380,7 +379,7 @@ function Components() {
       </div>
 
       <div className="flex flex-col gap-3">
-        <SectionHeading level={3}>InfoTip / RowActionsMenu</SectionHeading>
+        <SectionHeading level={3}>InfoTip</SectionHeading>
         <div className="flex flex-wrap items-center gap-6">
           <span className="flex items-center gap-1 text-label-ja">
             複勝的中率
@@ -389,24 +388,9 @@ function Components() {
               text="上位3頭のうち1頭以上が3着以内だった割合。実測と学習時で数え方が異なるため、出所とあわせて確認する。"
             />
           </span>
-          <RowActionsMenu
-            label="見本の操作"
-            actions={[
-              { label: 'Activate', hint: 'このモデルで買い目を決めるようにする', onSelect: () => {} },
-              { label: '計測', hint: '実運用の賭けルールで再計測する', onSelect: () => {} },
-              { label: '名称を編集', onSelect: () => {} },
-              {
-                label: '削除',
-                tone: 'destructive',
-                hint: 'Active モデルは削除できません',
-                disabled: true,
-                onSelect: () => {},
-              },
-            ]}
-          />
         </div>
         <p className="text-2xs text-muted-foreground">
-          どちらも画面の下端で開くと上向きに反転する (useAnchoredPosition)。
+          画面の下端で開くと上向きに反転する (useAnchoredPosition)。
         </p>
       </div>
     </div>

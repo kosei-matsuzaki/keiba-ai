@@ -27,30 +27,21 @@ vi.mock('../lib/api', () => ({
   fetchJob: vi.fn(),
   // App シェルはマウント時に、ウォームアップとして fetchHealth() を呼び出す (応答は待たない)
   fetchHealth: vi.fn().mockResolvedValue({ status: 'ok', version: 'test', db_path: '' }),
-  fetchMetricsSummary: vi.fn().mockResolvedValue({}),
   fetchUpcomingRaces: vi.fn().mockResolvedValue({ races: [] }),
   // UpcomingRaces (useThisWeekendRaces) が使用する
   fetchThisWeekendRaces: vi.fn().mockResolvedValue({ races: [] }),
   fetchRacesByDate: vi.fn().mockResolvedValue({ races: [] }),
   fetchRaceDetail: vi.fn().mockRejectedValue(new Error('404')),
-  fetchPredictions: vi.fn().mockRejectedValue(new Error('503')),
-  fetchRecommendations: vi.fn().mockRejectedValue(new Error('503')),
   createBet: vi.fn().mockResolvedValue({ id: 1 }),
-  fetchModels: vi.fn().mockResolvedValue([]),
-  activateModel: vi.fn().mockResolvedValue({}),
-  trainModel: vi.fn().mockResolvedValue({ job_id: 'x', status: 'accepted', started_at: '' }),
-  fetchScraperStatus: vi.fn().mockResolvedValue({ stopped: true, last_fetched_date: null, missing_dates_count: null, current_job_id: null }),
+  fetchScraperStatus: vi.fn().mockResolvedValue({ stopped: true, last_fetched_date: null, current_job_id: null }),
   runScraper: vi.fn().mockResolvedValue({ job_id: 'x', status: 'accepted', started_at: '' }),
   runShutubaScraper: vi.fn().mockResolvedValue({ job_id: 'x', status: 'accepted', started_at: '' }),
   stopScraper: vi.fn().mockResolvedValue({ stopped: true }),
-  fetchSettings: vi.fn().mockResolvedValue({ user_agent: 'Mozilla/5.0', rate_min_seconds: 3, rate_max_seconds: 10, night_min_seconds: 30, win_min_odds: 1.1, probability_model_path: null, place_min_confidence: 0.3, scraper_stopped: false,
-    race_budget: 5000,
-    stake_unit: 100, enabled_bet_types: ['単勝', '複勝'] }),
+  resumeScraper: vi.fn().mockResolvedValue({ ok: true }),
+  fetchSettings: vi.fn().mockResolvedValue({ rate_min_seconds: 3, rate_max_seconds: 6, night_min_seconds: 5 }),
   updateSettings: vi.fn().mockResolvedValue({}),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
-  formatErrorMessageSync: vi.fn().mockReturnValue('エラーが発生しました'),
   isNotFoundError: vi.fn().mockReturnValue(false),
-  isServiceUnavailableError: vi.fn().mockReturnValue(false),
 }));
 
 // Suppress console.error from React Query error boundaries during tests

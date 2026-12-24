@@ -10,7 +10,6 @@ import csv
 import datetime
 import io
 import json
-from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,8 +18,8 @@ from sqlalchemy import delete, select
 from sqlalchemy import func as sa_func
 from sqlalchemy.orm import Session
 
-from ai.model.registry import get_active
-from api.deps import get_or_404, get_session, get_settings_store
+from ai.edge.train import current_dir
+from api.deps import get_or_404, get_session
 from api.schemas import (
     BetBreakdown,
     BetBreakdownRow,
@@ -35,7 +34,6 @@ from api.schemas import (
     BetTimeseriesPoint,
 )
 from core.logging import get_logger
-from core.settings_store import SettingsStore
 from db.models.bet_record import BetRecord
 from db.models.race import Race
 from services import bet_analytics
@@ -237,43 +235,17 @@ def export_bets_csv(
         headers={"Content-Disposition": "attachment; filename=bet_records.csv"},
     )
 
-def _capture_conditions(session: Session, store: SettingsStore) -> str | None:
-    """登録時点の「買い目を左右する条件」を JSON にする。
 
-    クライアントからは受け取らず、**サーバ側で記録する**。推奨買い目を見てから記録する
-    までに設定が変わると理論上は食い違うが、クライアントから送られた値を使うより確実で、
-    実運用では両者の時間差は数秒である。
-    """
-    try:
-        settings = store.load()
-        active = get_active(session)
-        prob = settings.get("probability_model_path")
-        return json.dumps(
-            {
-                "bet_model": Path(str(active)).name if active else None,
-                "probability_model": Path(str(prob)).name if prob else None,
-                "place_min_hit_prob": (
-                    float(settings.get("place_min_hit_prob", 0.60)) if prob else None
-                ),
-                "win_min_odds": float(settings.get("win_min_odds", 1.1)),
-                # 連系を買う的中確率の下限。連系の点数はこの値で決まる。
-                "combo_min_hit_prob": settings.get("combo_min_hit_prob") or {},
-                "race_budget": int(settings.get("race_budget", 5_000)),
-            },
-            ensure_ascii=False,
-        )
-    except Exception:  # noqa: BLE001
-        # 条件を取得できない場合も、購入記録は保存する (記録自体が残らないことを避ける)
-        logger.warning("bet の実行条件を記録できませんでした", exc_info=True)
-        return None
-
+def _capture_conditions() -> str | None:
+    """登録時点で運用していたモデル。あとからモデルごとに成績を分けられるようにする。"""
+    folder = current_dir()
+    return json.dumps({"model": folder.name}) if folder else None
 
 
 @router.post("/bets", response_model=BetRecordOut, status_code=201)
 def create_bet(
     body: BetRecordIn,
     session: Annotated[Session, Depends(get_session)],
-    store: Annotated[SettingsStore, Depends(get_settings_store)],
 ) -> BetRecordOut:
     """bet_record を登録し、その場で結果との照合を試みる。
 
@@ -291,7 +263,7 @@ def create_bet(
         source=body.source,
         recommendation_id=body.recommendation_id,
         notes=body.notes,
-        conditions_json=_capture_conditions(session, store),
+        conditions_json=_capture_conditions(),
     )
     session.add(record)
     session.flush()  # id を確定させてから照合する
@@ -307,7 +279,6 @@ def create_bet(
 def create_bets_bulk(
     body: BetRecordBulkIn,
     session: Annotated[Session, Depends(get_session)],
-    store: Annotated[SettingsStore, Depends(get_settings_store)],
 ) -> BetRecordList:
     """買い方（流し / ボックス / フォーメーション）を展開した複数点をまとめて登録する。
 
@@ -319,7 +290,7 @@ def create_bets_bulk(
 
     now = _now_iso()
     # 1 回だけ取得して全点で共有する (同じ推奨に基づく買い目のため、条件は同一)
-    conditions = _capture_conditions(session, store)
+    conditions = _capture_conditions()
     records = [
         BetRecord(
             created_at=now,

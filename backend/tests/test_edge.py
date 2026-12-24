@@ -1,4 +1,4 @@
-"""割安度モデル (ai/edge) のテスト。"""
+"""Edge (ai/edge) のテスト。"""
 
 from __future__ import annotations
 

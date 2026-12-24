@@ -12,8 +12,18 @@ from sqlalchemy.orm import Session
 # Import all models so Base.metadata is fully populated
 import db.models  # noqa: F401
 from db.base import Base
+from scraper import rate_limiter, stop_flag
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _reset_scraper_state():
+    """取得の時刻と停止フラグはプロセスで共有されるため、テストごとに戻す。"""
+    rate_limiter._last_slot = float("-inf")
+    stop_flag.clear_stopped()
+    yield
+    stop_flag.clear_stopped()
 
 
 @pytest.fixture()

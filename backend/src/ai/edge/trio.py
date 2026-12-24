@@ -1,6 +1,6 @@
-"""三連複の割安な組。
+"""三連複の候補。
 
-1 頭ごとの見立て (``ai.edge.model``) を組の確率に広げる。各券種のオッズから求めた支持率と、
+1 頭ごとの予測 (``ai.edge.model``) を組の確率に広げる。各券種のオッズから求めた支持率と、
 3 頭に対する AI の補正の合計を、条件付きロジットで重ねる。
 
 連系 5 券種を同じ方法で検証し、後半の年でも回収率が 1.0 を上回ったのは 100 倍未満の三連複だけ
@@ -317,7 +317,7 @@ def main() -> int:
     configure_logging()
     folder = current_dir()
     if folder is None:
-        log.error("割安度モデルがまだ学習されていません。先に python -m ai.edge.train を実行してください")
+        log.error("Edge がまだ学習されていません。先に python -m ai.edge.train を実行してください")
         return 1
     trio.build(folder, workers=min(3, os.cpu_count() or 1))
     log.info("Saved trio model to %s", folder)

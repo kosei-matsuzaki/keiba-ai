@@ -48,7 +48,7 @@ export function scaleMax(values: number[]): number {
 
 /**
  * 解説の例に使う馬。1 頭が複数の役割に当てはまるときは、先の役割だけを残す。
- * `share` は単勝オッズを割合に直しただけの値 (市場の見立てに換算する前)。
+ * `share` は単勝オッズを割合に直しただけの値 (市場の予測に換算する前)。
  */
 export function exampleRunners(runners: EdgeRunner[]) {
   if (!runners.length) return [];

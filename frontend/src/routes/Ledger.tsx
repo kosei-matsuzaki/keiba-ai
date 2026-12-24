@@ -71,7 +71,7 @@ function getDateRange(preset: PeriodPreset, customFrom: string, customTo: string
 type BreakdownGroup = 'bet_type' | 'race_class' | 'month';
 
 /**
- * 内訳の切り口。**`source` は含めない。** 上の「全件 / AI推奨 / 手動」フィルタと
+ * 内訳の切り口。**`source` は含めない。** 上の「全件 / 買い候補 / 手動」フィルタと
  * 同じ軸であり、2 か所から操作できると、どちらが適用されているのか分からなくなる。
  */
 const BREAKDOWN_TABS: { value: BreakdownGroup; label: string }[] = [
@@ -278,12 +278,12 @@ function DetailTable({ params }: { params: BetFilterParams }) {
   const totalPages = Math.ceil(groups.length / PAGE_SIZE);
 
   if (isPending) return <Skeleton className="h-48 w-full" />;
-  if (isError) return <EmptyState message="明細取得に失敗しました" />;
+  if (isError) return <EmptyState message="明細を読み込めませんでした" />;
   if (items.length === 0)
     return (
       <EmptyState
         message="購入記録がありません"
-        description="「購入を記録」から、またはレース画面の推奨買目からまとめて記録できます。"
+        description="「購入を記録」ボタン、または「買う」画面の買い候補から記録できます。"
       />
     );
 
@@ -348,7 +348,7 @@ function DetailTable({ params }: { params: BetFilterParams }) {
                     {g.notes ?? ''}
                   </TableCell>
                   <TableCell className="text-2xs text-muted-foreground">
-                    {g.source === 'recommendation' ? 'AI推奨' : '手動'}
+                    {g.source === 'recommendation' ? '買い候補' : '手動'}
                   </TableCell>
                   <TableCell className="text-right">
                     <Button
@@ -432,9 +432,8 @@ function DetailTable({ params }: { params: BetFilterParams }) {
 // ── Cumulative profit chart ───────────────────────────────────────────────────
 
 /**
- * 累計損益推移。**描画は共通の `ProfitChart` が行う**ため、シミュレーションの結果と
- * 同じ見た目・同じ規則になる (購入のない日を除外する / 符号で色が変わる /
- * 0 の基準線を必ず含む)。ここでは API の応答を ProfitChart の形式に変換するのみ。
+ * 累計損益推移。描画は `ProfitChart` が行う。購入のない日を除外し、符号で色を
+ * 変え、0 の基準線を必ず含む。ここでは API の応答を ProfitChart の形式に変換するのみ。
  */
 function LedgerProfitChart({
   params,
@@ -444,7 +443,7 @@ function LedgerProfitChart({
   const { data, isPending, isError } = useBetTimeseries(params);
 
   if (isPending) return <Skeleton className="h-60 w-full" />;
-  if (isError) return <EmptyState message="チャートデータ取得に失敗しました" />;
+  if (isError) return <EmptyState message="累計損益を読み込めませんでした" />;
 
   const points = (data?.points ?? []).map((p) => ({
     date: p.date,
@@ -492,11 +491,14 @@ export function Ledger() {
     document.body.removeChild(a);
   }
 
+  // 確定した購入が無い間は、率を 0 と示さない (成績が悪いように見えるため)
+  const settled = (summaryQuery.data?.settled_bets ?? 0) > 0;
+
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6">
       <PageHeader
         title="収支台帳"
-        description="自分の購入履歴と成績管理（回収率・的中率・損益推移）"
+        description="購入した馬券の記録と、回収率・的中率・損益の推移"
       >
         <AddBetDialog />
       </PageHeader>
@@ -541,7 +543,7 @@ export function Ledger() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全件</SelectItem>
-            <SelectItem value="recommendation">推奨のみ</SelectItem>
+            <SelectItem value="recommendation">買い候補のみ</SelectItem>
             <SelectItem value="manual">手動のみ</SelectItem>
           </SelectContent>
         </Select>
@@ -566,11 +568,10 @@ export function Ledger() {
           ))}
         </div>
       ) : summaryQuery.isError ? (
-        <EmptyState message="サマリ取得に失敗しました" />
+        <EmptyState message="集計を読み込めませんでした" />
       ) : (
         /* 収支の指標は 5 つ並べる。**1 つだけでは判断できない**ためで、投資と払戻、
-           回収率と的中率はそれぞれ対で読む (的中率だけ高くても配当が小さければ負ける)。
-           並びと言い回しは、シミュレーションの結果・モデル詳細とそろえている。 */
+           回収率と的中率はそれぞれ対で読む (的中率だけ高くても配当が小さければ負ける)。 */
         <div className={"grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5"}>
           <MetricCard
             label="累計投資"
@@ -585,21 +586,21 @@ export function Ledger() {
           <MetricCard
             label="純利益"
             value={formatSignedYen(summaryQuery.data.total_profit)}
-            tone={summaryQuery.data.total_profit >= 0 ? 'positive' : 'negative'}
+            tone={settled ? (summaryQuery.data.total_profit >= 0 ? 'positive' : 'negative') : undefined}
             note="0 から始めた場合の収支"
           />
           <MetricCard
             label="回収率"
-            value={formatRatio(summaryQuery.data.payback_rate)}
-            tone={summaryQuery.data.payback_rate >= 1 ? 'positive' : 'negative'}
+            value={settled ? formatRatio(summaryQuery.data.payback_rate) : '—'}
+            tone={settled ? (summaryQuery.data.payback_rate >= 1 ? 'positive' : 'negative') : undefined}
             note="1.00 = 損益分岐点"
-            hint="払戻 ÷ 投資。控除率 20% があるので 1.0 未満は平均で負け越し。"
+            hint="払戻 ÷ 投資。1.00 を上回ると黒字、下回ると赤字です。"
           />
           <MetricCard
             label="的中率"
-            value={formatPercent(summaryQuery.data.hit_rate)}
+            value={settled ? formatPercent(summaryQuery.data.hit_rate) : '—'}
             note="確定済みのうち"
-            hint="払戻が出た買い目の割合。的中率が高いほど儲かるとは限らない。人気馬を選べば当たるが配当が小さい。"
+            hint="的中した買い目の割合です。人気馬は的中しやすい一方で配当が低いため、的中率が高くても黒字になるとは限りません。"
           />
         </div>
       )}
@@ -628,7 +629,7 @@ export function Ledger() {
       </Card>
 
       {/* 内訳。**切り口をタブで切り替える。** 同じ形の表を 4 つ縦に並べても、画面が
-          長くなるだけで比較できない (シミュレーションの結果と同じ構成)。 */}
+          長くなるだけで比較できない。 */}
       <Card className="border-t border-border pt-6">
         <CardHeader className="pb-2">
           <SectionHeading>内訳</SectionHeading>
@@ -646,7 +647,7 @@ export function Ledger() {
               {breakdownQuery.isPending ? (
                 <Skeleton className="h-40 w-full" />
               ) : breakdownQuery.isError ? (
-                <EmptyState message="内訳の取得に失敗しました" />
+                <EmptyState message="内訳を読み込めませんでした" />
               ) : breakdownQuery.data.rows.length === 0 ? (
                 <EmptyState
                   message="まだ確定した購入がありません"

@@ -26,14 +26,9 @@ from api.routers import (
     health,
     horses,
     jobs,
-    metrics,
-    models,
-    predictions,
     races,
-    recommendations,
     scraper,
     settings,
-    simulation,
 )
 from core.paths import db_path
 from core.settings_store import SettingsStore
@@ -63,7 +58,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # simulation_runs などの新しいテーブルが無い場合でも、エラーにならないようにする。
     Base.metadata.create_all(engine)
     app.state.engine = engine
-    # 別ファイルの odds.db（confirmed/live の実オッズ）。推奨買い目の実オッズの読み取りに使用する。
+    # 別ファイルの odds.db（confirmed/live の実オッズ）。予想の計算に使用する。
     odds_engine = make_odds_engine()
     init_odds_db(odds_engine)
     app.state.odds_engine = odds_engine
@@ -101,14 +96,9 @@ def create_app() -> FastAPI:
     application.include_router(horses.router, prefix="/api")
     application.include_router(edge.router, prefix="/api")
     application.include_router(bets.router, prefix="/api")
-    application.include_router(predictions.router, prefix="/api")
-    application.include_router(metrics.router, prefix="/api")
-    application.include_router(models.router, prefix="/api")
     application.include_router(scraper.router, prefix="/api")
     application.include_router(jobs.router, prefix="/api")
     application.include_router(settings.router, prefix="/api")
-    application.include_router(recommendations.router, prefix="/api")
-    application.include_router(simulation.router, prefix="/api")
 
     return application
 

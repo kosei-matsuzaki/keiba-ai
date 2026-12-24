@@ -89,12 +89,12 @@ const section = async (name: string) =>
   within((await screen.findByRole('heading', { name })).closest('section')!);
 
 describe('買う画面', () => {
-  it('これから発走するレースを早い順に並べ、発走したレースは下に分ける', async () => {
+  it('これから発走するレースを早い順に並べ、発走済みのレースは下に分ける', async () => {
     renderBuy();
-    const open = await section('買い候補');
+    const open = await section('発走前のレース');
     expect((await open.findAllByText(/^馬\d+$/)).map((x) => x.textContent)).toEqual(['馬11', '馬12']);
     expect(open.getByText('発走まで10分')).toBeInTheDocument();
-    expect((await section('発走したレース')).getByText('馬01')).toBeInTheDocument();
+    expect((await section('発走済みのレース')).getByText('馬01')).toBeInTheDocument();
   });
 
   it('古いオッズで計算した候補を、警告の色にする', async () => {
@@ -134,7 +134,7 @@ describe('買う画面', () => {
     });
     vi.mocked(createBet).mockResolvedValue(bet());
     renderBuy();
-    const open = await section('買い候補');
+    const open = await section('発走前のレース');
     expect(await open.findByText('試験中')).toBeInTheDocument();
     await userEvent.click(open.getByRole('button', { name: '三連複 3-5-12を買ったと記録' }));
     expect(createBet).toHaveBeenCalledWith(
@@ -157,7 +157,7 @@ describe('買う画面', () => {
     expect(await screen.findByText('馬11')).toBeInTheDocument();
     expect(await screen.findByText(/2時間30分前に更新しました。PC が起動しているか/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /を買ったと記録/ })).toBeNull();
-    expect(screen.queryByText('買った馬券')).toBeNull();
+    expect(screen.queryByText('購入した馬券')).toBeNull();
     expect(fetchBetList).not.toHaveBeenCalled();
   });
 });

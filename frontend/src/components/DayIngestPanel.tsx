@@ -6,8 +6,7 @@ import { useRunResults } from '@/hooks/useRunResults';
 import { useRunShutuba } from '@/hooks/useRunShutuba';
 import { useScraperRun } from '@/hooks/useScraperRun';
 import { useScraperStatus } from '@/hooks/useScraperStatus';
-import { useScraperStop } from '@/hooks/useScraperStop';
-import { useUpdateSettings } from '@/hooks/useSettings';
+import { useScraperResume, useScraperStop } from '@/hooks/useScraperStop';
 import { useScraperStore } from '@/store/app';
 import { JobProgressCard } from '@/components/JobProgressCard';
 import { Button } from '@/components/ui/button';
@@ -61,7 +60,7 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
   const resultsMutation = useRunResults();
   const runMutation = useScraperRun();
   const stopMutation = useScraperStop();
-  const updateSettings = useUpdateSettings();
+  const resumeMutation = useScraperResume();
   const statusQuery = useScraperStatus();
   const setRunning = useScraperStore((s) => s.setRunning);
   const trackedJobId = useScraperStore((s) => s.trackedJobId);
@@ -139,22 +138,23 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
   function handleStop() {
     setConfirmStop(false);
     stopMutation.mutate(undefined, {
-      onSuccess: () => toast.success('スクレイパーを停止しました'),
+      onSuccess: () => toast.success('取り込みを停止しました'),
       onError: async (err) =>
         toast.error('停止に失敗しました', { description: await formatErrorMessage(err) }),
     });
   }
 
-  /** 停止フラグを解除する。旧 OPS タブのトグルに代わる再開手段。 */
   function handleResume() {
-    updateSettings.mutate(
-      { scraper_stopped: false },
-      {
-        onSuccess: () => toast.success('スクレイパーを再開しました'),
-        onError: async (err) =>
-          toast.error('再開に失敗しました', { description: await formatErrorMessage(err) }),
-      }
-    );
+    resumeMutation.mutate(undefined, {
+      onSuccess: ({ ok }) =>
+        ok
+          ? toast.success('取り込みを再開できます')
+          : toast.error('再開できませんでした', {
+              description: '環境変数 KEIBA_SCRAPER_STOP=1 を外して、API を起動し直してください。',
+            }),
+      onError: async (err) =>
+        toast.error('再開できませんでした', { description: await formatErrorMessage(err) }),
+    });
   }
 
   return (
@@ -200,7 +200,7 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
         {stopped ? (
           <Button size="sm" variant="outline" onClick={handleResume}>
             <Play className="h-4 w-4" />
-            スクレイパーを再開
+            取り込みを再開
           </Button>
         ) : busy ? (
           confirmStop ? (
@@ -223,8 +223,7 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
 
       {stopped && (
         <p className="text-xs leading-relaxed text-destructive">
-          スクレイパーの停止フラグが有効になっています（`KEIBA_SCRAPER_STOP=1` 相当）。
-          取り込むには先にスクレイパーを再開してください。
+          取り込みを停止しています。続けるには、先に再開してください。
         </p>
       )}
 

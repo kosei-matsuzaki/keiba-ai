@@ -53,9 +53,6 @@ async def test_night_min_seconds_applied():
         mock_dt.now.return_value = fake_now
         # First acquire to record last_request_time
         await limiter.acquire()
-        # Force last_request_time to now so wait is full
-        limiter._last_request_time = time.monotonic()
-
         t0 = time.monotonic()
         await limiter.acquire()
         elapsed = time.monotonic() - t0
@@ -88,3 +85,13 @@ def test_is_night_jst_early_morning():
     with patch("scraper.rate_limiter.datetime") as mock_dt:
         mock_dt.now.return_value = early
         assert _is_night_jst() is True
+
+
+@pytest.mark.asyncio
+async def test_interval_is_shared_between_instances():
+    """画面の操作ごとに別のインスタンスを作っても、間隔は空く。"""
+    settings = Settings(rate_min_seconds=0.05, rate_max_seconds=0.05, night_min_seconds=0.05)
+    await AsyncRateLimiter(settings).acquire()
+    t0 = time.monotonic()
+    await AsyncRateLimiter(settings).acquire()
+    assert time.monotonic() - t0 >= 0.04

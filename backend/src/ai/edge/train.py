@@ -117,7 +117,7 @@ def _methods(full: pd.DataFrame, win_place: pd.DataFrame, bet: str) -> list[dict
     chosen = {
         "favorite": full.loc[race["win_odds"].idxmin()],  # 1 番人気を毎レース買う
         "top_pick": full.loc[race[p].idxmax()],  # AI の本命を毎レース買う
-        "market_only": by_market,  # 市場の見立てだけで期待値を計算して選ぶ
+        "market_only": by_market,  # 市場の予測だけで期待値を計算して選ぶ
         "win_place": win_place[picks(win_place, bet)],  # 単勝・複勝のオッズだけを使う型
         "full": full[picks(full, bet)],  # 採用している方法
     }

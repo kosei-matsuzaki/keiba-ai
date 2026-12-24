@@ -23,14 +23,14 @@ const signed = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${formatCount(
 const tone = (roi: number | null) =>
   roi == null ? '' : roi >= 1 ? 'text-primary' : 'text-destructive';
 
-/** 割安度モデルの成績。どの年も、その年より前のデータだけで学習したモデルで計算した値。 */
+/** Edge の成績。各年の値は、その年より前のデータのみで学習したモデルで計算している。 */
 export function EdgeValidation() {
   const { data, isPending, isError } = useEdgeReport();
   if (isPending) return <Skeleton className="h-80 w-full" />;
   if (isError) {
     return (
       <EmptyState
-        message="割安度モデルはまだ学習されていません"
+        message="Edge はまだ学習されていません"
         description="backend で python -m ai.edge.train を実行すると、検証結果がここに表示されます。"
       />
     );
@@ -39,14 +39,13 @@ export function EdgeValidation() {
   return (
     <section className="flex flex-col gap-6">
       <div>
-        <SectionHeading>割安度モデル</SectionHeading>
+        <SectionHeading>Edge</SectionHeading>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          各馬が1着や3着以内に入る確率をオッズから求め、過去走・騎手・血統などをもとに AI が見直します。その確率に対してオッズが高い、割安な馬を探すモデルです。
-          下の成績は {data.first_year}年から {data.last_date} までの {formatCount(v.races)}{' '}
-          レースのもので、各年の予測にはその年より前のデータしか使っていません。
+          Edge は、オッズに対して好走する確率が高い馬を選ぶ予想モデルです。オッズから各馬の確率を求め、過去走・騎手・血統などの情報を基に AI が補正します。補正後の確率とオッズから期待値を計算し、基準以上の馬を買い候補とします。
         </p>
         <p className="mt-2 max-w-3xl text-sm">
-          この成績は確定オッズを見てから買えたと仮定した値です。実際には締切前に買うため、その後のオッズの動きが大きいほど回収率は下がります（下の表）。
+          以下は、{data.first_year}年から {data.last_date} までの {formatCount(v.races)}{' '}
+          レースでの検証結果です。各年のレースは、前年までのデータのみで学習したモデルで予測しています。回収率は締切後の確定オッズで計算しているため、締切前のオッズで判断する実際の購入では、この値より低くなります。
         </p>
         <EdgeExplainer report={data} />
       </div>
@@ -60,22 +59,22 @@ export function EdgeValidation() {
   );
 }
 
-/** 三連複の成績。条件を選んだ後の年の値を並べ、まだ優位と言えないことが分かるようにする。 */
+/** 三連複の成績。条件を決めた後の年の値も並べ、優位と言えるだけの根拠がまだ無いことを示す。 */
 function TrioReport({ report }: { report: EdgeTrioReport }) {
   const rows = [
     { label: `${report.first_year}年以降`, ...report.chosen },
     { label: `${report.later_from}年以降のみ`, ...report.later },
     ...report.drift
       .filter((d) => d.sigma >= 0.1)
-      .map((d) => ({ label: `オッズが ±${Math.round(d.sigma * 100)}% ほど動く`, ...d })),
+      .map((d) => ({ label: `オッズが ±${Math.round(d.sigma * 100)}% 程度変動`, ...d })),
   ];
   return (
     <section className="min-w-0 max-w-3xl">
       <h3 className="text-base font-bold">三連複（試験中）</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        AI の見立てを 3 頭の組み合わせに広げ、オッズ {report.max_odds} 倍未満で期待値が {report.rule.toFixed(2)}{' '}
-        以上の組を候補にします。条件は {report.later_from - 1}年までの成績で選びました。{report.later_from}
-        年以降の成績でも回収率が 100% を上回るとは言い切れないため、単勝・複勝の買い候補とは分けています。
+        各馬の予測確率から 3 頭の組み合わせの的中確率を求め、オッズ {report.max_odds} 倍未満で期待値が {report.rule.toFixed(2)}{' '}
+        以上の組を候補とします。この条件は {report.later_from - 1}年までの成績を基に決定しました。{report.later_from}
+        年以降の回収率は 95% 区間の下限が 100% を下回っているため、試験中の扱いとし、単勝・複勝の買い候補とは分けて表示しています。
       </p>
       <Table aria-label="三連複の成績" className="mt-3">
         <TableHeader>
@@ -103,7 +102,7 @@ function TrioReport({ report }: { report: EdgeTrioReport }) {
       </Table>
       <p className="mt-2 text-xs text-muted-foreground">
         馬連・ワイド・馬単・三連単も同じ方法で検証しましたが、{report.later_from}
-        年以降の回収率が 100% に届かなかったため、候補にしていません。
+        年以降の回収率が 100% を下回ったため、候補の対象外としています。
       </p>
     </section>
   );
@@ -202,7 +201,7 @@ function Profit({ points }: { points: EdgeBetReport['profit'] }) {
   return (
     <figure>
       <figcaption className="mb-2 text-2xs text-muted-foreground">
-        1点 100円で買い続けたときの累計収支（円）
+        1点 100円で購入した場合の累計収支（円）
       </figcaption>
       <ResponsiveContainer width="100%" height={180}>
         <LineChart data={points} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
@@ -238,15 +237,15 @@ function Profit({ points }: { points: EdgeBetReport['profit'] }) {
   );
 }
 
-/** 判断したときのオッズが確定値からずれていた場合の回収率。 */
+/** 判断に使用したオッズと確定オッズに差がある場合の回収率。 */
 function Drift({ rows }: { rows: EdgeBetReport['drift'] }) {
   const [open, setOpen] = useState(false);
   return (
     <div>
-      <Table aria-label="オッズのずれと回収率">
+      <Table aria-label="オッズの変動と回収率">
         <TableHeader>
           <TableRow>
-            <TableHead className="pl-0">買った後のオッズの動き</TableHead>
+            <TableHead className="pl-0">判断後のオッズの変動</TableHead>
             <TableHead className="text-right">点数</TableHead>
             <TableHead className="text-right">回収率</TableHead>
             <TableHead className="pr-0 text-right">95% 区間</TableHead>
@@ -256,7 +255,7 @@ function Drift({ rows }: { rows: EdgeBetReport['drift'] }) {
           {rows.map((r) => (
             <TableRow key={r.sigma}>
               <TableCell className="pl-0">
-                {r.sigma === 0 ? '動かない（確定オッズ）' : `±${Math.round(r.sigma * 100)}% ほど動く`}
+                {r.sigma === 0 ? 'なし（確定オッズ）' : `±${Math.round(r.sigma * 100)}% 程度`}
               </TableCell>
               <TableCell className="cell-num">{formatCount(r.bets)}</TableCell>
               <TableCell className={cn('cell-num font-bold', tone(r.roi))}>
@@ -275,13 +274,11 @@ function Drift({ rows }: { rows: EdgeBetReport['drift'] }) {
         onClick={() => setOpen(!open)}
         className="mt-2 rounded-sm text-2xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
       >
-        ずれの表の見方
+        この表の見方
       </button>
       {open && (
         <p className="mt-1 text-xs text-muted-foreground">
-          上の成績では、締切後の確定オッズを見て買うかどうかを決めています。実際には締切前のオッズで決めるため、
-          選ぶときのオッズを馬ごとに無作為にずらして再計算し、この表にまとめました。実際の値動きは特定の馬に偏ることもあり、
-          どの行に近い成績になるかは、発走前のオッズを記録して確認する必要があります。
+          買い候補を選ぶ時点のオッズを馬ごとに無作為に変動させ、回収率を再計算した結果です。払戻は確定オッズで計算しています。実際のオッズの変動は特定の馬に偏る場合があります。どの行に近い成績になるかは、発走前のオッズを記録したうえで検証する必要があります。
         </p>
       )}
     </div>

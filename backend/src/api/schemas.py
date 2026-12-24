@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-
-from ai.core.types import CombinationPrediction
 
 _ALL_BET_TYPES = frozenset(["単勝", "複勝", "枠連", "馬連", "ワイド", "馬単", "三連複", "三連単"])
 
@@ -76,48 +74,6 @@ class UpcomingRacesResponse(BaseModel):
     races: list[RaceSummary]
 
 
-# ── Prediction schemas ────────────────────────────────────────────────────────
-
-class HorsePrediction(BaseModel):
-    horse_id: str
-    score: float
-    win_prob: float
-    place_prob: float
-    top_features: list[str]  # SHAP is M6+; empty list for M5
-
-
-class CombinationPredictions(BaseModel):
-    tansho: list[CombinationPrediction]       # 単勝
-    fukusho: list[CombinationPrediction]      # 複勝
-    umaren: list[CombinationPrediction]       # 馬連
-    wide: list[CombinationPrediction]         # ワイド
-    umatan: list[CombinationPrediction]       # 馬単
-    sanrenpuku: list[CombinationPrediction]   # 三連複
-    sanrentan: list[CombinationPrediction]    # 三連単
-
-
-class RaceInfoCoverageOut(BaseModel):
-    """このレースについて、予想に使用できる情報がどれだけあるか。
-
-    出走馬がすべて初出走 (新馬戦など) の場合は履歴特徴を使用できず、枠順・馬体重・騎手・
-    血統・オッズのみの予想になる。同じモデルでも入力の質が大きく異なるため、画面で明示する。
-    """
-
-    n_runners: int
-    n_debut: int
-    debut_ratio: float
-    mean_starts: float
-    is_low_information: bool
-
-
-class PredictionResponse(BaseModel):
-    race_id: str
-    model_id: int
-    predictions: list[HorsePrediction]
-    combinations: CombinationPredictions | None = None
-    info_coverage: RaceInfoCoverageOut | None = None
-
-
 class GradedRace(BaseModel):
     """カレンダーのセルに表示する重賞 1 レース分。
 
@@ -171,96 +127,9 @@ class DataCoverage(BaseModel):
     recent_days_span: int
 
 
-class TopHorse(BaseModel):
-    """上位馬の簡易情報 — bulk predictions 用。"""
-    post_position: int | None
-    horse_name: str | None
-    win_prob: float
-    # 表示用。EV は買う/買わないの判定には使用しない (docs/set-transformer.md「推奨ベットルール」)。
-    odds_win: float | None = None
-    win_ev: float | None = None
-
-
-class RacePredictionSummary(BaseModel):
-    """1 レース分の top-N 馬情報。entries またはモデルが無い場合は top_horses=[]。"""
-    top_horses: list[TopHorse]
-
-
-class BulkPredictionsResponse(BaseModel):
-    """GET /api/predictions/bulk レスポンス。
-
-    race_id → RacePredictionSummary のマップ。
-    active モデルが無い場合は、すべての race に空の RacePredictionSummary を返す。
-    """
-    predictions: dict[str, RacePredictionSummary]
-
-
-# ── Metrics schemas ───────────────────────────────────────────────────────────
-
-class MetricsSummary(BaseModel):
-    """Dashboard の KPI。
-
-    `source` は数値の出所で、これが無いと画面のラベルが実際の値と食い違う:
-      - "backtest" … `backtest --persist` が実運用の賭けルールで計測した実測値。
-      - "training" … 学習ループが test split で計測した値。**複勝的中率は定義が異なる**
-        (backtest=上位3頭のうち1頭以上が3着以内 / training=予想1位が3着以内。
-        実測値はそれぞれ 0.885 と 0.503)。
-    """
-
-    ndcg1: float | None
-    ndcg3: float | None
-    top1_hit: float | None
-    place_hit: float | None
-    payback_win: float | None
-    payback_place: float | None
-    # 本命の二値 log-loss と、市場 (1/オッズ) の同じ指標。小さいほど良い。
-    # 確率の質はこの指標で評価する (回収率よりノイズに強い proper scoring rule)。
-    log_loss: float | None
-    market_log_loss: float | None
-    n_races: int | None
-    model_id: int | None
-    source: str | None
-    eval_start: str | None
-    eval_end: str | None
-
-
-class TimeseriesPoint(BaseModel):
-    date: str
-    value: float | None
-
-
-class MetricsTimeseries(BaseModel):
-    metric: str
-    points: list[TimeseriesPoint]
-
-
-# ── Model schemas ─────────────────────────────────────────────────────────────
-
-class ModelMeta(BaseModel):
-    id: int
-    created_at: str
-    model_path: str
-    name: str | None = None
-    train_range: str | None
-    valid_range: str | None
-    params: dict[str, Any] | None
-    metrics: dict[str, Any] | None
-    is_active: bool
-    #: 確率モデル (複勝の確信度 / 連系の確率) として設定されているか。
-    #: active とは別の役割で、両方が True になることもある。
-    is_probability_model: bool = False
-
-
-class UpdateModelRequest(BaseModel):
-    name: str | None = None
-
-
-# ── Scraper schemas ───────────────────────────────────────────────────────────
-
 class ScraperStatus(BaseModel):
     stopped: bool
     last_fetched_date: str | None
-    missing_dates_count: int | None
     current_job_id: str | None
 
 
@@ -289,71 +158,19 @@ class JobAccepted(BaseModel):
 
 # ── Settings schemas ──────────────────────────────────────────────────────────
 
+MIN_RATE_SECONDS = 3.0  # netkeiba に負荷をかけないための下限
+
+
 class SettingsResponse(BaseModel):
-    user_agent: str
     rate_min_seconds: float
     rate_max_seconds: float
     night_min_seconds: float
-    win_min_odds: float
-    scraper_stopped: bool
-    race_budget: int
-    probability_model_path: str | None = None
-    #: 複勝を買う下限。本命に対して確率モデルが算出した **3 着内率** で指定する。
-    #: 旧 `place_min_confidence` (1 着確率・0.30) とは尺度が異なる。
-    place_min_hit_prob: float = 0.60
-    #: 連系を買う的中確率の下限 (券種ごと)。下限を超えた買い目のみを買うため、
-    #: **買う点数がレースごとに変わる** (確信度の高いレースほど点数が増える)。
-    combo_min_hit_prob: dict[str, float] = {}
 
 
 class SettingsUpdate(BaseModel):
-    user_agent: str | None = None
-    rate_min_seconds: float | None = None
-    rate_max_seconds: float | None = None
-    night_min_seconds: float | None = None
-    win_min_odds: float | None = None
-    scraper_stopped: bool | None = None
-    race_budget: int | None = None
-    probability_model_path: str | None = None
-    place_min_hit_prob: float | None = None
-    combo_min_hit_prob: dict[str, float] | None = None
-
-    @field_validator("place_min_hit_prob")
-    @classmethod
-    def place_hit_prob_in_range(cls, v: float | None) -> float | None:
-        # 確率のため 0〜1。0 の場合、フィルタは実質的に無効。
-        if v is not None and not (0.0 <= v <= 1.0):
-            raise ValueError("place_min_hit_prob は 0.0〜1.0 の範囲で指定してください")
-        return v
-
-    @field_validator("combo_min_hit_prob")
-    @classmethod
-    def combo_floor_in_range(cls, v: dict[str, float] | None) -> dict[str, float] | None:
-        # 確率のため 0〜1。空 dict は「下限なし」= 上限点数まで買う。
-        if v is None:
-            return v
-        for bet_type, prob in v.items():
-            if not (0.0 <= prob <= 1.0):
-                raise ValueError(
-                    f"combo_min_hit_prob[{bet_type}] は 0.0〜1.0 の範囲で指定してください"
-                )
-        return v
-
-    @field_validator("race_budget")
-    @classmethod
-    def race_budget_ge_100(cls, v: int | None) -> int | None:
-        # 100 円未満だと 1 点も買えない
-        if v is not None and v < 100:
-            raise ValueError("race_budget must be >= 100")
-        return v
-
-
-# ── Train request schema ──────────────────────────────────────────────────────
-
-class TrainRequest(BaseModel):
-    train_end: str | None = None
-    valid_months: int | None = None
-    test_months: int | None = None
+    rate_min_seconds: float | None = Field(default=None, ge=MIN_RATE_SECONDS)
+    rate_max_seconds: float | None = Field(default=None, ge=MIN_RATE_SECONDS)
+    night_min_seconds: float | None = Field(default=None, ge=MIN_RATE_SECONDS)
 
 
 # ── Scraper run request schema ────────────────────────────────────────────────
@@ -499,8 +316,7 @@ class BetRecordOut(BaseModel):
     payout: int | None
     profit: int | None
     notes: str | None
-    #: この買い目を登録した時点の条件 (買い目を決めたモデル・確率モデルの有無・
-    #: 確信度のしきい値など)。migration 0014 より前の記録は None。
+    #: この買い目を登録した時点の条件 (運用していたモデル)。
     conditions: dict | None = None
 
 

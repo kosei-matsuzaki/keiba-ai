@@ -28,9 +28,9 @@ function open() {
       </MemoryRouter>
     </QueryClientProvider>
   );
-  const toggle = screen.getByRole('button', { name: 'このモデルについて' });
+  const toggle = screen.getByRole('button', { name: 'Edge の仕組み' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.queryByText('買い候補を決める流れ')).not.toBeInTheDocument();
+  expect(screen.queryByText('買い候補を決定する流れ')).not.toBeInTheDocument();
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
@@ -46,7 +46,7 @@ describe('EdgeExplainer', () => {
   it('開くと、買う基準を検証結果の値で説明する', () => {
     open();
     expect(screen.getByText(/単勝で 1\.10 以上、複勝で 1\.05/)).toBeInTheDocument();
-    expect(screen.getByText(/単勝 60 倍以上の馬は買わない/)).toBeInTheDocument();
+    expect(screen.getByText(/単勝オッズが 60 倍以上の馬は除外します/)).toBeInTheDocument();
   });
 
   it('例の表に、割安な馬の買いと本命の見送りを並べる', async () => {
@@ -59,19 +59,19 @@ describe('EdgeExplainer', () => {
     expect(within(top).getAllByText('見送り')).not.toHaveLength(0);
   });
 
-  it('市場の見立てと AI の見立ての違いを並べる', () => {
+  it('市場の予測と AI の予測の違いを並べる', () => {
     open();
-    const table = screen.getByRole('table', { name: '市場の見立てと AI の見立ての違い' });
+    const table = screen.getByRole('table', { name: '市場の予測と AI の予測の違い' });
     const row = within(table).getByText('使用するデータ').closest('tr')!;
     expect(within(row).getByText('オッズのみ')).toBeInTheDocument();
     expect(within(row).getByText(/過去走・騎手/)).toBeInTheDocument();
-    expect(screen.getByText(/60 倍以上は、確率のわずかな誤差/)).toBeInTheDocument();
+    expect(screen.getByText(/60 倍以上の馬は、確率のわずかな誤差/)).toBeInTheDocument();
   });
 
   it('例のレースを読めないときは、例だけを省く', async () => {
     vi.mocked(fetchEdgeRace).mockRejectedValue(new Error('404'));
     open();
-    expect(await screen.findByText('買い方による回収率の違い')).toBeInTheDocument();
+    expect(await screen.findByText('買い方ごとの回収率')).toBeInTheDocument();
     expect(screen.queryByText('計算の例')).not.toBeInTheDocument();
   });
 

@@ -21,11 +21,9 @@ trap 'kill 0' EXIT
 export UV_NATIVE_TLS="${UV_NATIVE_TLS:-1}"
 
 echo "[dev] Syncing backend dependencies (uv sync --extra nn --extra edge)..."
-# --extra nn: NN モデル (PyTorch) を active にしている場合に registry.py の
-# _load_nn_bundle が torch を必要とするため。active が GBDT のみでも
-# import 経路の取り違えで不便なため、開発環境では常に同期しておく。
+# --extra nn: 以前のモデル (Set Transformer) の CLI とテストが torch を使用する。
 #
-# --extra edge: 割安度モデル (ai/edge) の LightGBM。付けないと、入れてあっても消される。
+# --extra edge: 予想モデル Edge (ai/edge) の LightGBM。付けないと、入れてあっても消される。
 #
 # ネットワーク不通で sync に失敗しても、既存の .venv で dev サーバは動かせる。
 # ここで set -e により全体が止まると「起動すらできない」になるので警告に留める。

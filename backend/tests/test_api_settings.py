@@ -2,85 +2,52 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+from api.deps import get_settings_store
+from core.config import load_settings
+from core.settings_store import SettingsStore
 
 
 def test_get_settings_defaults(api_client: TestClient) -> None:
-    resp = api_client.get("/api/settings")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "user_agent" in data
-    assert "rate_min_seconds" in data
-    assert data["rate_min_seconds"] == 3.0
-
-
-def test_put_settings_partial_update(api_client: TestClient) -> None:
-    resp = api_client.put(
-        "/api/settings",
-        json={"rate_min_seconds": 5.0, "win_min_odds": 1.2},
-    )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["rate_min_seconds"] == 5.0
-    assert data["win_min_odds"] == 1.2
-    # Unchanged fields should still be defaults
-    assert data["rate_max_seconds"] == 6.0
-
-
-def test_settings_persistence(api_client: TestClient) -> None:
-    """PUT then GET should return the updated value."""
-    api_client.put("/api/settings", json={"night_min_seconds": 10.0})
-    resp = api_client.get("/api/settings")
-    assert resp.json()["night_min_seconds"] == 10.0
-
-
-def test_put_settings_scraper_stopped(api_client: TestClient) -> None:
-    resp = api_client.put("/api/settings", json={"scraper_stopped": True})
-    assert resp.status_code == 200
-    assert resp.json()["scraper_stopped"] is True
-
-
-def test_combo_min_hit_prob_defaults_are_returned(api_client: TestClient) -> None:
-    """連系の点数は固定値ではなく **的中確率の下限** で決まる。
-
-    券種によって的中確率の桁が異なる (ワイドの本命は 20% 前後、三連単は 1.6% 前後) ため、
-    一つの数字では表せず、券種ごとの dict としている。
-    """
     data = api_client.get("/api/settings").json()
-    floors = data["combo_min_hit_prob"]
-    assert set(floors) == {"馬連", "ワイド", "馬単", "三連複", "三連単"}
-    assert floors["ワイド"] > floors["三連単"]
+    assert data == {"rate_min_seconds": 3.0, "rate_max_seconds": 6.0, "night_min_seconds": 5.0}
 
 
-def test_put_combo_min_hit_prob(api_client: TestClient) -> None:
-    resp = api_client.put(
-        "/api/settings",
-        json={"combo_min_hit_prob": {"馬連": 0.08, "ワイド": 0.25}},
-    )
+def test_saved_interval_is_used_for_fetching(isolated_client: TestClient, tmp_path) -> None:
+    """保存した取得間隔が、実際の取得で使われる。"""
+    resp = isolated_client.put("/api/settings", json={"rate_min_seconds": 4.5})
     assert resp.status_code == 200
-    assert resp.json()["combo_min_hit_prob"] == {"馬連": 0.08, "ワイド": 0.25}
+    assert resp.json()["rate_max_seconds"] == 6.0  # 送らなかった項目は変わらない
+    assert load_settings().rate_min_seconds == 4.5
 
 
-def test_put_combo_min_hit_prob_rejects_out_of_range(api_client: TestClient) -> None:
-    resp = api_client.put("/api/settings", json={"combo_min_hit_prob": {"馬連": 1.5}})
-    assert resp.status_code == 422
+def test_env_var_wins_over_the_saved_interval(isolated_client: TestClient, monkeypatch) -> None:
+    isolated_client.put("/api/settings", json={"rate_min_seconds": 4.5})
+    monkeypatch.setenv("KEIBA_RATE_MIN_SECONDS", "5.5")
+    assert load_settings().rate_min_seconds == 5.5
 
 
-def test_settings_round_trip(api_client: TestClient) -> None:
-    """保存した値がそのまま返る。
+def test_interval_below_the_floor_is_rejected(api_client: TestClient) -> None:
+    assert api_client.put("/api/settings", json={"rate_min_seconds": 0.5}).status_code == 422
 
-    以前は `_dict_to_response` が旧キー名 (`place_min_confidence=`) を渡しており、
-    pydantic が未知の引数をエラーにせず無視するため、**保存しても応答が既定値になる**
-    不具合があった。画面上は、保存した値が元に戻ったように見える。
-    """
-    resp = api_client.put(
-        "/api/settings",
-        json={"place_min_hit_prob": 0.42, "race_budget": 3_000},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["place_min_hit_prob"] == 0.42
-    assert resp.json()["race_budget"] == 3_000
 
-    again = api_client.get("/api/settings").json()
-    assert again["place_min_hit_prob"] == 0.42
-    assert again["race_budget"] == 3_000
+def test_max_below_min_is_rejected(api_client: TestClient) -> None:
+    assert api_client.put("/api/settings", json={"rate_min_seconds": 8.0}).status_code == 422
+
+
+@pytest.fixture
+def isolated_client(app_with_temp_db: FastAPI, tmp_path: Path, monkeypatch):
+    """設定ファイルをテスト専用の場所に置く。ほかのテストの既定値を変えないため。"""
+    monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
+    store = SettingsStore(tmp_path / "settings.json")
+    app_with_temp_db.dependency_overrides[get_settings_store] = lambda: store
+    try:
+        with TestClient(app_with_temp_db) as client:
+            yield client
+    finally:
+        app_with_temp_db.dependency_overrides.pop(get_settings_store, None)

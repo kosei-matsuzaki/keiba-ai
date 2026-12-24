@@ -66,50 +66,7 @@ export interface UpcomingRacesResponse {
   races: RaceSummary[];
 }
 
-// ── Prediction ────────────────────────────────────────────────────────────────
-
-export interface HorsePrediction {
-  horse_id: string;
-  score: number;
-  win_prob: number;
-  place_prob: number;
-  top_features: string[];
-}
-
-export interface CombinationPrediction {
-  combo: string;
-  prob: number;
-  est_odds: number;
-  ev: number;
-  post_positions: number[];
-}
-
-export interface CombinationPredictions {
-  tansho: CombinationPrediction[];     // 単勝
-  fukusho: CombinationPrediction[];    // 複勝
-  umaren: CombinationPrediction[];     // 馬連
-  wide: CombinationPrediction[];       // ワイド
-  umatan: CombinationPrediction[];     // 馬単
-  sanrenpuku: CombinationPrediction[]; // 三連複
-  sanrentan: CombinationPrediction[];  // 三連単
-}
-
-/** このレースの予想に使用できる情報の量。新馬戦では履歴特徴を一切使用できない。 */
-export interface RaceInfoCoverage {
-  n_runners: number;
-  n_debut: number;
-  debut_ratio: number;
-  mean_starts: number;
-  is_low_information: boolean;
-}
-
-export interface PredictionResponse {
-  race_id: string;
-  model_id: number;
-  predictions: HorsePrediction[];
-  combinations: CombinationPredictions | null;
-  info_coverage?: RaceInfoCoverage | null;
-}
+// ── Calendar ──────────────────────────────────────────────────────────────────
 
 /** カレンダーのセルに表示する重賞 1 レース分。 */
 export interface GradedRace {
@@ -152,65 +109,6 @@ export interface DataCoverage {
   recent_days_span: number;
 }
 
-export interface TopHorse {
-  post_position: number | null;
-  horse_name: string | null;
-  win_prob: number;
-  /** 単勝オッズ。未確定なら null。 */
-  odds_win: number | null;
-  /** 単勝 EV = win_prob × odds_win。オッズ未確定なら null。 */
-  win_ev: number | null;
-}
-
-export interface RacePredictionSummary {
-  top_horses: TopHorse[];
-}
-
-export interface BulkPredictionsResponse {
-  predictions: Record<string, RacePredictionSummary>;
-}
-
-// ── Metrics ───────────────────────────────────────────────────────────────────
-
-export interface MetricsSummary {
-  ndcg1: number | null;
-  ndcg3: number | null;
-  top1_hit: number | null;
-  place_hit: number | null;
-  payback_win: number | null;
-  payback_place: number | null;
-  /** 本命の二値 log-loss（小さいほど良い）。backtest --persist でのみ算出される */
-  log_loss: number | null;
-  /** 同じレース集合での市場（1/オッズ）の log-loss。モデルの比較対象 */
-  market_log_loss: number | null;
-  n_races: number | null;
-  model_id: number | null;
-  /** 'backtest'（実運用の賭けルールで実測）か 'training'（学習時）か。**値により画面のラベルが変わる** */
-  source: 'backtest' | 'training' | null;
-  eval_start: string | null;
-  eval_end: string | null;
-}
-
-// ── Model ─────────────────────────────────────────────────────────────────────
-
-export interface ModelMeta {
-  id: number;
-  created_at: string;
-  model_path: string;
-  name: string | null;
-  train_range: string | null;
-  valid_range: string | null;
-  params: Record<string, unknown> | null;
-  metrics: Record<string, unknown> | null;
-  is_active: boolean;
-  /** 確率モデル（複勝の確信度・連系の確率）として設定されているか。active とは別の役割 */
-  is_probability_model?: boolean;
-}
-
-export interface UpdateModelRequest {
-  name: string | null;
-}
-
 // ── Scraper ───────────────────────────────────────────────────────────────────
 
 export interface DiscoverTodayRaceIdsResponse {
@@ -219,18 +117,9 @@ export interface DiscoverTodayRaceIdsResponse {
   discovered_at: string;
 }
 
-export interface DiscoverThisWeekendRaceIdsResponse {
-  race_ids: string[];
-  saturday_date: string;   // YYYY-MM-DD
-  sunday_date: string;     // YYYY-MM-DD
-  total_kaisai_days_probed: number;
-  discovered_at: string;   // ISO 8601
-}
-
 export interface ScraperStatus {
   stopped: boolean;
   last_fetched_date: string | null;
-  missing_dates_count: number | null;
   current_job_id: string | null;
 }
 
@@ -249,23 +138,6 @@ export interface JobInfo {
   error: string | null;
   /** 完了時の結果 payload。simulation の場合は { run_id: number }。 */
   result?: Record<string, unknown> | null;
-}
-
-export interface ScraperRecentActivity {
-  window_minutes: number;
-  total_fetched: number;
-  ok_count: number;
-  error_count: number;
-  skipped_count: number;
-  rate_per_min: number;
-  latest_fetched_at: string | null;
-  latest_race_id: string | null;
-}
-
-export interface TrainRequest {
-  train_end?: string;
-  valid_months?: number;
-  test_months?: number;
 }
 
 export interface ScraperRunRequest {
@@ -293,96 +165,14 @@ export interface ScraperRunResultsRequest {
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
+/** netkeiba からの取得間隔 (秒)。 */
 export interface SettingsResponse {
-  user_agent: string;
   rate_min_seconds: number;
   rate_max_seconds: number;
   night_min_seconds: number;
-  win_min_odds: number;
-  scraper_stopped: boolean;
-  /** 1 レースに使用できる上限 (円)。使い切る必要はない。 */
-  race_budget: number;
-  /**
-   * 確率モデル（proper scoring rule で学習）のディレクトリ。data/ からの相対パスでも可。
-   * 設定すると、複勝の確信度フィルタと連系の確率にこのモデルを使用する。null で無効。
-   */
-  probability_model_path: string | null;
-  /** 複勝を買う下限。確率モデルが算出した、本命の 3 着内率で指定する */
-  place_min_hit_prob: number;
-  /** 連系を買う確信度の下限 (券種ごと)。下限を超えた買い目のみを買う。 */
-  combo_min_hit_prob: Record<string, number>;
 }
 
-export interface SettingsUpdate {
-  user_agent?: string;
-  rate_min_seconds?: number;
-  rate_max_seconds?: number;
-  night_min_seconds?: number;
-  win_min_odds?: number;
-  scraper_stopped?: boolean;
-  race_budget?: number;
-  probability_model_path?: string | null;
-  place_min_hit_prob?: number;
-  combo_min_hit_prob?: Record<string, number>;
-}
-
-// ── Recommendations ───────────────────────────────────────────────────────────
-
-/**
- * est_odds の出所:
- *   confirmed = payouts / entries.odds_win 由来の確定値
- *   scraped   = odds.db に取り込んだ実市場オッズ（全 combo の確定オッズ）
- *   implied   = 単勝オッズから Plackett-Luce で推定した値
- *   unknown   = 推定不能（est_odds は null）
- */
-export type EstOddsSource = 'confirmed' | 'scraped' | 'implied' | 'unknown';
-
-export interface RecommendationCandidate {
-  bet_type: string;
-  combo: string;
-  pattern: string;
-  /**
-   * 画面の「確信度」。その買い目が当たる確率で、買う順序の決定に使用する。意味は全券種で
-   * 共通 (単勝=1着 / 複勝=3着以内 / 連系=組合せ的中)。単複は active の確率。
-   */
-  confidence: number;
-  /**
-   * 画面の「確率モデル」。confidence と同じ確率を、確率専用モデルで算出した値。複勝を
-   * 買うかどうかと点数はこの値で決まる。連系は confidence と同値。確率モデル未設定なら null。
-   */
-  probability_model_confidence?: number | null;
-  /** 推定値を含むオッズ。確定オッズを取得できなければ、単勝オッズから推定した値。 */
-  est_odds: number | null;
-  /**
-   * est_odds の出所。UI でバッジ表示する。
-   * 古い API レスポンスとの互換性のため optional だが、
-   * 現行のサーバは必ず "confirmed" / "implied" / "unknown" のいずれかを返す。
-   */
-  est_odds_source?: EstOddsSource;
-  /** 期待値 = confidence × est_odds。est_odds が null の場合は null。 */
-  ev: number | null;
-  stake: number;
-  post_positions: number[];
-}
-
-export interface RecommendationsResponse {
-  race_id: string;
-  /** このレースに使用できる上限 (円)。 */
-  race_budget: number;
-  /** 1 点あたりの金額 (円)。賭け金は必ずこの倍数で、stake / stake_unit が点数。 */
-  stake_unit?: number;
-  candidates: RecommendationCandidate[];
-  /**
-   * 'live'    = 当日レースの市場オッズ（entries.odds_win 由来。締切前の単勝オッズ）
-   * 'past'    = 確定オッズ（payouts/entries より。外れた combo は null）
-   * 'unknown' = オッズの取得待ち、または該当データなし
-   */
-  odds_source: 'live' | 'past' | 'unknown';
-  /** 確率モデルが算出した、AI の本命の 3 着内率。確率モデル未設定なら null */
-  place_probability_model_confidence?: number | null;
-  /** 複勝を買う下限。上の 3 着内率がこれ未満なら複勝を見送る */
-  place_confidence_threshold?: number | null;
-}
+export type SettingsUpdate = Partial<SettingsResponse>;
 
 // ── Bet records ───────────────────────────────────────────────────────────────
 
@@ -485,21 +275,6 @@ export interface BetBreakdown {
   rows: BetBreakdownRow[];
 }
 
-// ── Simulation (Ledger 「シミュレーション」 タブ) ─────────────────────────────
-
-/** 券種 / クラス / コース別の集計 1 行分。 */
-export interface SimulationGroupStats {
-  /** 表示用ラベル: bet_type / race_class / course のいずれか */
-  label: string;
-  n_bets: number;
-  invested: number;
-  payout: number;
-  /** payout / invested。0..∞ */
-  payback_rate: number;
-  /** hits / n_bets。0..1 */
-  hit_rate: number;
-}
-
 /** 日次の資産推移ポイント (グラフ表示用)。 */
 export interface ProfitPoint {
   date: string;       // YYYY-MM-DD
@@ -507,93 +282,6 @@ export interface ProfitPoint {
   invested: number;   // その日の累計 stake
   payout: number;     // その日の累計 payout (整数化)
   n_bets: number;
-}
-
-export interface SimulationConditions {
-  /** 確率モデルのディレクトリ名。null なら未使用（active モデルのみで実行） */
-  probability_model: string | null;
-  /** 複勝を買う確信度の下限。確率モデル未使用なら null */
-  place_min_confidence: number | null;
-  enabled_bet_types: string[];
-  /** 1 レースに使用できる上限 (円)。使い切る必要はない。 */
-  race_budget: number;
-  /** 連系を買う確信度の下限 (券種ごと)。 */
-  combo_min_hit_prob: Record<string, number>;
-  /** 単勝を買うオッズの下限。2026-09-05 より前の run には値が無い。 */
-  win_min_odds?: number;
-  /** 券種ごとに候補として残した組合せの数。値の有無は win_min_odds と同じ。 */
-  top_k_combinations?: number | null;
-}
-
-export interface SimulationResponse {
-  window: { start: string | null; end: string | null };
-  model_path: string;
-  /** バックテストに使用したモデル (model_runs.id)。 */
-  model_run_id: number | null;
-  /** 1 レースに使用できる上限 (円)。使い切る必要はない。 */
-  race_budget: number;
-  /** 期間内の総 race 数 (stake=0 の race も含む) */
-  n_races: number;
-  /** finish_position が確定し、精算できた race 数 */
-  n_settled_races: number;
-  /** 期間終了時の累計損益 (0 から開始)。負の値なら期間全体で損失。 */
-  final_profit: number;
-  /** 期間中の累計損益の最大値。 */
-  peak_profit: number;
-  summary: SimulationGroupStats;
-  by_bet_type: SimulationGroupStats[];
-  by_race_class: SimulationGroupStats[];
-  by_course: SimulationGroupStats[];
-  /** 日次の損益推移 (date 昇順・0 から開始)。 */
-  profit_timeseries: ProfitPoint[];
-  /**
-   * この run の実行条件。設定を変えて再実行したあとも、過去の run の条件を
-   * 確認できるように保存している。
-   * 古い run（migration 0013 より前）は null で、「条件の記録なし」を表す。
-   */
-  conditions: SimulationConditions | null;
-  /** 期間中の累計損益の最小値 (負の値になりうる)。 */
-  trough_profit: number;
-  /** 途中で資金切れにならず、最後まで実行するために必要だった金額 (= −trough_profit)。 */
-  required_capital: number;
-  /** バックエンドが自動保存した行の id。null なら未保存 (旧サーバ互換)。 */
-  run_id: number | null;
-}
-
-/** 保存済みシミュレーション実行の一覧表示用 (サイズの大きい JSON は含まない)。 */
-export interface SimulationRunSummary {
-  id: number;
-  /** ISO 8601 UTC */
-  created_at: string;
-  /** バックテストに使用したモデル (model_runs.id)。 */
-  model_run_id: number | null;
-  race_budget: number;
-  window_start: string | null;
-  window_end: string | null;
-  n_races: number;
-  n_settled_races: number;
-  final_profit: number;
-  peak_profit: number;
-}
-
-export interface SimulationRunListResponse {
-  runs: SimulationRunSummary[];
-  total: number;
-}
-
-export interface SimulationRequest {
-  start?: string;          // YYYY-MM-DD
-  end?: string;            // YYYY-MM-DD
-  /**
-   * 1 レースに使用できる上限 (円)。**使い切る必要はない。**
-   * 実際の賭け金は複勝と連系の確信度の下限によって決まるため、
-   * レースごとに変わる。RACE 画面の「使う金額」と同じ意味。
-   */
-  race_budget: number;
-  /** 対象モデル (model_runs.id)。未指定なら active モデル。 */
-  model_id?: number;
-  /** この実行に限り適用する対象券種。未指定なら設定値 (RACE 画面と同じ意味)。 */
-  bet_types?: string[];
 }
 
 // ── 馬の過去走 ────────────────────────────────────────────────────────────────
@@ -631,7 +319,7 @@ export interface HorseHistoryResponse {
   runs: HorsePastRun[];
 }
 
-// ── 割安度モデル (ai/edge) ─────────────────────────────────────────────────────
+// ── Edge モデル (ai/edge) ─────────────────────────────────────────────────────
 
 export type EdgeBet = 'win' | 'place';
 
@@ -645,10 +333,10 @@ export interface EdgeRunner {
   win_odds: number;
   place_low: number;
   place_high: number;
-  /** 全券種のオッズから逆算した、市場の見立て。 */
+  /** 全券種のオッズから逆算した、市場の予測。 */
   market_win: number;
   market_top3: number;
-  /** AI の見立て。 */
+  /** AI の予測。 */
   p_win: number;
   p_top3: number;
   /** 複勝が当たったときの払戻の見込み (倍)。 */
@@ -657,7 +345,7 @@ export interface EdgeRunner {
   ev_place: number;
   pick_win: boolean;
   pick_place: boolean;
-  /** 市場の見立てからどちらへ動かしたか。正なら高く、負なら低く見ている。 */
+  /** 市場の予測からどちらへ動かしたか。正なら高く、負なら低く見ている。 */
   reasons: { label: string; effect: number }[];
 }
 

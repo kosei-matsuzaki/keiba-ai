@@ -12,10 +12,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-from pydantic import ValidationError
-
-from api.schemas import SettingsUpdate
 from core.settings_store import _DEFAULTS, SettingsStore, resolve_betting_settings
 
 
@@ -40,11 +36,11 @@ class TestSettingsStoreDefaults:
     def test_legacy_settings_json_gets_new_fields_filled(self, tmp_path: Path) -> None:
         """新しいキーが無い古い settings.json でも、不足分は既定値で補われる。"""
         path = tmp_path / "settings.json"
-        path.write_text(json.dumps({"user_agent": "Old/1.0"}), encoding="utf-8")
+        path.write_text(json.dumps({"rate_min_seconds": 4.0}), encoding="utf-8")
 
         data = SettingsStore(path).load()
 
-        assert data["user_agent"] == "Old/1.0"
+        assert data["rate_min_seconds"] == 4.0
         assert data["race_budget"] == 5_000
         assert data["place_min_hit_prob"] == 0.60
 
@@ -128,22 +124,6 @@ class TestSettingsStoreReadWrite:
         assert data["race_budget"] == _DEFAULTS["race_budget"]
 
 
-class TestSettingsApiValidation:
-    def test_race_budget_ge_100_valid(self) -> None:
-        assert SettingsUpdate(race_budget=100).race_budget == 100
-
-    def test_race_budget_lt_100_raises(self) -> None:
-        # 100 円未満だと 1 点も買えない
-        with pytest.raises(ValidationError, match="race_budget"):
-            SettingsUpdate(race_budget=99)
-
-    def test_none_values_are_allowed(self) -> None:
-        """未指定 (None) は「変更しない」を意味するため許容する。"""
-        su = SettingsUpdate()
-        assert su.race_budget is None
-        assert su.place_min_hit_prob is None
-
-
 class TestRetiredSettings:
     """**廃止した設定は復活させない。**
 
@@ -160,12 +140,6 @@ class TestRetiredSettings:
             "max_points_per_bet_type",
         ):
             assert key not in data
-
-    def test_update_model_rejects_retired_keys(self) -> None:
-        """廃止したキーは送っても無視され、設定として反映されない。"""
-        su = SettingsUpdate(race_budget=3_000)
-        assert not hasattr(su, "stake_unit")
-        assert not hasattr(su, "enabled_bet_types")
 
 
 class TestResolveBettingSettings:

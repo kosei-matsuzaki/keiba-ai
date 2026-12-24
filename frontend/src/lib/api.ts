@@ -22,7 +22,6 @@ import type {
   BetRecordOut,
   BetSummary,
   BetTimeseries,
-  BulkPredictionsResponse,
   DiscoverTodayRaceIdsResponse,
   EdgeDay,
   EdgeRace,
@@ -30,12 +29,7 @@ import type {
   HealthResponse,
   JobAccepted,
   JobInfo,
-  MetricsSummary,
-  ModelMeta,
-  PredictionResponse,
   RaceDetail,
-  RecommendationsResponse,
-  ScraperRecentActivity,
   ScraperRunRequest,
   ScraperRunResultsRequest,
   ScraperRunShutubaRequest,
@@ -43,12 +37,7 @@ import type {
   SettingsResponse,
   SettingsUpdate,
   HorseHistoryResponse,
-  SimulationRequest,
-  SimulationResponse,
-  SimulationRunListResponse,
-  TrainRequest,
   UpcomingRacesResponse,
-  UpdateModelRequest,
 } from '@/types/api';
 
 // Cache the in-flight construction Promise (not the resolved client) so that
@@ -142,87 +131,8 @@ export function fetchEdgeReport(): Promise<EdgeReport> {
   return getClient().then((c) => c.get('edge/report').json<EdgeReport>());
 }
 
-export function fetchPredictions(raceId: string): Promise<PredictionResponse> {
-  // RaceDetail は馬ごとの予測 (score/win_prob/place_prob) のみを使用し、連系確率は
-  // 推奨買目 (/recommendations) から取得する。combinations も計算すると PL モンテ
-  // カルロ (n=10000) の実行で遅くなるため、include_combinations=false で省く。
-  return getClient().then((c) =>
-    c
-      .get(`predictions/${raceId}`, {
-        searchParams: { include_combinations: false },
-        timeout: 120_000,
-      })
-      .json<PredictionResponse>()
-  );
-}
-
-export function fetchBulkPredictions(
-  race_ids: string[],
-  top_n = 3,
-): Promise<BulkPredictionsResponse> {
-  if (race_ids.length === 0) {
-    return Promise.resolve({ predictions: {} });
-  }
-  return getClient().then((c) =>
-    c
-      .get('predictions/bulk', {
-        searchParams: { race_ids: race_ids.join(','), top_n },
-        // 1 レースあたり数秒 × 頭数分。1 日分だと数分かかる
-        timeout: 600_000,
-      })
-      .json<BulkPredictionsResponse>()
-  );
-}
-
-export function fetchMetricsSummary(range = '30d'): Promise<MetricsSummary> {
-  return getClient().then((c) =>
-    c.get('metrics/summary', { searchParams: { range } }).json<MetricsSummary>()
-  );
-}
-
-export function fetchModels(): Promise<ModelMeta[]> {
-  return getClient().then((c) => c.get('models').json<ModelMeta[]>());
-}
-
-export function fetchModel(id: number): Promise<ModelMeta> {
-  return getClient().then((c) => c.get(`models/${id}`).json<ModelMeta>());
-}
-
-export function activateModel(id: number): Promise<ModelMeta> {
-  return getClient().then((c) => c.post(`models/${id}/activate`).json<ModelMeta>());
-}
-
-export function updateModel(id: number, body: UpdateModelRequest): Promise<ModelMeta> {
-  return getClient().then((c) => c.patch(`models/${id}`, { json: body }).json<ModelMeta>());
-}
-
-export function deleteModel(id: number): Promise<void> {
-  return getClient().then((c) => c.delete(`models/${id}`).then(() => undefined));
-}
-
-export function compactModelIds(): Promise<void> {
-  return getClient().then((c) => c.post('models/compact').then(() => undefined));
-}
-
-export function trainModel(body: TrainRequest): Promise<JobAccepted> {
-  return getClient().then((c) => c.post('models/train', { json: body }).json<JobAccepted>());
-}
-
-/** モデルを実運用の賭けルールで再計測し、metrics_json に保存する (非同期ジョブ)。 */
-export function evaluateModel(id: number): Promise<JobAccepted> {
-  return getClient().then((c) => c.post(`models/${id}/evaluate`).json<JobAccepted>());
-}
-
 export function fetchScraperStatus(): Promise<ScraperStatus> {
   return getClient().then((c) => c.get('scraper/status').json<ScraperStatus>());
-}
-
-export function fetchScraperRecentActivity(minutes = 10): Promise<ScraperRecentActivity> {
-  return getClient().then((c) =>
-    c
-      .get('scraper/recent_activity', { searchParams: { minutes } })
-      .json<ScraperRecentActivity>()
-  );
 }
 
 export function fetchJob(jobId: string): Promise<JobInfo> {
@@ -252,6 +162,11 @@ export function discoverTodayRaceIds(date?: string): Promise<DiscoverTodayRaceId
 
 export function stopScraper(): Promise<{ stopped: boolean }> {
   return getClient().then((c) => c.post('scraper/stop').json<{ stopped: boolean }>());
+}
+
+/** 止めた取り込みを再開できるようにする。環境変数で止めているときは ok が false になる。 */
+export function resumeScraper(): Promise<{ ok: boolean }> {
+  return getClient().then((c) => c.post('scraper/resume').json<{ ok: boolean }>());
 }
 
 export function fetchSettings(): Promise<SettingsResponse> {
@@ -349,44 +264,8 @@ export function fetchHorseHistory(
 
 // ── Recommendations / Bet creation ────────────────────────────────────────────
 
-export interface RecommendationParams {
-  top_k?: number;
-  /** このレースに限定した上書き。未指定なら Settings の値を使用する。 */
-  race_budget?: number;
-  stake_unit?: number;
-  /** 対象券種。空配列は送らない (バックエンドが 422 を返す)。 */
-  bet_types?: string[];
-}
-
-export function fetchRecommendations(
-  raceId: string,
-  params?: RecommendationParams,
-): Promise<RecommendationsResponse> {
-  const searchParams: Record<string, string | number> = {};
-  if (params?.top_k != null) searchParams.top_k = params.top_k;
-  if (params?.race_budget != null) searchParams.race_budget = params.race_budget;
-  if (params?.stake_unit != null) searchParams.stake_unit = params.stake_unit;
-  if (params?.bet_types != null && params.bet_types.length > 0) {
-    searchParams.bet_types = params.bet_types.join(',');
-  }
-  // 1 レース分でも特徴量生成と全券種の組み合わせ EV の計算で 15 秒前後かかる
-  return getClient().then((c) =>
-    c
-      .get(`recommendations/${raceId}`, {
-        timeout: 120_000,
-        ...(Object.keys(searchParams).length ? { searchParams } : {}),
-      })
-      .json<RecommendationsResponse>()
-  );
-}
-
 export function createBet(body: BetRecordIn): Promise<BetRecordOut> {
   return getClient().then((c) => c.post('bets', { json: body }).json<BetRecordOut>());
-}
-
-export async function deleteBet(id: number): Promise<void> {
-  const c = await getClient();
-  await c.delete(`bets/${id}`);
 }
 
 export async function deleteBets(ids: number[]): Promise<void> {
@@ -396,58 +275,6 @@ export async function deleteBets(ids: number[]): Promise<void> {
 
 export function createBetsBulk(body: BetRecordBulkIn): Promise<BetRecordList> {
   return getClient().then((c) => c.post('bets/bulk', { json: body }).json<BetRecordList>());
-}
-
-// ── Simulation ────────────────────────────────────────────────────────────────
-
-/**
- * バックグラウンド job としてシミュレーションを開始する。
- * 即座に job_id を返し、UI は GET /api/jobs/{id} をポーリングして完了を待つ。
- * 完了時は job.result.run_id に保存済みの run id が入るため、UI は
- * getSimulationRun(run_id) で詳細を取得する。
- */
-export function startSimulationJob(req: SimulationRequest): Promise<JobAccepted> {
-  const searchParams: Record<string, string | number> = {
-    race_budget: req.race_budget,
-  };
-  if (req.start) searchParams.start = req.start;
-  if (req.end) searchParams.end = req.end;
-  if (req.model_id != null) searchParams.model_id = req.model_id;
-  // RACE 画面と同じ条件でシミュレーションできるようにする
-  if (req.bet_types?.length) searchParams.bet_types = req.bet_types.join(',');
-  return getClient().then((c) =>
-    c
-      .post('simulation/start', { searchParams })
-      .json<JobAccepted>()
-  );
-}
-
-/**
- * 保存済みシミュレーション実行の一覧を取得する (新しい順、最大 50 件)。
- * modelId を渡すと、そのモデルの実行のみに絞り込む (モデル詳細画面用)。
- */
-export function listSimulationRuns(
-  modelId?: number,
-): Promise<SimulationRunListResponse> {
-  const searchParams: Record<string, number> =
-    modelId != null ? { model_id: modelId } : {};
-  return getClient().then((c) =>
-    c.get('simulation/runs', { searchParams }).json<SimulationRunListResponse>()
-  );
-}
-
-/** 保存済みシミュレーション実行の詳細を取得する (グラフとテーブルを含む)。 */
-export function getSimulationRun(runId: number): Promise<SimulationResponse> {
-  return getClient().then((c) =>
-    c.get(`simulation/runs/${runId}`).json<SimulationResponse>()
-  );
-}
-
-/** 保存済みシミュレーション実行を削除する。 */
-export function deleteSimulationRun(runId: number): Promise<void> {
-  return getClient().then(async (c) => {
-    await c.delete(`simulation/runs/${runId}`);
-  });
 }
 
 // ── Error handling helpers ──────────────────────────────────────────────────
@@ -473,15 +300,6 @@ export function getStatus(err: unknown): number | null {
 
 export function isNotFoundError(err: unknown): boolean {
   return getStatus(err) === 404;
-}
-
-export function isServiceUnavailableError(err: unknown): boolean {
-  return getStatus(err) === 503;
-}
-
-export function isValidationError(err: unknown): boolean {
-  const s = getStatus(err);
-  return s === 400 || s === 422;
 }
 
 /** Try to extract `detail` text from a FastAPI HTTPException response. */
@@ -543,14 +361,3 @@ export async function formatErrorMessage(err: unknown): Promise<string> {
   return '不明なエラーが発生しました';
 }
 
-/**
- * Synchronous fallback for places where awaiting is awkward (e.g. inline
- * EmptyState description). Loses the FastAPI `detail` enrichment.
- */
-export function formatErrorMessageSync(err: unknown): string {
-  const status = getStatus(err);
-  const mapped = lookupStatusMessage(status);
-  if (mapped) return mapped;
-  if (err instanceof Error) return err.message;
-  return '不明なエラーが発生しました';
-}

@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Annotated, TypeVar
 
-import pandas as pd
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -13,7 +12,6 @@ from sqlalchemy.orm import Session
 from api.jobs import JobRegistry
 from core.settings_store import SettingsStore
 from db.session import session_scope
-from features.builder import build_inference_frame
 
 T = TypeVar("T")
 
@@ -72,14 +70,3 @@ def get_or_404[T](session: Session, model: type[T], pk: object, label: str | Non
         name = label or model.__name__
         raise HTTPException(status_code=404, detail=f"{name} {pk!r} not found")
     return obj
-
-
-def build_inference_frame_or_404(session: Session, race_id: str) -> pd.DataFrame:
-    """`build_inference_frame` の API ラッパ。Race が無い場合と entry が 0 件の場合を 404 に変換する。"""
-    try:
-        frame = build_inference_frame(session, race_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    if frame.empty:
-        raise HTTPException(status_code=404, detail=f"No entries found for race {race_id!r}")
-    return frame

@@ -146,7 +146,7 @@ describe('Ledger', () => {
   it('renders breakdown table with correct rows', async () => {
     renderLedger();
     expect(await screen.findByText('内訳')).toBeInTheDocument();
-    // 集計の切り口はタブで切り替える (シミュレーションの結果と同じ構成)
+    // 集計の切り口はタブで切り替える
     expect(screen.getByRole('tab', { name: '馬券種別' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'レース格別' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '月別' })).toBeInTheDocument();
@@ -236,7 +236,7 @@ describe('Ledger', () => {
     // Radix Select は pointer イベントで動作するため、userEvent で操作する
     const selectTrigger = await screen.findByRole('combobox');
     await user.click(selectTrigger);
-    const option = await screen.findByRole('option', { name: '推奨のみ' });
+    const option = await screen.findByRole('option', { name: '買い候補のみ' });
     await user.click(option);
 
     await waitFor(() => {
@@ -250,7 +250,7 @@ describe('Ledger', () => {
     vi.mocked(fetchBetSummary).mockRejectedValue(new Error('network error'));
     renderLedger();
     await waitFor(() => {
-      expect(screen.getByText('サマリ取得に失敗しました')).toBeInTheDocument();
+      expect(screen.getByText('集計を読み込めませんでした')).toBeInTheDocument();
     });
   });
 
@@ -258,7 +258,7 @@ describe('Ledger', () => {
     vi.mocked(fetchBetBreakdown).mockRejectedValue(new Error('network error'));
     renderLedger();
     await waitFor(() => {
-      expect(screen.getByText('内訳の取得に失敗しました')).toBeInTheDocument();
+      expect(screen.getByText('内訳を読み込めませんでした')).toBeInTheDocument();
     });
   });
 });

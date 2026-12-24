@@ -14,7 +14,7 @@ vi.mock('../lib/api', () => ({
   runResultsScraper: vi.fn(),
   runScraper: vi.fn(),
   stopScraper: vi.fn(),
-  updateSettings: vi.fn(),
+  resumeScraper: vi.fn(),
   fetchJob: vi.fn(),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
 }));
@@ -25,7 +25,7 @@ import {
   runShutubaScraper,
   runResultsScraper,
   runScraper,
-  updateSettings,
+  resumeScraper,
 } from '../lib/api';
 
 const PAST_DATE = '2020-06-06';
@@ -41,7 +41,6 @@ const TODAY = (() => {
 const mockStatus: ScraperStatus = {
   stopped: false,
   last_fetched_date: '2026-08-22',
-  missing_dates_count: null,
   current_job_id: null,
 };
 
@@ -157,21 +156,21 @@ describe('DayIngestPanel', () => {
     renderPanel(PAST_DATE, 36);
 
     expect(
-      await screen.findByRole('button', { name: 'スクレイパーを再開' })
+      await screen.findByRole('button', { name: '取り込みを再開' })
     ).toBeInTheDocument();
     // 過去日のため出馬表ボタンはない。結果の取り込みボタンが無効になっていればよい。
     expect(screen.getByRole('button', { name: '結果を取り込む' })).toBeDisabled();
   });
 
-  it('再開ボタンで停止フラグを解除する（旧 OPS タブの代替）', async () => {
+  it('再開ボタンを押すと停止を解除する', async () => {
     vi.mocked(fetchScraperStatus).mockResolvedValue({ ...mockStatus, stopped: true });
     const user = userEvent.setup();
     renderPanel(PAST_DATE, 36);
 
-    await user.click(await screen.findByRole('button', { name: 'スクレイパーを再開' }));
+    await user.click(await screen.findByRole('button', { name: '取り込みを再開' }));
 
     await waitFor(() => {
-      expect(vi.mocked(updateSettings)).toHaveBeenCalledWith({ scraper_stopped: false });
+      expect(vi.mocked(resumeScraper)).toHaveBeenCalled();
     });
   });
 });

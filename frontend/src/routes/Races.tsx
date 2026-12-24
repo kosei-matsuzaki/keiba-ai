@@ -219,8 +219,8 @@ export function Races() {
               ) : (
                 <p className="text-sm text-muted-foreground">
                   {(edge.data?.races.length ?? 0) > 0
-                    ? 'この日は、期待値が基準に届いた馬はいません。'
-                    : '単勝と複勝のオッズが揃っていないため、割安な馬を計算できません。'}
+                    ? 'この日のレースに、期待値が基準以上の馬はいません。'
+                    : '単勝と複勝のオッズが揃っていないため、期待値を計算できません。'}
                 </p>
               )}
             </section>

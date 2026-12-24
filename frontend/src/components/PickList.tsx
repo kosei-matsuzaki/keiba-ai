@@ -37,7 +37,7 @@ export function PickList({ picks, race }: PickListProps) {
                   ) : up.length > 0 ? (
                     `${up.slice(0, 2).join('・')}を市場より高く評価`
                   ) : (
-                    '券種間のオッズの差から割安と判断'
+                    '券種間のオッズの差から選定'
                   )}
                 </div>
               </div>

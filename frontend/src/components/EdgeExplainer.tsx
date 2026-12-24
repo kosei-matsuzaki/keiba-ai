@@ -23,14 +23,14 @@ const BETS = ['place', 'win'] as const;
 const EXAMPLE = { raceId: '202609050407', label: '2026年12月13日 阪神7R' };
 
 const METHOD_LABEL: Record<EdgeMethod['method'], string> = {
-  favorite: '1番人気を毎レース買う',
-  top_pick: 'AI の本命を毎レース買う',
-  market_only: '市場の見立てだけで割安な馬を選ぶ',
-  win_place: 'AI で選ぶ（単勝・複勝のオッズを使用）',
-  full: 'AI で選ぶ（全券種のオッズを使用）',
+  favorite: '1番人気を毎レース購入',
+  top_pick: 'AI の本命を毎レース購入',
+  market_only: '市場の予測のみで期待値を計算',
+  win_place: 'AI の予測で期待値を計算（単勝・複勝のオッズを使用）',
+  full: 'AI の予測で期待値を計算（全券種のオッズを使用）',
 };
 
-/** 割安度モデルの仕組みの解説。成績を見に来た人の邪魔をしないよう、最初は閉じておく。 */
+/** Edge の仕組みの解説。成績を見に来た人の邪魔をしないよう、最初は閉じておく。 */
 export function EdgeExplainer({ report }: { report: EdgeReport }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -44,7 +44,7 @@ export function EdgeExplainer({ report }: { report: EdgeReport }) {
         className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-primary hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
       >
         <ChevronDown className={cn('h-4 w-4', open && 'rotate-180')} aria-hidden="true" />
-        このモデルについて
+        Edge の仕組み
       </button>
       {open && (
         <div id={id} className="mt-4 flex flex-col gap-10 rounded bg-card p-4 sm:p-6">
@@ -68,36 +68,36 @@ function Flow({ report }: { report: EdgeReport }) {
   const maxOdds = Math.max(...report.bands.win.map((b) => b.high));
   const steps: { title: string; body: ReactNode; exit?: string }[] = [
     {
-      title: 'オッズを読み込む',
-      body: '単勝・複勝から三連単まで、7 券種のオッズを読み込みます。単勝と複勝しか揃っていないレースでは、その 2 券種から計算します。',
-      exit: 'オッズのないレースは計算しない',
+      title: 'オッズの取得',
+      body: '単勝・複勝から三連単まで、7 券種のオッズを取得します。単勝と複勝のオッズしか揃っていないレースでは、この 2 券種から計算します。',
+      exit: 'オッズが発表されていないレースは、計算の対象外です。',
     },
     {
-      title: '市場の見立てを求める',
-      body: '馬券を買った人たちの評価は、オッズに表れます。そのオッズを、1着になる確率と3着以内に入る確率に換算します。券種による評価の違いと、人気薄の馬が実力以上に買われやすい傾向は、ここで補正します。',
+      title: '市場の予測の算出',
+      body: 'オッズには、馬券を購入した人たちの評価が反映されています。このオッズを、各馬が1着になる確率と3着以内に入る確率に換算します。その際、券種間の評価の差と、人気薄の馬が実力以上に買われやすい傾向を補正します。',
     },
     {
-      title: 'AI が確率を見直す',
-      body: '過去の着順や時計、騎手、厩舎、血統、コースへの適性などをもとに、市場の見立てより確率を高くするか低くするかを馬ごとに決めます。判断材料の少ない馬は、市場の見立てとほぼ同じ確率になります。',
+      title: 'AI による補正',
+      body: '過去の着順や走破時計、騎手、厩舎、血統、コース適性などを基に、市場の予測を馬ごとに補正します。過去走などの判断材料が少ない馬の確率は、市場の予測とほぼ同じになります。',
     },
     {
-      title: '期待値を計算する',
-      body: '見直した確率に、的中したときの払戻の倍率を掛けます。期待値が 1.00 の馬券は、買い続けると収支がちょうど釣り合います。',
+      title: '期待値の計算',
+      body: '補正後の確率に、的中した場合の払戻倍率を掛けて期待値を求めます。期待値 1.00 は、購入を続けた場合に収支が均衡する水準です。',
     },
     {
-      title: '買うかどうかを決める',
+      title: '買い候補の決定',
       body: (
         <>
           期待値が単勝で {report.rules.win.toFixed(2)} 以上、複勝で {report.rules.place.toFixed(2)}{' '}
-          以上の馬を、すべて買い候補にします。人気の順位や、AI の本命かどうかは条件に含めません。
+          以上の馬を、すべて買い候補とします。人気順や、AI の本命かどうかは条件に含みません。
         </>
       ),
-      exit: `期待値が基準に届かない馬と、単勝 ${maxOdds} 倍以上の馬は買わない`,
+      exit: `期待値が基準に満たない馬と、単勝オッズが ${maxOdds} 倍以上の馬は除外します。`,
     },
   ];
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">買い候補を決める流れ</h3>
+      <h3 className="text-base font-bold">買い候補を決定する流れ</h3>
       <ol className="mt-4">
         {steps.map((s, i) => (
           <li key={s.title} className="relative flex gap-4 pb-6 last:pb-0">
@@ -123,24 +123,24 @@ function Flow({ report }: { report: EdgeReport }) {
 }
 
 const VIEWS = [
-  { label: '予測するもの', market: '1着になるか、3着以内に入るか', ai: '市場の見立てと同じ' },
-  { label: '使用するデータ', market: 'オッズのみ', ai: '過去走・騎手・厩舎・血統など122項目（オッズを含む）' },
-  { label: '計算の出発点', market: 'オッズ', ai: '市場の見立て' },
-  { label: '計算の方法', market: 'どの券種のオッズをどれだけ重視するかを、過去の着順に最も合うように決める', ai: '200本の決定木で、市場の見立てを少しずつ修正する' },
+  { label: '予測の対象', market: '1着になる確率と、3着以内に入る確率', ai: '市場の予測と同じ' },
+  { label: '使用するデータ', market: 'オッズのみ', ai: '過去走・騎手・厩舎・血統・オッズなど122項目' },
+  { label: '計算の起点', market: 'オッズ', ai: '市場の予測' },
+  { label: '計算の方法', market: '券種ごとのオッズの重みを、過去の着順に最も合う値に調整する', ai: '200本の決定木で、市場の予測を段階的に補正する' },
 ];
 
 function Views() {
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">市場の見立てと AI の見立ての違い</h3>
-      <Table aria-label="市場の見立てと AI の見立ての違い" className="mt-3">
+      <h3 className="text-base font-bold">市場の予測と AI の予測の違い</h3>
+      <Table aria-label="市場の予測と AI の予測の違い" className="mt-3">
         <TableHeader>
           <TableRow>
             <TableHead className="pl-0">
               <span className="sr-only">項目</span>
             </TableHead>
-            <TableHead>市場の見立て</TableHead>
-            <TableHead className="pr-0">AI の見立て</TableHead>
+            <TableHead>市場の予測</TableHead>
+            <TableHead className="pr-0">AI の予測</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -155,10 +155,10 @@ function Views() {
       </Table>
       <ul className="mt-4 flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm">
         <li>
-          AI は過去のレースで予測した確率と実際の結果（的中なら 1、はずれなら 0）の差を調べます。確率が高すぎた条件、低すぎた条件を見つけ、当てはまる馬の確率を修正します。
+          学習では、過去のレースの予測確率と実際の結果（的中は 1、不的中は 0）を比較します。市場の予測が高すぎる条件と低すぎる条件を決定木で特定し、該当する馬の確率を補正します。
         </li>
-        <li>配当や回収率は学習に使用しません。AI は確率を正確に求めることだけを学習し、買うかどうかは期待値で決めます。</li>
-        <li>決定木を組み合わせた LightGBM というモデルです。ニューラルネットワークの「これまでのモデル」（Set Transformer）とは別のものです。</li>
+        <li>学習の目的は、確率を正確に予測することです。配当や回収率は学習に使用せず、購入の判断は学習後に期待値で行います。</li>
+        <li>モデルには、多数の決定木を組み合わせる機械学習の手法である LightGBM を使用しています。</li>
       </ul>
     </section>
   );
@@ -177,15 +177,15 @@ function Example({ report }: { report: EdgeReport }) {
         <Link to={`/race/${EXAMPLE.raceId}`} className="underline underline-offset-2 hover:text-foreground">
           {EXAMPLE.label}
         </Link>
-        の単勝です。買い候補になるのは、勝つ確率が最も高い馬ではなく、オッズに対して確率が高い馬です。
+        の単勝の計算結果です。買い候補になるのは、勝つ確率が最も高い馬ではなく、オッズに対して勝つ確率が高い馬です。
       </p>
       <Table aria-label="単勝の計算の例" className="mt-3 break-keep">
         <TableHeader>
           <TableRow>
             <TableHead className="pl-0">馬</TableHead>
-            <TableHead className="hidden sm:table-cell text-right">単勝オッズ<wbr />だけの割合</TableHead>
-            <TableHead className="text-right">市場の<wbr />見立て</TableHead>
-            <TableHead className="text-right">AI の<wbr />見立て</TableHead>
+            <TableHead className="hidden sm:table-cell text-right">単勝オッズ<wbr />の逆数の割合</TableHead>
+            <TableHead className="text-right">市場の<wbr />予測</TableHead>
+            <TableHead className="text-right">AI の<wbr />予測</TableHead>
             <TableHead className="hidden sm:table-cell text-right">オッズ</TableHead>
             <TableHead className="whitespace-nowrap pr-0 text-right sm:pr-3">期待値</TableHead>
             <TableHead className="hidden sm:table-cell">判定</TableHead>
@@ -221,7 +221,7 @@ function Example({ report }: { report: EdgeReport }) {
         </TableBody>
       </Table>
       <p className="mt-2 text-xs text-muted-foreground">
-        期待値は AI の見立て × オッズで、{report.rules.win.toFixed(2)} 以上なら買い候補です。
+        期待値は、AI の予測にオッズを掛けた値です。{report.rules.win.toFixed(2)} 以上の馬を買い候補とします。
       </p>
     </section>
   );
@@ -231,10 +231,9 @@ function Methods({ methods }: { methods: EdgeReport['methods'] }) {
   const max = Math.max(1.05, ...BETS.flatMap((b) => methods[b].map((m) => m.roi ?? 0)));
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">買い方による回収率の違い</h3>
+      <h3 className="text-base font-bold">買い方ごとの回収率</h3>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        同じレースを対象に、買い方と使用するデータを変えて比べました。本命を毎レース買う方法では、AI を使用しても回収率は 100% に届きません。
-        括弧内は市場の見立てを求めるときに使用したオッズの範囲です。買うのはいずれも単勝と複勝ですが、馬連や三連単などのオッズからは、単勝のオッズだけでは分からない買い手の評価が読み取れます。
+        同じレースを対象に、買い方と使用するオッズを変えて回収率を比較しました。本命を毎レース購入する方法では、AI の予測を使用しても回収率は 100% を下回ります。購入する券種は、いずれも単勝または複勝です。全券種のオッズを使用すると、馬連や三連単に表れる評価も確率に反映できます。
       </p>
       <div className="mt-4 grid gap-x-10 gap-y-8 lg:grid-cols-2">
         {BETS.map((bet) => (
@@ -291,7 +290,7 @@ function Bands({ bands }: { bands: EdgeReport['bands'] }) {
     <section className="min-w-0">
       <h3 className="text-base font-bold">買い候補になりやすい馬</h3>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        人気馬が買い候補になることもありますが、まれです。人気馬は多くの人が検討して買うため、オッズがほぼ適正になります。
+        買い候補の中心は中位人気の馬です。人気馬は多くの人が検討して購入するため、オッズが適正な水準に近く、買い候補になることは多くありません。
       </p>
       <Table aria-label="単勝オッズごとの買い候補と回収率" className="mt-3">
         <TableHeader>
@@ -323,7 +322,7 @@ function Bands({ bands }: { bands: EdgeReport['bands'] }) {
         </TableBody>
       </Table>
       <p className="mt-2 max-w-3xl text-xs text-muted-foreground">
-        括弧内はそのオッズの出走馬のうち買い候補になった割合です。オッズが高い馬ほど的中が少ないため、回収率は偶然に左右されます。{maxOdds} 倍以上は、確率のわずかな誤差で期待値が大きく変わるため、買い候補から除外しています。
+        括弧内は、各オッズ帯の出走馬のうち買い候補になった割合です。オッズが高いほど的中数が少なく、回収率は偶然の影響を受けやすくなります。{maxOdds} 倍以上の馬は、確率のわずかな誤差で期待値が大きく変わるため、除外しています。
       </p>
     </section>
   );
@@ -349,17 +348,17 @@ function Cautions({ report }: { report: EdgeReport }) {
   const { win, place } = report.variants.full.bets;
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">成績を見るときの注意</h3>
+      <h3 className="text-base font-bold">検証結果を見るときの注意</h3>
       <ul className="mt-2 flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm">
         <li>
-          回収率は締切後の確定オッズで買い候補を選んだ場合の値です。実際には発走前のオッズで選ぶため、締切までの値動きで割安ではなくなる馬がいて、回収率は下がります。
+          回収率は、締切後の確定オッズで買い候補を選んだ場合の値です。実際の購入では締切前のオッズで選ぶため、締切までのオッズの変動により、回収率はこの値より低くなります。
         </li>
-        <li>買い候補にする期待値の基準は同じ検証の結果を見て決めました。そのため、これから買う場合より良い値になっている可能性があります。</li>
+        <li>期待値の基準は、同じ検証の結果を基に決定しました。そのため、今後の購入で得られる回収率より高い値になっている可能性があります。</li>
         <li>
           的中率は複勝で {formatPercent(place.chosen.hit_rate, 0)}、単勝で{' '}
-          {formatPercent(win.chosen.hit_rate, 0)} です。はずれが長く続く時期もあります。
+          {formatPercent(win.chosen.hit_rate, 0)} です。不的中が長く続く期間もあります。
         </li>
-        <li>対象は単勝と複勝です。三連複は試験中のため、別に表示します。ほかの連系は検証で回収率が 100% に届かなかったため、買い候補にしていません。</li>
+        <li>買い候補の対象は単勝と複勝です。三連複は試験中のため、別に表示しています。馬連・ワイド・馬単・三連単は、検証で回収率が 100% を下回ったため、対象に含めていません。</li>
       </ul>
     </section>
   );

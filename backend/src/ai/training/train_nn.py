@@ -5,7 +5,7 @@ optimises 単複 betting return (``log_growth``) while calibrating the 連系 co
 probabilities inside the NN (``combo_nll``), so no external combo_calibrators are
 needed.  Model selection is on validation 単勝 ROI.  ``plackett_luce`` is the
 ranking loss used as the first stage of the recommended **two-stage** recipe
-(PL pretrain → ``--init-from`` → ``multi`` fine-tune).  See docs/set-transformer.md.
+(PL pretrain → ``--init-from`` → ``multi`` fine-tune).  See docs/archive/set-transformer.md.
 
 Usage:
     python -m ai.training.train_nn \\

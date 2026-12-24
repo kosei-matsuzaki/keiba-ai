@@ -30,13 +30,13 @@ const SORT_VALUE: Record<SortKey, (r: Row) => number | null> = {
 
 interface EdgeBoardProps {
   entries: EntrySummary[];
-  /** 割安度。オッズが揃っていないレースでは null で、出馬表だけを表示する。 */
+  /** Edge の予測。オッズが揃っていないレースでは null で、出馬表だけを表示する。 */
   edge: EdgeRace | null;
   raceDate: string;
 }
 
 /**
- * 出馬表。1 頭を 1 本のレーンに見立て、市場の見立て (縦線) と AI の見立て (馬番) の
+ * 出馬表。1 頭を 1 本のレーンに見立て、市場の予測 (縦線) と AI の予測 (馬番) の
  * 位置の差で、どの馬がオッズのわりに評価されていないかを示す。
  *
  * 馬番が縦線より右にあれば、AI は市場より高く見ている。差が大きくても、オッズから引かれる
@@ -274,8 +274,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       </div>
       {edge && bet === 'place' && (
         <p className="mt-2 text-2xs text-muted-foreground">
-          {BET_LABEL.place}の払戻は、一緒に3着以内に入る馬によって変わります。
-          払戻見込は、ほかの馬の人気から見込んだ倍率です。
+          {BET_LABEL.place}の払戻は、ともに3着以内に入る馬によって変わります。払戻見込は、ほかの馬の人気を基に推定した倍率です。
         </p>
       )}
     </div>
@@ -344,11 +343,11 @@ function Legend() {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted-foreground">
       <span className="inline-flex items-center gap-1.5">
         <span className="h-3.5 w-0.5 bg-foreground" aria-hidden="true" />
-        市場の見立て
+        市場の予測
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="h-3.5 w-3.5 rounded-sm border border-border-strong bg-card" aria-hidden="true" />
-        AI の見立て
+        AI の予測
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="h-1.5 w-5 bg-primary" aria-hidden="true" />
@@ -362,15 +361,15 @@ function Legend() {
   );
 }
 
-/** 市場の見立てから動かした材料。オッズ比で 3% に満たないものは省く。 */
+/** 市場の予測を補正した要因。オッズ比で 3% に満たないものは省く。 */
 function Reasons({ runner }: { runner: EdgeRunner }) {
   const shown = runner.reasons.filter((r) => Math.abs(r.effect) >= 0.03);
   if (shown.length === 0) {
-    return <p className="text-xs text-muted-foreground">AI の見立ては市場とほぼ同じです。</p>;
+    return <p className="text-xs text-muted-foreground">AI の予測は、市場の予測とほぼ同じです。</p>;
   }
   return (
     <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs">
-      <dt className="text-muted-foreground">市場の見立てを見直した理由</dt>
+      <dt className="text-muted-foreground">補正の主な要因</dt>
       {shown.map((r) => (
         <dd key={r.label}>
           {r.label}

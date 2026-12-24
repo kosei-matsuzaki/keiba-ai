@@ -1,39 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RaceDetail } from '../routes/RaceDetail';
-import type { JobAccepted, JobInfo, RaceDetail as RaceDetailType, PredictionResponse } from '../types/api';
+import type { JobAccepted, JobInfo, RaceDetail as RaceDetailType } from '../types/api';
 import { edgeRunner } from './edgeFixture';
 
 vi.mock('../lib/api', () => ({
   fetchEdgeRace: vi.fn(),
-  // 「この予想の条件」バーが既定値の表示に使用する
-  fetchSettings: vi.fn().mockResolvedValue({
-    user_agent: 'test',
-    rate_min_seconds: 3,
-    rate_max_seconds: 6,
-    night_min_seconds: 5,
-    win_min_odds: 1.1, probability_model_path: null, place_min_confidence: 0.3,
-    scraper_stopped: false,
-    bankroll: 100000,
-    kelly_fraction: 0.25,
-    max_stake_per_race_pct: 0.05,
-    enabled_bet_types: ['単勝', '複勝'],
-  }),
   fetchRaceDetail: vi.fn(),
   fetchRacesByDate: vi.fn(),
-  fetchPredictions: vi.fn(),
-  fetchRecommendations: vi.fn(),
   fetchHorseHistory: vi.fn(),
   runShutubaScraper: vi.fn(),
   fetchJob: vi.fn(),
   createBet: vi.fn(),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
-  formatErrorMessageSync: vi.fn().mockReturnValue('エラーが発生しました'),
   isNotFoundError: vi.fn().mockReturnValue(false),
-  isServiceUnavailableError: vi.fn().mockReturnValue(false),
 }));
 
 import {
@@ -41,8 +24,6 @@ import {
   fetchHorseHistory,
   fetchRaceDetail,
   fetchRacesByDate,
-  fetchPredictions,
-  fetchRecommendations,
   runShutubaScraper,
   fetchJob,
   isNotFoundError,
@@ -135,34 +116,6 @@ const mockRaceNoEntries: RaceDetailType = {
   entries: [],
 };
 
-const mockPredictions: PredictionResponse = {
-  race_id: '202406010101',
-  model_id: 1,
-  predictions: [
-    { horse_id: '2019100001', score: 2.5, win_prob: 0.45, place_prob: 0.7, top_features: [] },
-    { horse_id: '2019100002', score: 1.8, win_prob: 0.2, place_prob: 0.4, top_features: [] },
-  ],
-  combinations: null,
-};
-
-const mockRecommendations = {
-  race_id: '202406010101',
-  race_budget: 5_000,
-  odds_source: 'unknown' as const,
-  candidates: [
-    {
-      bet_type: '単勝',
-      combo: '1',
-      pattern: 'box',
-      confidence: 0.4,
-      est_odds: 10.0,
-      ev: 4.0,
-      stake: 500,
-      post_positions: [1],
-    },
-  ],
-};
-
 const mockJobAccepted: JobAccepted = {
   job_id: 'job-001',
   status: 'running',
@@ -200,20 +153,12 @@ function renderRaceDetail(raceId = '202406010101', search = '') {
   );
 }
 
-/** これまでのモデルの予想を開き、出走馬の表が出るまで待つ。 */
-async function openPreviousModel() {
-  fireEvent.click(await screen.findByRole('button', { name: '予想を見る' }));
-  await screen.findByRole('table', { name: '出走馬' });
-}
-
 beforeEach(() => {
   // 呼び出し回数がテスト間でリークしないようにクリアする (実装は維持される)
   vi.clearAllMocks();
   vi.mocked(fetchRaceDetail).mockResolvedValue(mockRace);
   vi.mocked(fetchRacesByDate).mockResolvedValue(mockDayRaces);
   vi.mocked(fetchEdgeRace).mockRejectedValue(new Error('404'));
-  vi.mocked(fetchPredictions).mockResolvedValue(mockPredictions);
-  vi.mocked(fetchRecommendations).mockResolvedValue(mockRecommendations);
   vi.mocked(fetchHorseHistory).mockResolvedValue({
     horse_id: '2019100001',
     before: '2024-06-01',
@@ -249,166 +194,7 @@ beforeEach(() => {
   vi.mocked(isNotFoundError).mockReturnValue(false);
 });
 
-describe('RaceDetail — 答え合わせ', () => {
-  // 推奨は単勝 1 点 (500 円) + 複勝 1 点 (500 円) + ワイド 2 点 (各 100 円)。
-  // payouts は単勝的中 (350 円/100 円) と ワイド 1 点的中 (900 円/100 円)。
-  const recs = {
-    ...mockRecommendations,
-    stake_unit: 100,
-    candidates: [
-      { ...mockRecommendations.candidates[0], bet_type: '単勝', combo: '1', stake: 500 },
-      { ...mockRecommendations.candidates[0], bet_type: '複勝', combo: '1', stake: 500 },
-      {
-        ...mockRecommendations.candidates[0],
-        bet_type: 'ワイド',
-        combo: '1-2',
-        stake: 100,
-        post_positions: [1, 2],
-      },
-      {
-        ...mockRecommendations.candidates[0],
-        bet_type: 'ワイド',
-        combo: '1-3',
-        stake: 100,
-        post_positions: [1, 3],
-      },
-    ],
-  };
-  const paid: RaceDetailType = {
-    ...mockRace,
-    payouts: [
-      { bet_type: '単勝', combo: '1', amount: 350, popularity: 1 },
-      { bet_type: '複勝', combo: '1', amount: 150, popularity: 1 },
-      { bet_type: 'ワイド', combo: '1-2', amount: 900, popularity: 4 },
-    ],
-  };
-
-  it('推奨買目をすべて買った場合の収支を券種別に表示する', async () => {
-    const user = userEvent.setup();
-    vi.mocked(fetchRaceDetail).mockResolvedValue(paid);
-    vi.mocked(fetchRecommendations).mockResolvedValue(recs);
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    await user.click(screen.getByRole('button', { name: '予想を見る' }));
-
-    // 答え合わせは推奨買目のタブの一つ (買い目と同じ場所で結果を確認する)
-    const tab = await screen.findByRole('tab', { name: '答え合わせ' });
-    await user.click(tab);
-
-    const table = await screen.findByRole('table', { name: '券種別の答え合わせ' });
-    // 投資 1,200 円 / 払戻 = 単勝 1,750 + 複勝 750 + ワイド 900 = 3,400 → 283% (+2,200 円)
-    expect(within(table).getByText('ワイド')).toBeInTheDocument();
-    expect(screen.getByText('283%')).toBeInTheDocument();
-    expect(screen.getByText('+2,200 円')).toBeInTheDocument();
-    expect(screen.getByText('1,200 円')).toBeInTheDocument();
-    expect(screen.getAllByText('3,400 円').length).toBeGreaterThan(0);
-    // 的中は 3 点 (単勝・複勝・ワイド 1-2) / 全 4 点
-    expect(screen.getAllByText('3 / 4').length).toBeGreaterThan(0);
-  });
-
-  it('外れた買い目は払戻 0 として数える', async () => {
-    const user = userEvent.setup();
-    vi.mocked(fetchRaceDetail).mockResolvedValue({ ...paid, payouts: [] });
-    vi.mocked(fetchRecommendations).mockResolvedValue(recs);
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    await user.click(screen.getByRole('button', { name: '予想を見る' }));
-    await screen.findByText('推奨買目');
-    // 払戻が 1 行も無ければ未確定のため、答え合わせタブ自体を表示しない
-    await waitFor(() => {
-      expect(screen.queryByRole('tab', { name: '答え合わせ' })).not.toBeInTheDocument();
-    });
-  });
-});
-
 describe('RaceDetail', () => {
-
-  it('renders unified entry+prediction table with horse names', async () => {
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    expect(screen.getByText('テスト馬A')).toBeInTheDocument();
-    expect(screen.getByText('テスト馬B')).toBeInTheDocument();
-  });
-
-  it('unified table contains prediction score column after running AI', async () => {
-    renderRaceDetail();
-    await openPreviousModel();
-    expect(screen.getByRole('columnheader', { name: 'スコア' })).toBeInTheDocument();
-    expect(await screen.findByText('2.500')).toBeInTheDocument();
-    expect(screen.getByText('1.800')).toBeInTheDocument();
-  });
-
-  it('does not fetch predictions automatically on mount', async () => {
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    expect(vi.mocked(fetchPredictions)).not.toHaveBeenCalled();
-    expect(vi.mocked(fetchRecommendations)).not.toHaveBeenCalled();
-  });
-
-  it('unified table contains win_prob and place_prob columns', async () => {
-    renderRaceDetail();
-    await openPreviousModel();
-    expect(screen.getByRole('columnheader', { name: '1着確率' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '3着内率' })).toBeInTheDocument();
-  });
-
-  it('shows horse post_position in unified table', async () => {
-    renderRaceDetail();
-    await screen.findByText('テスト馬A');
-    // post_position 1 and 2 appear as table cells
-    const cells = screen.getAllByRole('cell');
-    const postPositions = cells.filter((c) => c.textContent === '1' || c.textContent === '2');
-    expect(postPositions.length).toBeGreaterThan(0);
-  });
-
-  it('hides the 着順 column before the race is run', async () => {
-    // 着順が 1 頭も確定していなければレース前とみなし、「—」のみの列は表示しない。
-    const preRace: RaceDetailType = {
-      ...mockRace,
-      payout_win: null,
-      payout_place: null,
-      entries: mockRace.entries.map((e) => ({ ...e, finish_position: null })),
-    };
-    vi.mocked(fetchRaceDetail).mockResolvedValue(preRace);
-
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    expect(screen.queryByRole('columnheader', { name: /着順/ })).not.toBeInTheDocument();
-    // 払戻も未確定のため、概要カードには行ごと表示しない
-    expect(screen.queryByText('単勝払戻')).not.toBeInTheDocument();
-    expect(screen.queryByText('複勝払戻')).not.toBeInTheDocument();
-  });
-
-  it('shows the 着順 column once results exist', async () => {
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    expect(screen.getByRole('columnheader', { name: /着順/ })).toBeInTheDocument();
-  });
-
-  it('結論 → 根拠 (確率) → 事実 の順に並べ、EV は根拠の最後に表示する', async () => {
-    renderRaceDetail();
-    await openPreviousModel();
-    const table = within(screen.getByRole('table', { name: '出走馬' }));
-    const headers = table.getAllByRole('columnheader').map((t) => t.textContent ?? '');
-    const winProb = headers.findIndex((t) => t.includes('1着確率'));
-    const ev = headers.findIndex((t) => t.includes('参考EV'));
-    const odds = headers.findIndex((t) => t.includes('単勝オッズ'));
-    // 根拠 (確率 → スコア → 参考EV) → 事実 (オッズ) の順。買う順序は確率で決まる
-    expect(winProb).toBeGreaterThanOrEqual(0);
-    expect(winProb).toBeLessThan(ev);
-    expect(ev).toBeLessThan(odds);
-  });
-
-  it('BUY バッジは表示しない (買うのは常にモデル1位の 1 頭で、列を設ける意味がない)', async () => {
-    const user = userEvent.setup();
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    await user.click(screen.getByRole('button', { name: '予想を見る' }));
-    await screen.findByText('2.500');
-    expect(screen.queryByText('BUY')).not.toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: '推奨' })).not.toBeInTheDocument();
-  });
-
 
   it('renders back link pointing to the race list (/race) for the race day even without a date param', async () => {
     renderRaceDetail();
@@ -444,118 +230,6 @@ describe('RaceDetail', () => {
     await waitFor(() => {
       expect(screen.getByText('レースを読み込めませんでした')).toBeInTheDocument();
     });
-  });
-
-  it('does not render RecommendationsCard until AI is run', async () => {
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    expect(screen.queryByText('推奨買目')).not.toBeInTheDocument();
-  });
-
-  it('renders RecommendationsCard section after running AI', async () => {
-    const user = userEvent.setup();
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    await user.click(screen.getByRole('button', { name: '予想を見る' }));
-    expect(await screen.findByText('推奨買目')).toBeInTheDocument();
-  });
-
-  it('shows recommendation candidates from API after running AI', async () => {
-    const user = userEvent.setup();
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    await user.click(screen.getByRole('button', { name: '予想を見る' }));
-    // 既定のタブは出馬表のため、買い目のタブを開く
-    await user.click(await screen.findByRole('tab', { name: '1 点ずつ' }));
-    await screen.findByText('推奨買目');
-    // 「単勝」は条件バーの券種チップにも表示されるため、買い目の combo で特定する
-    expect(await screen.findByTitle('1')).toBeInTheDocument();
-  });
-
-  it('column header click toggles sort direction', async () => {
-    renderRaceDetail();
-    await openPreviousModel();
-
-    const oddsHeader = screen.getByRole('columnheader', { name: /単勝オッズ/ });
-
-    // テスト馬A: odds_win=3.5, テスト馬B: odds_win=8.0
-    // desc → B(8.0) first; asc → A(3.5) first
-    // header は 2 行 (実績/AI 予想グループ行 + カラム行) あるため slice(2) で除く
-    const rows = () => within(screen.getByRole('table', { name: '出走馬' })).getAllByRole('row').slice(2);
-    // 既定の並び順はスコアの高い順 → A first
-    expect(rows()[0]).toHaveTextContent('テスト馬A');
-
-    // Click odds_win: first click → desc → B first
-    fireEvent.click(oddsHeader);
-    expect(rows()[0]).toHaveTextContent('テスト馬B');
-
-    // Second click → asc → A first
-    fireEvent.click(oddsHeader);
-    expect(rows()[0]).toHaveTextContent('テスト馬A');
-  });
-
-  it('null finish_position rows sort to the bottom in asc order', async () => {
-    const raceWithNullFinish: RaceDetailType = {
-      ...mockRace,
-      entries: [
-        { ...mockRace.entries[0], finish_position: null, post_position: 2 },
-        { ...mockRace.entries[1], finish_position: 1, post_position: 1 },
-      ],
-    };
-    vi.mocked(fetchRaceDetail).mockResolvedValue(raceWithNullFinish);
-
-    renderRaceDetail();
-    await openPreviousModel();
-
-    const finishHeader = within(screen.getByRole('table', { name: '出走馬' })).getByRole('columnheader', { name: /着順/ });
-    // First click → desc (non-null 1着 first)
-    fireEvent.click(finishHeader);
-    // Second click → asc (1着 first, null last)
-    fireEvent.click(finishHeader);
-
-    // header は 2 行 (グループ行 + カラム行) あるため slice(2) で除く
-    const rows = within(screen.getByRole('table', { name: '出走馬' })).getAllByRole('row').slice(2);
-    // テスト馬B has finish_position=1, should be first in asc
-    expect(rows[0]).toHaveTextContent('テスト馬B');
-    // テスト馬A has null finish_position, should be last
-    expect(rows[rows.length - 1]).toHaveTextContent('テスト馬A');
-  });
-
-
-  it('買い方の説明は 1 箇所にまとめ、既定では折り畳んでおく', async () => {
-    // EV / 期待値 / 確信度 の注記が画面の各所に分散し、肝心の買い目が
-    // 見つけにくくなっていた。推奨買目の下の折り畳み 1 つに集約する。
-    const user = userEvent.setup();
-    renderRaceDetail();
-    await screen.findByRole('table', { name: '出馬表' });
-    // 予想を実行する前は、買い方の説明自体を表示しない
-    expect(screen.queryByText(/券種ごとの条件と点数/)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '予想を見る' }));
-    const summary = await screen.findByText(/券種ごとの条件と点数/);
-    // 折り畳んだ状態で表示する (毎回読むものではないため)
-    expect(summary.closest('details')).not.toHaveAttribute('open');
-    expect(screen.getByRole('columnheader', { name: '買う条件' })).toBeInTheDocument();
-    expect(screen.getByText(/モデル1位。オッズ/)).toBeInTheDocument();
-    // **券種ごとの説明が 1 行で完結すること。** 確信度の定義も点数の式も券種で異なり、
-    // 別の場所に表示すると、対応関係を確認しながら読むことになる。
-    // 「確信度」は推奨買目の表にもある見出しのため、説明パネル内に限定して探す
-    const panel = within(summary.closest('details') as HTMLElement);
-    expect(panel.getByRole('columnheader', { name: /確信度/ })).toBeInTheDocument();
-    expect(panel.getByRole('columnheader', { name: /1 点 = 100 円/ })).toBeInTheDocument();
-    // 全券種を 1 行ずつ表示する。下限も数え方も券種で異なるため、まとめると
-    // 表の外に説明を書くことになる
-    expect(panel.getByText('1着だった割合')).toBeInTheDocument();
-    expect(panel.getByText('3着以内だった割合')).toBeInTheDocument();
-    expect(panel.getByText('1-2着がこの2頭')).toBeInTheDocument();
-    expect(panel.getByText('3着以内にこの2頭')).toBeInTheDocument();
-    expect(panel.getByText('1-2-3着がこの順')).toBeInTheDocument();
-    // 連系は 5 券種を 1 行ずつ。下限は「買う条件」の列に表示し、表の外に別の行を設けない
-    for (const bt of ['馬連', 'ワイド', '馬単', '三連複', '三連単']) {
-      expect(panel.getByRole('cell', { name: bt })).toBeInTheDocument();
-    }
-    expect(panel.queryByText(/^連系の下限：/)).not.toBeInTheDocument();
-    expect(panel.getByText(/5 ×（確信度 ÷ 25%）²/)).toBeInTheDocument();
   });
 
   it('shows race name in PageHeader title when name is set', async () => {
@@ -597,7 +271,7 @@ describe('RaceDetail', () => {
   });
 });
 
-describe('RaceDetail — 割安度', () => {
+describe('RaceDetail — 買い候補と出馬表', () => {
   const edge = {
     race_id: '202406010101',
     source: 'walkforward' as const,
@@ -622,7 +296,7 @@ describe('RaceDetail — 割安度', () => {
   };
   const board = () => within(screen.getByRole('table', { name: '出馬表' }));
 
-  it('AI の見立てが高い順に並べ、買い候補に印を付ける', async () => {
+  it('AI の予測が高い順に並べ、買い候補に印を付ける', async () => {
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
     renderRaceDetail();
     await screen.findByText('買い');
@@ -634,7 +308,7 @@ describe('RaceDetail — 割安度', () => {
     expect(screen.getByText('はずれ')).toBeInTheDocument();
   });
 
-  it('単勝に切り替えると、単勝の見立てとオッズになる', async () => {
+  it('単勝に切り替えると、単勝の予測とオッズになる', async () => {
     const user = userEvent.setup();
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
     renderRaceDetail();
@@ -654,7 +328,7 @@ describe('RaceDetail — 割安度', () => {
 
   it('オッズが揃っていないレースでは、出馬表だけを馬番順に表示する', async () => {
     renderRaceDetail();
-    expect(await screen.findByText(/割安な馬を計算できません/)).toBeInTheDocument();
+    expect(await screen.findByText(/期待値を計算できません/)).toBeInTheDocument();
     expect(board().getAllByRole('row')[1]).toHaveTextContent('テスト馬A');
     expect(board().queryByRole('img')).not.toBeInTheDocument();
   });

@@ -12,10 +12,6 @@ from core.bet_types import DEFAULT_COMBO_MIN_HIT_PROB
 from core.paths import data_dir
 
 _DEFAULTS: dict = {
-    "user_agent": (
-        "Mozilla/5.0 (compatible; keiba-ai-research/0.1; personal research only; "
-        "contact: your-email@example.com)"
-    ),
     "rate_min_seconds": 3.0,
     "rate_max_seconds": 6.0,
     "night_min_seconds": 5.0,
@@ -23,7 +19,6 @@ _DEFAULTS: dict = {
     # 全券種で「確率の高い買い目から予算の限り買う」に統一)。較正済み確率のもとでは、
     # EV フィルタによって回収率が 0.931 から 0.698 に低下するため。
     "win_min_odds": 1.1,
-    "scraper_stopped": False,
     # 賭け金の設定 (定額)。1 レースに使う上限と 1 点あたりの額のみで決まる。
     # 1 レースに使ってよい上限 (円)。**使い切る目標ではない。**
     # 1 点 = 100 円は固定 (`ai.betting.strategy.STAKE_UNIT`)。券種ごとの 1 点の額

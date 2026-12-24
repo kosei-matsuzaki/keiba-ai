@@ -1,4 +1,4 @@
-"""割安度モデル (ai/edge) の予測と検証結果。"""
+"""Edge (ai/edge) の予測と検証結果。"""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def get_report() -> dict:
     """前進検証の結果。"""
     report = service.load_report()
     if report is None:
-        raise HTTPException(status_code=404, detail="割安度モデルがまだ学習されていません")
+        raise HTTPException(status_code=404, detail="Edge がまだ学習されていません")
     return report
 
 
@@ -86,7 +86,7 @@ def get_report() -> dict:
 def get_race(race_id: str, engine: EngineDep, odds_engine: OddsEngineDep) -> EdgeRace:
     found = service.predict_races(engine, odds_engine, [race_id]).get(race_id)
     if found is None:
-        raise HTTPException(status_code=404, detail="オッズが揃っていないため、割安度を計算できません")
+        raise HTTPException(status_code=404, detail="オッズが揃っていないため、予測を計算できません")
     return EdgeRace(race_id=race_id, **found)
 
 

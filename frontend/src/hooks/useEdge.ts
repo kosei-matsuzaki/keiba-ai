@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { fetchEdgeDay, fetchEdgeRace, fetchEdgeReport } from '@/lib/api';
 
-/** 1 レースの割安度。オッズが揃っていないレースは 404 になる。 */
+/** 1 レースの Edge の予測。オッズが揃っていないレースは 404 になる。 */
 export function useEdgeRace(raceId: string) {
   return useQuery({
     queryKey: ['edge', 'race', raceId],
@@ -12,7 +12,7 @@ export function useEdgeRace(raceId: string) {
   });
 }
 
-/** その日の全レースの割安度。計算できないレースは含まれない。 */
+/** その日の全レースの Edge の予測。計算できないレースは含まれない。 */
 export function useEdgeDay(date: string) {
   return useQuery({
     queryKey: ['edge', 'day', date],

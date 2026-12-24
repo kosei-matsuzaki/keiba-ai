@@ -1,24 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, RefreshCw, Sparkles } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 
 import { DayRacePicker } from '@/components/DayRacePicker';
 import { EdgeBoard } from '@/components/EdgeBoard';
 import { EmptyState } from '@/components/EmptyState';
-import { EntryPredictionTable } from '@/components/EntryPredictionTable';
 import { PageHeader } from '@/components/PageHeader';
 import { PickList, PickResult } from '@/components/PickList';
-import type { RecommendationOverrides } from '@/components/RecommendationParamsBar';
-import { RecommendationsCard } from '@/components/RecommendationsCard';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useEdgeRace } from '@/hooks/useEdge';
-import { usePredictions } from '@/hooks/usePredictions';
 import { useRaceDetail } from '@/hooks/useRaceDetail';
-import { useRecommendations } from '@/hooks/useRecommendations';
 import { useRunShutuba } from '@/hooks/useRunShutuba';
-import { formatErrorMessage, isNotFoundError, isServiceUnavailableError } from '@/lib/api';
+import { formatErrorMessage, isNotFoundError } from '@/lib/api';
 import { TrioList } from '@/components/TrioList';
 import { picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
@@ -26,9 +21,9 @@ import { formatDayLabel, raceNumber, splitGrade } from '@/lib/races';
 import { clockOf } from '@/lib/raceTime';
 import { isRemote } from '@/lib/remote';
 import { toast } from '@/lib/toast';
-import type { EdgeRace, PayoutEntry, RaceDetail as Race, RaceInfoCoverage } from '@/types/api';
+import type { EdgeRace, PayoutEntry } from '@/types/api';
 
-/** 1 レースの画面。買い候補、出馬表、払戻、これまでのモデルの予想を上から並べる。 */
+/** 1 レースの画面。買い候補、出馬表、払戻を上から並べる。 */
 export function RaceDetail() {
   const { race_id = '' } = useParams<{ race_id: string }>();
   const [searchParams] = useSearchParams();
@@ -170,7 +165,6 @@ export function RaceDetail() {
             <EdgeBoard entries={race.entries} edge={edge} raceDate={race.date} />
           </section>
           {(race.payouts?.length ?? 0) > 0 && <Payouts payouts={race.payouts ?? []} />}
-          {!isRemote && <PreviousModel race={race} />}
         </>
       )}
     </div>
@@ -186,7 +180,7 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
       <section className="flex flex-col gap-2">
         <SectionHeading>買い候補</SectionHeading>
         <p className="text-sm text-muted-foreground">
-          単勝と複勝のオッズが揃っていないため、割安な馬を計算できません。
+          単勝と複勝のオッズが揃っていないため、期待値を計算できません。
         </p>
       </section>
     );
@@ -200,20 +194,20 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
         <PickList picks={picks} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          このレースに買い候補はありません。複勝の期待値は、最も高い馬でも {formatRatio(best)} です。
+          このレースに買い候補はありません。複勝の期待値は、最も高い馬で {formatRatio(best)} です。
         </p>
       )}
       <p className="text-2xs text-muted-foreground">
         {edge.odds === 'confirmed'
-          ? '確定オッズで計算しています。発走前のオッズとは異なるため、当日に同じ馬を選べたとは限りません。'
-          : `${edge.odds_at ? `${clockOf(edge.odds_at)} 時点` : '発走前'}のオッズで計算しています。締切までにオッズが 20% ほど動く場合、過去の検証では回収率が 100% を下回りました。`}
+          ? '確定オッズで計算しています。発走前のオッズで計算した場合は、買い候補が異なる可能性があります。'
+          : `${edge.odds_at ? `${clockOf(edge.odds_at)} 時点` : '発走前'}のオッズで計算しています。過去の検証では、締切までにオッズが 20% 程度変動すると回収率が 100% を下回りました。`}
       </p>
       {trio.length > 0 && (
         <div className="mt-2 flex flex-col gap-2">
           <h3 className="text-sm font-bold">三連複（試験中）</h3>
           <TrioList trio={trio} runners={edge.runners.length} />
           <p className="text-2xs text-muted-foreground">
-            回収率が 100% を上回るとは、まだ確かめられていません。
+            検証では、回収率が 100% を上回ると言えるだけの結果はまだ得られていません。
           </p>
         </div>
       )}
@@ -250,103 +244,5 @@ function Payouts({ payouts }: { payouts: PayoutEntry[] }) {
         ))}
       </dl>
     </section>
-  );
-}
-
-/**
- * これまでのモデル (Set Transformer) の予想。
- *
- * 推論に十数秒かかるため、ボタンを押すまで実行しない。
- */
-function PreviousModel({ race }: { race: Race }) {
-  const [requested, setRequested] = useState(false);
-  const [overrides, setOverrides] = useState<RecommendationOverrides>({});
-  const predictions = usePredictions(race.race_id, requested);
-  const recommendations = useRecommendations(race.race_id, requested, overrides);
-  const busy = requested && (predictions.isFetching || recommendations.isFetching);
-  const coverage = predictions.data?.info_coverage;
-
-  function run() {
-    if (!requested) {
-      setRequested(true);
-      return;
-    }
-    void predictions.refetch();
-    void recommendations.refetch();
-  }
-
-  const table = predictions.isPending ? (
-    <Skeleton className="h-64 w-full" />
-  ) : (
-    <>
-      {predictions.isError && (
-        <p className="mb-3 text-sm text-muted-foreground">
-          {isServiceUnavailableError(predictions.error)
-            ? '有効なモデルがないため、確率を表示できません。モデル画面で選んでください。'
-            : '確率を計算できませんでした。'}
-        </p>
-      )}
-      <EntryPredictionTable
-        entries={race.entries}
-        predictions={predictions.data?.predictions ?? null}
-        raceDate={race.date}
-      />
-    </>
-  );
-  // 買い目が 1 点も無いと RecommendationsCard はタブを出さないので、表を別に置く
-  const hasTabs = (recommendations.data?.candidates.length ?? 0) > 0;
-
-  return (
-    <section className="flex flex-col gap-4">
-      <SectionHeading
-        aside={
-          <Button variant="outline" size="sm" disabled={busy} onClick={run}>
-            <Sparkles className="h-4 w-4" />
-            {busy ? '計算中…' : requested ? '予想を更新' : '予想を見る'}
-          </Button>
-        }
-      >
-        これまでのモデルの予想
-      </SectionHeading>
-      {!requested && (
-        <p className="text-sm text-muted-foreground">
-          着順の並びを学習した Set Transformer の予想です。連系の買い目を確認するときに使用します。
-        </p>
-      )}
-      {requested && (
-        <>
-          {coverage?.is_low_information && <LowInformationNotice coverage={coverage} />}
-          <RecommendationsCard
-            entriesTab={table}
-            raceId={race.race_id}
-            data={recommendations.data}
-            isPending={recommendations.isPending}
-            isError={recommendations.isError}
-            error={recommendations.error}
-            runners={race.entries.length}
-            overrides={overrides}
-            onOverridesChange={setOverrides}
-            payouts={race.payouts ?? []}
-          />
-          {!recommendations.isPending && !hasTabs && table}
-        </>
-      )}
-    </section>
-  );
-}
-
-/** 過去走がほとんど無いレース (新馬戦など) の注意書き。入力の大半が欠けた予想になる。 */
-function LowInformationNotice({ coverage }: { coverage: RaceInfoCoverage }) {
-  return (
-    <div className="flex items-start gap-3 rounded-sm bg-warning/10 p-4">
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-      <div>
-        <p className="text-sm font-bold">このレースは判断材料が少なめです</p>
-        <p className="text-xs text-muted-foreground">
-          出走 {coverage.n_runners} 頭のうち {coverage.n_debut} 頭に過去走がありません（平均{' '}
-          {coverage.mean_starts} 走）。
-        </p>
-      </div>
-    </div>
   );
 }

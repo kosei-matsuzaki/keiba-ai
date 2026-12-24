@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Races } from '../routes/Races';
-import type { UpcomingRacesResponse, BulkPredictionsResponse } from '../types/api';
+import type { UpcomingRacesResponse } from '../types/api';
 import { edgeRunner } from './edgeFixture';
 
 // カレンダーで日を選ぶ 1 画面構成（今週末 / Past のタブは廃止した）。
@@ -12,7 +12,6 @@ vi.mock('../lib/api', () => ({
   fetchEdgeDay: vi.fn(),
   fetchThisWeekendRaces: vi.fn(),
   fetchRacesByDate: vi.fn(),
-  fetchBulkPredictions: vi.fn(),
   fetchRacesCalendar: vi.fn(),
   fetchDataCoverage: vi.fn(),
   fetchScraperStatus: vi.fn(),
@@ -21,6 +20,7 @@ vi.mock('../lib/api', () => ({
   runResultsScraper: vi.fn(),
   runScraper: vi.fn(),
   stopScraper: vi.fn(),
+  resumeScraper: vi.fn(),
   updateSettings: vi.fn(),
   fetchJob: vi.fn(),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
@@ -30,7 +30,6 @@ import {
   fetchEdgeDay,
   fetchThisWeekendRaces,
   fetchRacesByDate,
-  fetchBulkPredictions,
   fetchRacesCalendar,
   fetchDataCoverage,
   fetchScraperStatus,
@@ -80,17 +79,6 @@ const mockDayRaces: UpcomingRacesResponse = {
   ],
 };
 
-const mockPredictions: BulkPredictionsResponse = {
-  predictions: {
-    '209906010101': {
-      top_horses: [
-        { post_position: 6, horse_name: 'テスト馬A', win_prob: 0.4, odds_win: 3.5, win_ev: 1.4 },
-      ],
-    },
-    '209906010102': { top_horses: [] },
-  },
-};
-
 function renderRaces(path = '/race') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -109,7 +97,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(fetchThisWeekendRaces).mockResolvedValue(mockWeekend);
   vi.mocked(fetchRacesByDate).mockResolvedValue(mockDayRaces);
-  vi.mocked(fetchBulkPredictions).mockResolvedValue(mockPredictions);
   vi.mocked(fetchEdgeDay).mockResolvedValue({ date: WEEKEND_DATE, races: [] });
   vi.mocked(fetchRacesCalendar).mockResolvedValue({ days: [] });
   vi.mocked(fetchDataCoverage).mockResolvedValue({
@@ -124,7 +111,6 @@ beforeEach(() => {
   vi.mocked(fetchScraperStatus).mockResolvedValue({
     stopped: false,
     last_fetched_date: '2026-08-22',
-    missing_dates_count: null,
     current_job_id: null,
   });
   vi.mocked(discoverTodayRaceIds).mockResolvedValue({
@@ -166,7 +152,6 @@ describe('Races', () => {
     renderRaces();
     await screen.findByText('日本ダービー');
     // 1 レースに十数秒かかるため、一覧では実行せず、ボタンも表示しない。
-    expect(vi.mocked(fetchBulkPredictions)).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /AI 予想/ })).not.toBeInTheDocument();
     expect(screen.queryByText('買い')).not.toBeInTheDocument();
   });
