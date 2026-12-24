@@ -152,7 +152,7 @@ def test_report_uses_only_undrifted_rows_for_the_headline():
         "win_odds": 3.0, "ev_win": 1.2, "ev_place": 1.2, "market_win": 0.25, "p_win": 0.25,
         "market_top3": 0.7, "p_top3": 0.7, "win": np.tile([1.0, 0, 0, 0], n // 4),
         "top3": np.tile([1.0, 1, 1, 0], n // 4), "variant": "full", "drift": 0.0,
-        "pay_win": np.tile([3.0, 0, 0, 0], n // 4), "pay_place": rng.choice([0.0, 1.4], n),
+        "place_payout": 1.4, "pay_win": np.tile([3.0, 0, 0, 0], n // 4), "pay_place": rng.choice([0.0, 1.4], n),
     })
     report = build_report(pd.concat([base, base.assign(drift=0.1, pay_win=0.0)]))
     win = report["variants"]["full"]["bets"]["win"]
@@ -160,6 +160,13 @@ def test_report_uses_only_undrifted_rows_for_the_headline():
     assert win["chosen"]["level"] == RULES["win"]
     assert [d["roi"] for d in win["drift"]] == [0.75, 0.0]
     assert interval(base, "pay_win") == [0.75, 0.75]
+    methods = {m["method"]: m for m in report["methods"]["win"]}
+    assert "win_place" not in methods  # 単複だけの型を検証していなければ載せない
+    assert methods["favorite"]["bets"] == methods["top_pick"]["bets"] == base["race_id"].nunique()
+    assert methods["full"]["roi"] == win["chosen"]["roi"]
+    bands = report["bands"]["win"]
+    assert sum(b["bets"] for b in bands) == win["chosen"]["bets"]
+    assert sum(b["runners"] for b in bands) == int((base["win_odds"] < bands[-1]["high"]).sum())
 
 
 def test_api_without_model(api_client):

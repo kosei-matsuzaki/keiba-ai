@@ -17,6 +17,7 @@ import shutil
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -38,6 +39,7 @@ MAX_WIN_ODDS = 60.0
 RULES = {"win": 1.10, "place": 1.05}
 _LEVELS = [0.90, 0.95, 1.00, 1.05, 1.10, 1.15]
 _DRIFTS = [0.0, 0.05, 0.10, 0.20]
+_BANDS = [0, 5, 10, 20, 40, int(MAX_WIN_ODDS)]
 
 
 def edge_dir() -> Path:
@@ -101,15 +103,43 @@ def interval(df: pd.DataFrame, pay: str, n: int = 2000) -> list[float] | None:
 
 
 def _summary(df: pd.DataFrame, bet: str, level: float) -> dict:
-    q = df[picks(df, bet, level)]
+    return {"level": level, **_result(df[picks(df, bet, level)], bet)}
+
+
+def _result(q: pd.DataFrame, bet: str) -> dict:
     pay = f"pay_{bet}"
     return {
-        "level": level,
         "bets": int(len(q)),
         "roi": round(float(q[pay].mean()), 4) if len(q) else None,
         "ci": interval(q, pay),
         "hit_rate": round(float((q[pay] > 0).mean()), 4) if len(q) else None,
     }
+
+
+def _methods(full: pd.DataFrame, win_place: pd.DataFrame, bet: str) -> list[dict]:
+    """買い方と材料を 1 つずつ変えた成績。画面の解説で、何が効いたかを示すために使う。"""
+    p, market = ("p_win", "market_win") if bet == "win" else ("p_top3", "market_top3")
+    price = full["win_odds" if bet == "win" else "place_payout"]
+    by_market = full[picks(full.assign(**{f"ev_{bet}": full[market] * price}), bet)]
+    race = full.groupby("race_id")
+    chosen = {
+        "favorite": full.loc[race["win_odds"].idxmin()],  # 1 番人気を毎レース買う
+        "top_pick": full.loc[race[p].idxmax()],  # AI の本命を毎レース買う
+        "market_only": by_market,  # 市場の見立てだけで期待値を計算して選ぶ
+        "win_place": win_place[picks(win_place, bet)],  # 単勝・複勝のオッズだけを使う型
+        "full": full[picks(full, bet)],  # 採用している方法
+    }
+    return [{"method": name, **_result(q, bet)} for name, q in chosen.items() if len(q)]
+
+
+def _bands(df: pd.DataFrame, bet: str) -> list[dict]:
+    """単勝オッズの帯ごとの、出走馬の数と買った馬の成績。"""
+    chosen = df[picks(df, bet)]
+    out = []
+    for low, high in pairwise(_BANDS):
+        inside = [x["win_odds"].ge(low) & x["win_odds"].lt(high) for x in (df, chosen)]
+        out.append({"low": low, "high": high, "runners": int(inside[0].sum()), **_result(chosen[inside[1]], bet)})
+    return out
 
 
 def build_report(wf: pd.DataFrame) -> dict:
@@ -148,6 +178,11 @@ def build_report(wf: pd.DataFrame) -> dict:
                 "profit": [{"month": m, "units": round(float(x), 1)} for m, x in monthly.items()],
             }
         report["variants"][variant] = entry
+    base = {k: g.reset_index(drop=True) for k, g in wf[wf["drift"] == 0].groupby("variant")}
+    if "full" in base:
+        full = base["full"]
+        report["methods"] = {b: _methods(full, base.get("win_place", full.iloc[:0]), b) for b in RULES}
+        report["bands"] = {b: _bands(full, b) for b in RULES}
     return report
 
 
