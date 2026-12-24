@@ -1,6 +1,6 @@
 # KEIBA AI
 
-netkeiba のデータと Set Transformer で競馬を予想する個人研究用ツール。FastAPI (`backend/`) と React の管理画面 (`frontend/`) からなる。概要は [README.md](README.md)、仕様と設計は [docs/README.md](docs/README.md) から辿る。
+netkeiba のデータと Set Transformer で競馬を予想する個人研究用ツール。FastAPI (`backend/`) と React の管理画面 (`frontend/`)、外出先から見るための公開用サーバー (`cloud/`、Cloudflare Worker) からなる。概要は [README.md](README.md)、仕様と設計は [docs/README.md](docs/README.md) から辿る。
 
 ## コマンド
 
@@ -13,6 +13,8 @@ cd backend && uv run ruff check src tests
 cd frontend && pnpm test                               # 単体は pnpm test -- foo
 cd frontend && pnpm lint
 cd frontend && pnpm build
+
+cd cloud && pnpm test
 ```
 
 取り込み・学習・評価・バックアップの CLI は [docs/operations.md](docs/operations.md) にある。
@@ -25,7 +27,8 @@ cd frontend && pnpm build
 - `data/` のパスは `core/paths.py` の `data_dir()` から組み立てる。`KEIBA_DATA_DIR` で場所が変わり、テストもこれで差し替えている
 - `backend/src/main.py` は wheel にコピーされる。router を足したら `cd backend && uv pip install -e . --no-deps --offline` で入れ直す。入れ直さないと pytest からは 404 のままになる
 - `torch` と `lightning` は optional の `nn` に入っている。無い環境ではモデルの読み込みと予測が `ModuleNotFoundError` になる
-- API に認証は無い。uvicorn は `127.0.0.1` 以外にバインドしない
+- API に認証は無い。uvicorn は `127.0.0.1` 以外にバインドしない。外から使うのは `cloud/` だけで、アイコンとログイン画面以外はすべてパスワードを確かめてから返す ([docs/cloud.md](docs/cloud.md))
+- 公開用の画面は `isRemote` (`frontend/src/lib/remote.ts`) で分ける。画面が新しい API を読むようにしたら、`jobs/publish.py` の送信対象にも足す。足さないと公開用だけ 404 になる
 - ジョブの状態はメモリにしか無く、再起動で消える。永続化するときは先にユーザーの合意を取る
 
 ### データ
