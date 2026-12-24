@@ -1,0 +1,14 @@
+{
+  "name": "keiba-ai-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -C ../frontend build:cloud",
+    "dev": "wrangler dev",
+    "deploy": "pnpm build && wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

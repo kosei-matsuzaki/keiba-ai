@@ -1,0 +1,17 @@
+{
+  // 公開用の画面。設置の手順は docs/cloud.md を参照。
+  "name": "keiba-ai",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "../frontend/dist-cloud",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // 画面のファイルもパスワードの後ろに置く。false にすると誰でも開けるようになる
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "keiba-ai", "migrations_dir": "migrations" }
+  ],
+  "preview_urls": false
+}
