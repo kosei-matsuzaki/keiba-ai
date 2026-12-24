@@ -45,3 +45,22 @@ export function scaleMax(values: number[]): number {
   const top = Math.max(0, ...values);
   return SCALES.find((s) => s >= top * 1.03) ?? 1;
 }
+
+/**
+ * 解説の例に使う馬。1 頭が複数の役割に当てはまるときは、先の役割だけを残す。
+ * `share` は単勝オッズを割合に直しただけの値 (市場の見立てに換算する前)。
+ */
+export function exampleRunners(runners: EdgeRunner[]) {
+  if (!runners.length) return [];
+  const best = (score: (r: EdgeRunner) => number) =>
+    runners.reduce((a, b) => (score(b) > score(a) ? b : a));
+  const total = runners.reduce((sum, r) => sum + 1 / r.win_odds, 0);
+  const roles = [
+    { role: '期待値が最も高い', runner: best((r) => r.ev_win) },
+    { role: 'AI の本命', runner: best((r) => r.p_win) },
+    { role: '1番人気', runner: best((r) => -r.win_odds) },
+  ];
+  return roles
+    .filter((x, i) => roles.findIndex((y) => y.runner === x.runner) === i)
+    .map((x) => ({ ...x, share: 1 / x.runner.win_odds / total }));
+}

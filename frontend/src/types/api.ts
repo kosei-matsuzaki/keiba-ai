@@ -686,12 +686,26 @@ export interface EdgeBetReport {
   profit: { month: string; units: number }[];
 }
 
+/** 買い方と材料を 1 つずつ変えた成績。該当する買い目が無い方法は含まれない。 */
+export interface EdgeMethod extends Omit<EdgeSummary, 'level'> {
+  method: 'favorite' | 'top_pick' | 'market_only' | 'win_place' | 'full';
+}
+
+/** 単勝オッズの帯 (low 以上 high 未満) ごとの、出走馬の数と買い候補の成績。 */
+export interface EdgeBand extends Omit<EdgeSummary, 'level'> {
+  low: number;
+  high: number;
+  runners: number;
+}
+
 export interface EdgeReport {
   first_year: number;
   last_date: string;
   trained_at: string;
   trained_races: number;
   rules: Record<EdgeBet, number>;
+  methods: Record<EdgeBet, EdgeMethod[]>;
+  bands: Record<EdgeBet, EdgeBand[]>;
   variants: Record<
     'full' | 'win_place',
     {

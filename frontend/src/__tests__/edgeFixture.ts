@@ -1,4 +1,4 @@
-import type { EdgeRunner } from '../types/api';
+import type { EdgeBetReport, EdgeReport, EdgeRunner } from '../types/api';
 
 export function edgeRunner(over: Partial<EdgeRunner>): EdgeRunner {
   return {
@@ -23,3 +23,37 @@ export function edgeRunner(over: Partial<EdgeRunner>): EdgeRunner {
     ...over,
   };
 }
+
+const summary = { bets: 100, roi: 1.1, ci: [1.02, 1.18] as [number, number], hit_rate: 0.25 };
+const bet = (rule: number): EdgeBetReport => ({
+  rule,
+  chosen: { level: rule, ...summary },
+  levels: [],
+  years: [{ year: 2025, bets: 100, roi: 1.1 }],
+  drift: [{ sigma: 0, level: rule, ...summary }],
+  profit: [{ month: '2025-01', units: 3 }],
+});
+const variant = {
+  races: 1000,
+  bets: { win: bet(1.1), place: bet(1.05) },
+  log_loss: { win_market: 1.92, win_model: 1.91, top3_market: 0.4, top3_model: 0.39 },
+};
+const methods: EdgeReport['methods']['win'] = [
+  { method: 'top_pick', ...summary, roi: 0.86 },
+  { method: 'full', ...summary },
+];
+const bands = [
+  { low: 0, high: 5, runners: 1000, ...summary, bets: 12 },
+  { low: 5, high: 60, runners: 2000, ...summary, bets: 0, roi: null, ci: null },
+];
+
+export const edgeReport: EdgeReport = {
+  first_year: 2025,
+  last_date: '2025-12-28',
+  trained_at: '20260101T000000',
+  trained_races: 1000,
+  rules: { win: 1.1, place: 1.05 },
+  methods: { win: methods, place: methods },
+  bands: { win: bands, place: bands },
+  variants: { full: variant, win_place: variant },
+};

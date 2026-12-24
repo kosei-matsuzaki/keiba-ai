@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
+import { EdgeExplainer } from '@/components/EdgeExplainer';
 import { EmptyState } from '@/components/EmptyState';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -40,13 +41,14 @@ export function EdgeValidation() {
       <div>
         <SectionHeading>割安度モデル</SectionHeading>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          全券種のオッズから市場の見立てを読み取り、過去走・騎手・血統などで補正して、オッズのわりに評価の低い馬を探します。
+          全券種のオッズから市場の見立てを読み取り、過去走・騎手・血統などで見直して、オッズのわりに評価の低い馬を探します。
           下の成績は {data.first_year}年から {data.last_date} までの {formatCount(v.races)}{' '}
           レースのもので、各年の予測にはその年より前のデータしか使っていません。
         </p>
         <p className="mt-2 max-w-3xl text-sm">
           確定オッズを見て買えたと仮定した値です。実際に買えるのは締切前なので、その後のオッズの動きが大きいほど回収率は下がります（下の表）。
         </p>
+        <EdgeExplainer report={data} />
       </div>
       <div className="grid gap-x-10 gap-y-10 lg:grid-cols-2">
         {(['place', 'win'] as const).map((bet) => (

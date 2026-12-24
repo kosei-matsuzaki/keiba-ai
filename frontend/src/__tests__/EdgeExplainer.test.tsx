@@ -1,0 +1,93 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+
+import { EdgeExplainer } from '../components/EdgeExplainer';
+import { exampleRunners } from '../lib/edge';
+import { edgeReport, edgeRunner } from './edgeFixture';
+
+vi.mock('../lib/api', () => ({ fetchEdgeRace: vi.fn() }));
+import { fetchEdgeRace } from '../lib/api';
+
+const longshot = edgeRunner({
+  post_position: 17, horse_name: '割安な馬', win_odds: 28.5, p_win: 0.05, market_win: 0.041,
+  ev_win: 1.43, pick_win: true, finish_position: 2,
+});
+const favorite = edgeRunner({
+  post_position: 12, horse_name: '本命の馬', win_odds: 3.2, p_win: 0.24, market_win: 0.23,
+  ev_win: 0.77, finish_position: 1,
+});
+
+function open() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <EdgeExplainer report={edgeReport} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const toggle = screen.getByRole('button', { name: 'このモデルについて' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('買い候補を決める流れ')).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+beforeEach(() => {
+  vi.mocked(fetchEdgeRace).mockReset().mockResolvedValue({
+    race_id: '202609050407', source: 'walkforward', variant: 'full', odds: 'confirmed',
+    runners: [favorite, longshot],
+  });
+});
+
+describe('EdgeExplainer', () => {
+  it('開くと、買う基準を検証結果の値で説明する', () => {
+    open();
+    expect(screen.getByText(/単勝で 1\.10 以上、複勝で 1\.05/)).toBeInTheDocument();
+    expect(screen.getByText(/単勝 60 倍以上の馬は買わない/)).toBeInTheDocument();
+  });
+
+  it('例の表に、割安な馬の買いと本命の見送りを並べる', async () => {
+    open();
+    const table = await screen.findByRole('table', { name: '単勝の計算の例' });
+    const pick = within(table).getByText('割安な馬').closest('tr')!;
+    expect(within(pick).getByText('1.43')).toBeInTheDocument();
+    expect(within(pick).getAllByText('買い')).not.toHaveLength(0);
+    const top = within(table).getByText('本命の馬').closest('tr')!;
+    expect(within(top).getAllByText('見送り')).not.toHaveLength(0);
+  });
+
+  it('市場の見立てと AI の見立ての違いを並べる', () => {
+    open();
+    const table = screen.getByRole('table', { name: '市場の見立てと AI の見立ての違い' });
+    const row = within(table).getByText('見る材料').closest('tr')!;
+    expect(within(row).getByText('オッズだけ')).toBeInTheDocument();
+    expect(within(row).getByText(/過去走・騎手/)).toBeInTheDocument();
+    expect(screen.getByText(/60 倍以上は、確率のわずかな誤差/)).toBeInTheDocument();
+  });
+
+  it('例のレースを読めないときは、例だけを省く', async () => {
+    vi.mocked(fetchEdgeRace).mockRejectedValue(new Error('404'));
+    open();
+    expect(await screen.findByText('買い方による回収率の違い')).toBeInTheDocument();
+    expect(screen.queryByText('計算の例')).not.toBeInTheDocument();
+  });
+
+  it('候補の無いオッズ帯は回収率を出さない', () => {
+    open();
+    const table = screen.getByRole('table', { name: '単勝オッズごとの買い候補と回収率' });
+    const row = within(table).getByText('5〜60倍').closest('tr')!;
+    expect(within(row).getAllByText('—')).toHaveLength(2);
+  });
+});
+
+describe('exampleRunners', () => {
+  it('同じ馬を 2 度並べず、単勝の割合は合計 1 になるように計算する', () => {
+    const rows = exampleRunners([favorite, longshot]);
+    expect(rows.map((r) => r.role)).toEqual(['期待値が最も高い', 'AI の本命']);
+    expect(rows[0].share + rows[1].share).toBeCloseTo(1);
+    expect(exampleRunners([])).toEqual([]);
+  });
+});
