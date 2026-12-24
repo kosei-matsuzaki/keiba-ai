@@ -20,7 +20,7 @@ import { cn } from '@/lib/cn';
  * 完全な丸」というリズムを作る)。
  */
 const badgeVariants = cva(
-  'inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-2xs tracking-[0.14em] transition-colors',
+  'inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-2xs transition-colors',
   {
     variants: {
       variant: {

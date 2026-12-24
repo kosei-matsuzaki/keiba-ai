@@ -14,6 +14,7 @@ import { useUpdateSettings } from '@/hooks/useSettings';
 import { SectionHeading } from '@/components/SectionHeading';
 import { DeleteModelDialog } from '@/components/DeleteModelDialog';
 import { EditModelNameDialog } from '@/components/EditModelNameDialog';
+import { EdgeValidation } from '@/components/EdgeValidation';
 import { EmptyState } from '@/components/EmptyState';
 import { JobProgressCard } from '@/components/JobProgressCard';
 import { ModelTable } from '@/components/ModelTable';
@@ -196,8 +197,8 @@ export function Models() {
   }
 
   return (
-    <div className="flex flex-col gap-8 p-6">
-      <PageHeader eyebrow="Model" title="モデル" />
+    <div className="flex flex-col gap-8 p-4 sm:p-6">
+      <PageHeader title="モデル" />
 
       <StatusBand
         hasActiveModel={activeModel != null}
@@ -212,12 +213,14 @@ export function Models() {
         />
       )}
 
+      <EdgeValidation />
+
       {/* ── 塊 1: 運用中のモデル ──────────────────────────────────
           運用中の 2 モデルと、その数値。**数値はモデルとまとめて表示する。**
           分けると同じ active の回収率が 2 箇所に表示され、どのモデルの数値か
           読み取れなくなる。左が買う馬を決めるモデル、右が確からしさを出すモデル。 */}
       <section aria-label="運用中" className="flex flex-col gap-4">
-        <SectionHeading>いま予想に使っているモデル</SectionHeading>
+        <SectionHeading>これまでのモデル（運用中）</SectionHeading>
         {summary.isError ? (
           <EmptyState
             message="メトリクス取得に失敗しました"

@@ -24,7 +24,7 @@ interface SectionHeadingProps {
  * 節の見出し。**節の見出しは、必ずこの部品で書く。**
  *
  * **この部品を作成したのは、見出しの書き方が 3 通りに分かれていたため** (2026-09-06)。
- * `CardTitle` は `text-lg font-semibold` (18px) で、呼び出し側が 11 箇所すべてで
+ * `CardTitle` は `text-lg font-bold` (18px) で、呼び出し側が 11 箇所すべてで
  * `className="text-label-ja"` を追加していた。しかし `.text-label-ja` は
  * `globals.css` の `@layer base` にあり、Tailwind の utilities より**先**に出力される。
  * 後の指定が優先されるため `text-lg` の 18px が残り、`.text-label-ja` からは色 (subtle)
@@ -49,7 +49,7 @@ export function SectionHeading({
       <Tag
         className={cn(
           'flex min-w-0 items-center gap-2',
-          level === 3 ? 'text-sm font-medium' : 'text-base font-semibold tracking-tight'
+          level === 3 ? 'text-sm font-medium' : 'text-base font-bold tracking-tight'
         )}
       >
         {children}

@@ -23,6 +23,7 @@ export function useRunResults() {
     if (status === 'completed') {
       queryClient.invalidateQueries({ queryKey: ['scraper', 'status'] });
       queryClient.invalidateQueries({ queryKey: ['races'] });
+      queryClient.invalidateQueries({ queryKey: ['edge'] });
       queryClient.invalidateQueries({ queryKey: ['bets'] });
       toast.success('確定レースの取込が完了しました');
       setPendingJobId(null);

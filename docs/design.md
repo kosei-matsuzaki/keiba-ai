@@ -61,7 +61,8 @@ backend/src/
 │                 ├── inference/  predict — bundle-aware 推論（predict_race / *_with_combinations）
 │                 ├── betting/    odds / strategy（ベット選定・賭け金配分）
 │                 ├── simulation/ engine / persistence（バックテストシミュレーション）
-│                 └── evaluation/ backtest — NDCG@k・ヒット率・ROI 計算
+│                 ├── evaluation/ backtest — NDCG@k・ヒット率・ROI 計算
+│                 └── edge/       割安度モデル（LightGBM）。上のサブパッケージとは独立し、特徴量も自前で作る
 ├── services/     買い目の決済と集計。`bet_settlement` が payouts と買い目を照合して
 │                 bet_records を確定し（連系は `core.bet_types.normalize_combo` を通す）、
 │                 `bet_analytics` が回収率・的中率を集計する（DB / HTTP 非依存の純関数）
@@ -127,12 +128,12 @@ FastAPI の依存注入（`api/deps.py`）で次のオブジェクトを提供�
 
 | # | 画面名 | ルート | 役割 | 対応 API |
 |---|---|---|---|---|
-| 1 | Race | `/race` | **最初に表示する画面**（`/` からリダイレクト）。月カレンダーで日を選び、その日のレース一覧の確認と取り込み操作を行う | `GET /api/races/calendar`, `GET /api/races/by_date`, `POST /api/scraper/run_shutuba`, `POST /api/scraper/run_results` |
-| 2 | Race Detail | `/race/:race_id` | レース概要 + 出走馬表（予想確率）+ 推奨買目（1 点ずつ / 購入用 / 答え合わせ の 3 タブ）| `GET /api/races/{race_id}`, `GET /api/predictions/{race_id}`, `GET /api/recommendations/{race_id}` |
-| 3 | Ledger | `/ledger` | 購入記録と収支（回収率・的中率・券種別内訳・損益推移） | `GET /api/bets*` |
-| 4 | Model | `/models` | モデルに関する表示と操作をまとめた画面。単勝回収率（実測・評価窓つき）+ 一覧 + 学習 + 計測 + 役割の割り当て | `GET /api/metrics/summary`, `GET /api/models`, `POST /api/models/train`, `POST /api/models/{id}/evaluate`, `POST /api/models/{id}/activate`, `PUT /api/settings` |
-| 5 | Model Detail | `/models/:model_id` | モデル 1 件の詳細と、期間・予算を指定したバックテスト | `GET /api/models/{id}`, `POST /api/simulation/start`, `GET /api/simulation/runs/{run_id}` |
-| 6 | Settings | `/settings` | 全レース共通の予想パラメータとスクレイパー設定（予算 / 券種ごとのしきい値 / 取り込み方 の 3 節） | `GET /api/settings`, `PUT /api/settings` |
+| 1 | レース | `/race` | **最初に表示する画面**（`/` からリダイレクト）。日を選び、その日の買い候補とレース一覧を確認する。取り込み操作もここで行う | `GET /api/races/calendar`, `GET /api/races/by_date`, `GET /api/edge/days/{date}`, `POST /api/scraper/run_shutuba`, `POST /api/scraper/run_results` |
+| 2 | レース詳細 | `/race/:race_id` | 買い候補 + 出馬表（市場と AI の見立ての差）+ 払戻 + これまでのモデルの予想 | `GET /api/races/{race_id}`, `GET /api/edge/races/{race_id}`, `GET /api/predictions/{race_id}`, `GET /api/recommendations/{race_id}` |
+| 3 | 収支 | `/ledger` | 購入記録と収支（回収率・的中率・券種別内訳・損益推移） | `GET /api/bets*` |
+| 4 | モデル | `/models` | 割安度モデルの検証結果と、これまでのモデルに関する表示・操作をまとめた画面。単勝回収率（実測・評価窓つき）+ 一覧 + 学習 + 計測 + 役割の割り当て | `GET /api/edge/report`, `GET /api/metrics/summary`, `GET /api/models`, `POST /api/models/train`, `POST /api/models/{id}/evaluate`, `POST /api/models/{id}/activate`, `PUT /api/settings` |
+| 5 | モデル詳細 | `/models/:model_id` | モデル 1 件の詳細と、期間・予算を指定したバックテスト | `GET /api/models/{id}`, `POST /api/simulation/start`, `GET /api/simulation/runs/{run_id}` |
+| 6 | 設定 | `/settings` | 全レース共通の予想パラメータとスクレイパー設定（予算 / 券種ごとのしきい値 / 取り込み方 の 3 節） | `GET /api/settings`, `PUT /api/settings` |
 
 このほかに `/style` がある。デザインルールを実際のコードで描画して確認するための開発用の画面で、
 API は呼び出さず、Topbar にも表示しない（[ui-style.md](ui-style.md) から案内する）。
@@ -159,39 +160,42 @@ flowchart LR
     Model["Model<br/>/models"] -->|一覧の行| MD["Model Detail<br/>/models/:model_id<br/>時間のかかるバックテストを実行"]
 ```
 
-Topbar は全画面共通で、`RACE / LEDGER / MODEL / SETTINGS` の 4 項目を週次の作業順に並べる。
-`/` は RACE（`/race`）へリダイレクトする。
-
-ナビゲーションは画面上部の `Topbar` に配置し、左サイドバーは設けない。項目はアイコンも番号も付けない
-等幅の英字ラベルとし、選択中の項目は背景を塗らずに色（primary）で示す。右端には light / dark の
-トグルを配置する。トグルの実装は `hooks/useTheme.ts` にあり、既定値と保存先は
-[ui-style.md](ui-style.md)「デザイントークン」に記載している。
+ナビゲーションは画面上部の `Topbar` に配置し、`レース / 収支 / モデル / 設定` の 4 項目を週次の作業順に並べる。
+右端には light / dark のトグルを配置する（`hooks/useTheme.ts`）。
 
 ### 各画面の主要コンポーネント
 
 #### Race
 
-上から順に、次の要素で構成する。
+日を指定せずに開くと、取り込み済みの今週末、最後に取り込んだ開催日、今日の順に探して表示する。
+画面は 2 列とし、左に選択した日の内容、右に日を選ぶ操作と取り込み操作を配置する。狭い画面では右の列が下に回る。
 
-1. `DataCoverageBand` — データの取り込み範囲
-2. 横に並べた 2 つの要素
-   - `RaceCalendar`（左・2 列分の幅）— 月表示。日ごとの開催と取り込み状況を色で示す
-   - `DayIngestPanel`（右）— 選択した日の取り込み操作。過去の日は結果、当日は両方、未来の日は出馬表を取り込む
-3. 選択した日のレース一覧 — 行をクリックすると Race Detail へ遷移する
+左の列
+
+1. 買い候補（`PickList`）— 期待値が基準を超えた馬を、期待値の高い順に並べる。結果が確定した日は、的中数と回収率も表示する
+2. 開催場ごとのレース一覧 — 買い候補のあるレースには馬番を表示する
+
+右の列
+
+1. `RaceCalendar` — 月表示。取り込み済みの日に印を付け、重賞のある日は印を長くし、結果待ちの日は印を警告色にする
+2. `DayIngestPanel` — 選択した日の取り込み操作。過去の日は結果、当日は両方、未来の日は出馬表を取り込む
+3. `DataCoverageBand` — 取り込み済みデータの範囲
 
 #### Race Detail
 
-上から順に、次の要素で構成する。
+上から順に、次の要素で構成する。割安度は画面を開くと自動で読み込む。
 
-1. **レース概要** — コース・距離・馬場・頭数
-   - `LowInformationNotice` — 出走馬全員が初出走のレース（新馬戦など）で、判断材料が少ないことを明示する
-2. **出走馬表**（スコア降順）
-   - 馬番（`Umaban`・枠色）/ 馬名 / スコア / 1着確率 / 3着内率（数値のみで、背後のバーは設けない）
-   - 行をクリックすると、その馬の過去走のうち**このレース日より前**のものを行の下に表示する（`HorsePastRuns`）。複数頭を同時に開ける
-   - BUY バッジは表示しない。買うのは常にモデル 1 位の 1 頭であり、「1 位かどうか」を 1 列使用して重複して示すだけだったためである
-   - 「本命」カードも表示しない。推奨買目の 1 行目が本命を示すためである
-   - 判断に使用する数値は**的中確率**と**確信度**の 2 つとする。EV は参考列にのみ表示する
-3. **`RecommendationParamsBar` + `RecommendationsCard`** — 予算と券種を切り替えて再計算する（1 点 = 100 円は固定）
+1. **見出し** — レース番号・名前・格と、コース・距離・馬場・頭数
+2. **買い候補** — 候補がない場合は、最も高い期待値を示し、計算した結果として候補がないことを伝える。
+   オッズが揃っていないレースでは、計算できないことを表示する
+3. **出馬表**（`EdgeBoard`）— 市場と AI の見立てを 1 本のレーンに描く。複勝と単勝を切り替えられる。
+   行を押すと、市場の見立てを動かした材料と、**このレース日より前**の過去走（`HorsePastRuns`）を開く。
+   描き方は [ui-style.md](ui-style.md)「EdgeBoard」に記載している
+4. **払戻** — 全券種の確定払戻。確定後にのみ表示する
+5. **これまでのモデルの予想** — Set Transformer の確率と買い目。推論に十数秒かかるため、「予想を見る」を押したときに計算する
+
+これまでのモデルの買い目は `RecommendationParamsBar` と `RecommendationsCard` で表示し、予算と券種を切り替えて再計算する（1 点 = 100 円は固定）。
+タブの先頭には、確率を並べた出走馬表（`EntryPredictionTable`）を表示する。
 
 | タブ | 中身 |
 |---|---|
@@ -201,41 +205,13 @@ Topbar は全画面共通で、`RACE / LEDGER / MODEL / SETTINGS` の 4 項目�
 
 買い方の説明は一つの折り畳み（`BettingRuleDetails`）に集約する。
 
-出走馬表は `components/EntryPredictionTable.tsx`、並べ替えの規則は `lib/entrySort.ts` に分割している。
-`routes/RaceDetail.tsx` が 958 行に達したためである。出走馬表は props のみで描画し、画面側の状態は
-参照しない。`LowInformationNotice` と `RunProgress` はこの画面固有のコンポーネントであるため、
-`routes/RaceDetail.tsx` に残している。
-
-#### Ledger
-
-上から順に、次の要素で構成する。
-
-1. 期間 — 選択肢は「全期間」と「カスタム」のみとし、日数の窓（直近 7 日 / 30 日）は設けない
-2. 収支 — `MetricCard` 5 枚（累計投資 / 累計払戻 / 純利益 / 回収率 / 的中率）。
-   並び順と表記はシミュレーションの結果とそろえる
-3. 損益推移 — 0 を起点とし、シミュレーションと同じ `ProfitChart` を使用する
-4. 内訳 — 馬券種別 / レース格別 / 月別を**タブで切り替える**。同じ構造の表を縦に並べると、
-   画面が長くなるだけで比較できないためである。`source` は上の「全件 / AI推奨 / 手動」フィルタと
-   同じ軸であり、2 か所から操作できると表示内容を読み取れなくなるため、タブに含めない
-5. 購入記録テーブル — `AddBetDialog` での手動登録と CSV 書き出し
-
-**日数の窓は設けない**。JRA は土日開催のため、7 日間では 1〜3 開催日分にしかならず、この画面の
-中心である回収率を判断できない。実測（2025-09〜2026-02・7,006 点）では、直近 7 日が **1.073**、
-全期間が **0.835** で、短い窓のみが黒字に見えた。複勝で 0.05 の差を判断するには 1.6 年分のデータが
-必要であり（[ai-model.md](ai-model.md)「OOS 実測」）、日数の窓は誤解を招く結果にしかならない。
-先週末のみを見たい場合は、カスタムで日付を指定する。
-
-**買っていない日は損益推移の点に含めない**。これも土日開催によるもので、日次で点を取ると 8 割以上が
-値を持ち越すだけの平日になり（12ヶ月 372 点中、買った日は 53 点）、線が階段状になって推移を
-読み取れない。買っていない日を除くと、5 日の間隔と 1 日の間隔が同じ幅で表示される。それでも、累計損益は
-買った回数の積み上げであるため、開催日を等間隔に並べるほうが曲線として読み取りやすい。
-
 #### Model
 
-画面は 2 つの領域に分ける。以前は帯と表が同じ重みで縦に並び、どこまでが一つのまとまりか
-読み取れなかった。
+画面は 3 つの領域に分ける。先頭は**割安度モデルの検証結果**（`EdgeValidation`）で、複勝と単勝のそれぞれについて、
+回収率と 95% 区間、年ごとの回収率、累計収支、オッズがずれた場合の回収率を表示する。
+数値はすべて前進検証（各年を、それより前の年のみで学習して予測したもの）から計算する。
 
-**領域 1「いま予想に使っているモデル」** — `OperatingModels`。左右対称の 2 列で、左が「買う馬を決める」
+**領域 1「これまでのモデル（運用中）」** — `OperatingModels`。左右対称の 2 列で、左が「買う馬を決める」
 （active）、右が「確からしさを答える」（確率モデル）である。どちらも同じ構成で、上から順に次の要素を
 表示する。
 

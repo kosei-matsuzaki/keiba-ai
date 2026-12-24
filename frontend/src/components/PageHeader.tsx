@@ -1,53 +1,22 @@
 import type { ReactNode } from 'react';
 
 interface PageHeaderProps {
-  /**
-   * 見出しの左に置く印。番号を持つのは**レースのみ**なので、レース系の画面が
-   * `11R` を渡す。Race / Ledger / Model / Settings は渡さない
-   * (章番号は読み物で使うもので、この題材には合わない)。
-   */
-  marker?: ReactNode;
-  /** 等幅の小さな英字ラベル。日本語は title 側に置く。 */
-  eyebrow: string;
-  title: string;
-  /** Optional muted-foreground subtitle shown below the title */
-  description?: string;
-  /** Right-side slot for actions (buttons, dialogs) — laid out flex-row gap-2 */
+  title: ReactNode;
+  /** 見出しの下に添える 1 行。 */
+  description?: ReactNode;
+  /** 右端の操作。狭い画面では見出しの下に折り返す。 */
   children?: ReactNode;
 }
 
-/**
- * 全画面共通のページ見出し。
- *
- * 見出しの右へ罫線を伸ばす「競馬新聞の罫」で区切る (方眼紙の柄は廃止した)。
- *
- *   RACE DETAIL
- *   11R  日本ダービー ───────────────────────   [actions →]
- *        2024-06-01・芝2400m
- */
-export function PageHeader({
-  marker,
-  eyebrow,
-  title,
-  description,
-  children,
-}: PageHeaderProps) {
+/** 全画面共通のページ見出し。 */
+export function PageHeader({ title, description, children }: PageHeaderProps) {
   return (
-    <header className="flex items-start justify-between gap-4">
-      <div className="min-w-0 flex-1">
-        <span className="font-mono text-2xs tracking-[0.04em] text-subtle-foreground">
-          {eyebrow}
-        </span>
-        <div className="mt-1 flex items-center gap-3">
-          {marker}
-          <h1 className="truncate text-lg font-semibold tracking-tight">{title}</h1>
-          <span className="h-px flex-1 bg-border" aria-hidden="true" />
-        </div>
-        {description && (
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{description}</p>
-        )}
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0">
+        <h1 className="text-lg font-bold">{title}</h1>
+        {description && <div className="mt-1 text-sm text-muted-foreground">{description}</div>}
       </div>
-      {children && <div className="flex shrink-0 items-center gap-2 pt-5">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </header>
   );
 }

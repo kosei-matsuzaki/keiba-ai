@@ -10,6 +10,9 @@ import { Settings } from '../routes/Settings';
 
 // Mock entire API module so no real network calls are made
 vi.mock('../lib/api', () => ({
+  fetchEdgeDay: vi.fn().mockRejectedValue(new Error('404')),
+  fetchEdgeRace: vi.fn().mockRejectedValue(new Error('404')),
+  fetchEdgeReport: vi.fn().mockRejectedValue(new Error('404')),
   // カレンダー / 取り込み状況 / 取り込みパネルが使用する
   fetchDataCoverage: vi.fn().mockResolvedValue({
     first_date: '2015-01-04',
@@ -94,8 +97,8 @@ beforeEach(() => {
 describe('Routing', () => {
   it('最初に表示されるのは Race 画面 (/race)', async () => {
     renderAt('/race');
-    // 見出しは選択中の日 (今週末のレースがなければ今日)。曜日付きの M/D 形式。
-    expect(await screen.findByText('Race')).toBeInTheDocument();
+    // 見出しは選択中の日。今週末のレースが無ければ、最後に取り込んだ開催日を開く。
+    expect(await screen.findByRole('heading', { name: '8/22 (土)' })).toBeInTheDocument();
   });
 
   it('renders Models at /models', async () => {
@@ -146,7 +149,7 @@ describe('Routing', () => {
     const { router: appRouter } = await import('../router');
     expect(appRouter.routes[0].children?.some((r) => r.path === 'style')).toBe(true);
     renderAt('/race');
-    expect(await screen.findByRole('link', { name: 'RACE' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'レース' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /STYLE/i })).not.toBeInTheDocument();
   });
 
@@ -157,12 +160,9 @@ describe('Routing', () => {
 
   it('topbar contains all navigation links', async () => {
     renderAt('/');
-    // Topbar の 4 タブ。ラベルは等幅の英字のみとする。DASHBOARD は設けない。
-    // 最初に表示される画面が RACE であり、別名を付けると呼び名が 2 つになるため。
-    expect(await screen.findByRole('link', { name: 'RACE' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'LEDGER' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'MODEL' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'SETTINGS' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'DASHBOARD' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'レース' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '収支' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'モデル' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '設定' })).toBeInTheDocument();
   });
 });

@@ -83,7 +83,8 @@
 │   │   │   ├── inference/  # predict（bundle-aware 推論）
 │   │   │   ├── betting/    # odds / strategy
 │   │   │   ├── simulation/ # engine / persistence
-│   │   │   └── evaluation/ # backtest
+│   │   │   ├── evaluation/ # backtest
+│   │   │   └── edge/       # 割安度モデル（market / features / model / train / service）
 │   │   ├── services/      # 買い目の決済と集計（bet_settlement / bet_analytics）
 │   │   └── jobs/          # 取り込み・運用 CLI（ingest / ingest_range / ingest_odds / backup_db 等）
 │   ├── tests/                 # pytest テスト群
@@ -105,9 +106,9 @@
 │   │   ├── router.tsx         # createBrowserRouter（6 画面、開発用の /style、`/` の転送、旧 URL のリダイレクト 5 本。`/races*` のみ loader で ?date= と race_id を引き継ぐ）
 │   │   ├── globals.css        # Tailwind ベース + CSS 変数（デザイントークン）
 │   │   ├── routes/            # ページコンポーネント（1 画面 1 ファイル）
-│   │   │   ├── Races.tsx            # `/race`（最初に表示される画面）。RaceCalendar + DayIngestPanel（旧 UpcomingRaces / PastRaces / Ingest を統合）
-│   │   │   ├── Models.tsx           # `/models`。モデル画面（単勝回収率、一覧、学習、役割の割り当て）
-│   │   │   ├── RaceDetail.tsx       # レース概要 + 出走馬表 + 推奨買目（答え合わせは推奨買目カード内のタブに表示）
+│   │   │   ├── Races.tsx            # `/race`（最初に表示される画面）。買い候補 + レース一覧 + RaceCalendar + DayIngestPanel
+│   │   │   ├── Models.tsx           # `/models`。割安度モデルの検証結果 + これまでのモデル（回収率、一覧、学習、役割の割り当て）
+│   │   │   ├── RaceDetail.tsx       # 買い候補 + 出馬表 + 払戻 + これまでのモデルの予想
 │   │   │   ├── Ledger.tsx           # 購入記録と収支（回収率・的中率・損益推移）
 │   │   │   ├── ModelDetail.tsx      # モデル 1 件の詳細 + ModelSimulationPanel
 │   │   │   ├── Settings.tsx         # react-hook-form + zod バリデーション
@@ -115,6 +116,9 @@
 │   │   ├── components/        # 共通コンポーネント。以下には、存在を知らないと探しにくいもののみを挙げる
 │   │   │   ├── Topbar.tsx           # 上部ナビ（全画面共通）。サイドバーはない
 │   │   │   ├── BrandMark.tsx        # ブランドマーク（馬蹄）。inline SVG + currentColor でテーマ追従
+│   │   │   ├── EdgeBoard.tsx        # 出馬表。市場と AI の見立ての差を 1 頭 1 レーンで描く
+│   │   │   ├── PickList.tsx         # 買い候補の一覧（レース画面とレース詳細で共用）
+│   │   │   ├── EdgeValidation.tsx   # 割安度モデルの検証結果
 │   │   │   ├── PageHeader.tsx       # ページ見出し共通コンポーネント
 │   │   │   ├── MetricCard.tsx       # 画面の答えになる指標（枠で囲む。1 画面に 1〜3 個）
 │   │   │   ├── Figures.tsx          # 補足として並べる指標（枠で囲まない）。答えになる MetricCard 1 枚に添える
@@ -379,6 +383,17 @@ CREATE TABLE model_runs (
   ]
 }
 ```
+
+### 割安度
+
+| メソッド | パス | ステータス | 概要 |
+|---|---|---|---|
+| GET | `/api/edge/days/{date}` | 200 | その日の全レースの割安度。オッズが揃っていないレースは含まない |
+| GET | `/api/edge/races/{race_id}` | 200 / 404 | 1 レースの割安度。オッズが揃っていない場合は 404 |
+| GET | `/api/edge/report` | 200 / 404 | 前進検証の結果。未学習の場合は 404 |
+
+`source` が `walkforward` の場合は、そのレースより前の年のみで学習した予測である。過去のレースに
+運用モデル（`model`）を適用すると、学習に使用したレースを予測することになり、実力より良く見えるためである。
 
 ### モデル管理
 

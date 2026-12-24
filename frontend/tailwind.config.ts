@@ -4,21 +4,9 @@ export default {
   darkMode: ['class'],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
-    // fontSize は extend ではなく**全体を差し替えている**。規定の 6 段
-    // (docs/ui-style.md「字の尺度」) 以外を使用できないようにするためで、
-    // text-xl / text-2xl はクラス自体が生成されなくなる。
-    // 6 段目の 26px は .text-kpi (globals.css) で定義する。等幅・太さ・字間まで
-    // 含む型のため、サイズのみのユーティリティにはしない。
-    // base (16px) は**節の見出し専用**。本文 (14) とページ見出し (18) の間に段が
-    // 無かったため、Settings は text-sm font-medium、Model は text-label-ja (11px) と、
-    // 画面ごとに異なる代用をしていた。段が欠けていると代用が増えるため、段を追加した。
-    // borderRadius も extend ではなく差し替えている。角丸は 2px の 1 値のみで、
-    // ピル (バッジ) の rounded-full が唯一の例外 (docs/ui-style.md「角丸」)。
-    // extend に定義すると Tailwind 既定の rounded-lg (8px) 等が残り、
-    // 名前だけが異なる中間の値も使用できてしまう。DEFAULT も 2px にそろえ、
-    // 接尾辞の無い `rounded` が別の値になることを防ぐ。
-    // shadcn 既定の引き算のスケール (sm = radius - 4px) を使用しないのは、
-    // --radius が 2px だと calc(2px - 4px) が負値になり、指定自体が無効になるため。
+    // fontSize と borderRadius は extend ではなく全体を差し替える。規定の段
+    // (docs/ui-style.md) 以外のクラスが生成されず、中間の値を使えなくなる。
+    // 28px の大きな数値は .text-kpi (globals.css) で定義する。
     borderRadius: {
       none: '0',
       DEFAULT: 'var(--radius)',
@@ -27,11 +15,11 @@ export default {
       full: '9999px',
     },
     fontSize: {
-      '2xs': ['0.6875rem', { lineHeight: '1.35' }], // 11px ラベル・単位・バッジ
-      xs: ['0.75rem', { lineHeight: '1.5' }],       // 12px 表のセル
-      sm: ['0.875rem', { lineHeight: '1.5' }],      // 14px 本文 (body 既定)
+      '2xs': ['0.75rem', { lineHeight: '1.4' }],    // 12px ラベル・単位・バッジ
+      xs: ['0.8125rem', { lineHeight: '1.5' }],     // 13px 表のセル
+      sm: ['0.875rem', { lineHeight: '1.6' }],      // 14px 本文 (body 既定)
       base: ['1rem', { lineHeight: '1.4' }],        // 16px 節の見出し (h2)
-      lg: ['1.125rem', { lineHeight: '1.3' }],      // 18px ページ見出し (h1)
+      lg: ['1.5rem', { lineHeight: '1.25' }],       // 24px ページ見出し (h1)
     },
     extend: {
       colors: {
@@ -49,8 +37,6 @@ export default {
           DEFAULT: 'hsl(var(--muted))',
           foreground: 'hsl(var(--muted-foreground))',
         },
-        // --subtle-foreground は globals.css に定義済みだったが、Tailwind 側に
-        // 登録していなかったため、text-subtle-foreground が無効になっていた。
         subtle: {
           foreground: 'hsl(var(--subtle-foreground))',
         },
@@ -64,6 +50,7 @@ export default {
           strong: 'hsl(var(--border-strong))',
         },
         ring: 'hsl(var(--ring))',
+        turf: 'hsl(var(--turf))',
         destructive: {
           DEFAULT: 'hsl(var(--destructive))',
           foreground: 'hsl(var(--destructive-foreground))',

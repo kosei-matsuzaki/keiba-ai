@@ -178,7 +178,7 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
             disabled={!date || busy || stopped}
             title="出走馬・単勝オッズ・人気・馬体重・馬場状態を取り込みます（発走前の情報）。馬体重は発走 1 時間前ごろに公表されます"
           >
-            <Download className="mr-1.5 h-4 w-4" />
+            <Download className="h-4 w-4" />
             {raceCount > 0 ? 'レース情報を更新' : 'レース情報を取り込む'}
           </Button>
         )}
@@ -192,14 +192,14 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
             disabled={!date || busy || stopped}
             title="着順と払戻を取り込みます（レース確定後にのみ取得できます）"
           >
-            <Flag className="mr-1.5 h-4 w-4" />
+            <Flag className="h-4 w-4" />
             結果を取り込む
           </Button>
         )}
 
         {stopped ? (
           <Button size="sm" variant="outline" onClick={handleResume}>
-            <Play className="mr-1.5 h-4 w-4" />
+            <Play className="h-4 w-4" />
             スクレイパーを再開
           </Button>
         ) : busy ? (
@@ -214,7 +214,7 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
             </>
           ) : (
             <Button size="sm" variant="ghost" onClick={() => setConfirmStop(true)}>
-              <Square className="mr-1.5 h-4 w-4" />
+              <Square className="h-4 w-4" />
               停止
             </Button>
           )

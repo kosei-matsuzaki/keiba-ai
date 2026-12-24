@@ -538,7 +538,7 @@ export function AddBetDialog() {
               <>
                 <span className="font-medium">{combos.length} 点</span>
                 <span className="text-muted-foreground"> × {formatYen(perStake)} = </span>
-                <span className="font-semibold">{formatYen(totalStake)}</span>
+                <span className="font-bold">{formatYen(totalStake)}</span>
                 {combos.length > 1000 && (
                   <span className="ml-2 text-destructive">点数が多すぎます（最大 1000）</span>
                 )}

@@ -28,6 +28,7 @@ export function useRunShutuba(raceId?: string) {
     if (status === 'completed') {
       queryClient.invalidateQueries({ queryKey: ['scraper', 'status'] });
       queryClient.invalidateQueries({ queryKey: ['races'] });
+      queryClient.invalidateQueries({ queryKey: ['edge'] });
       if (raceId) {
         queryClient.invalidateQueries({ queryKey: ['races', raceId] });
       }

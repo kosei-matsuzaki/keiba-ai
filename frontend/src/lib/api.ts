@@ -23,6 +23,9 @@ import type {
   BetTimeseries,
   BulkPredictionsResponse,
   DiscoverTodayRaceIdsResponse,
+  EdgeDay,
+  EdgeRace,
+  EdgeReport,
   HealthResponse,
   JobAccepted,
   JobInfo,
@@ -101,6 +104,26 @@ export function fetchRacesCalendar(from: string, to: string): Promise<CalendarRe
 /** 取込済みデータ全体の状況 (期間・レース数・結果の有無)。 */
 export function fetchDataCoverage(): Promise<DataCoverage> {
   return getClient().then((c) => c.get('races/coverage').json<DataCoverage>());
+}
+
+// 起動後の最初の 1 回は特徴量の読み込みがあり、新しいレースを取り込んだ直後は作り直しに
+// 1〜2 分かかるため、既定より長く待つ。
+const EDGE_TIMEOUT = 300_000;
+
+export function fetchEdgeRace(raceId: string): Promise<EdgeRace> {
+  return getClient().then((c) =>
+    c.get(`edge/races/${raceId}`, { timeout: EDGE_TIMEOUT }).json<EdgeRace>()
+  );
+}
+
+export function fetchEdgeDay(date: string): Promise<EdgeDay> {
+  return getClient().then((c) =>
+    c.get(`edge/days/${date}`, { timeout: EDGE_TIMEOUT }).json<EdgeDay>()
+  );
+}
+
+export function fetchEdgeReport(): Promise<EdgeReport> {
+  return getClient().then((c) => c.get('edge/report').json<EdgeReport>());
 }
 
 export function fetchPredictions(raceId: string): Promise<PredictionResponse> {

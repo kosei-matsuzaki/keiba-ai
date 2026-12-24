@@ -1,89 +1,62 @@
-import { NavLink, useLocation } from 'react-router-dom';
-import { Sun, Moon } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { Moon, Sun } from 'lucide-react';
 
 import { BrandMark } from '@/components/BrandMark';
-import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/cn';
 
-interface NavItem {
-  to: string;
-  label: string;
-  /** RaceDetail (/races/:id) でも Race タブを active にする */
-  activeMatch?: (pathname: string) => boolean;
-}
-
-// 並びは週次の作業順 (レースを見る → 収支を照合する → モデルを再計測する → 設定)。
-// 「DASHBOARD」は設けない。最初に表示される画面が RACE であり、
-// 別名を付けると同じ画面に 2 つの呼び名ができるため。
-const navItems: NavItem[] = [
-  {
-    to: '/race',
-    label: 'RACE',
-    // '/races' も startsWith('/race') に該当する (旧ブックマークから開いた直後の一瞬)。
-    activeMatch: (p) =>
-      p === '/' || p.startsWith('/race') || p.startsWith('/upcoming') || p.startsWith('/past'),
-  },
-  { to: '/ledger', label: 'LEDGER' },
-  // モデル詳細 (/models/:id) でもここを active にする。
-  { to: '/models', label: 'MODEL', activeMatch: (p) => p.startsWith('/models') },
-  {
-    to: '/settings',
-    label: 'SETTINGS',
-    activeMatch: (p) => p.startsWith('/settings') || p.startsWith('/ingest'),
-  },
+// 並びは週次の作業順 (レースを見る → 収支を照合する → モデルを確かめる → 設定)。
+const NAV = [
+  // 旧ブックマーク (/races, /upcoming, /past) から開いた直後の一瞬もここを選択中にする
+  { to: '/race', label: 'レース', match: /^\/($|race|upcoming|past)/ },
+  { to: '/ledger', label: '収支', match: /^\/ledger/ },
+  { to: '/models', label: 'モデル', match: /^\/models/ },
+  { to: '/settings', label: '設定', match: /^\/(settings|ingest)/ },
 ];
 
-/**
- * ナビは等幅の英字のみにする (アイコンも番号も付けない)。
- * 選択中は面ではなく色 (primary) で示す。
- */
 export function Topbar() {
   const { pathname } = useLocation();
   const [theme, , toggleTheme] = useTheme();
+  const themeLabel = theme === 'dark' ? 'ライトモードに切替' : 'ダークモードに切替';
   return (
     <header
       aria-label="トップナビゲーション"
-      className="sticky top-0 z-30 flex h-16 items-center gap-8 border-b border-border bg-background/80 px-8 backdrop-blur-md"
+      className="z-30 flex h-14 shrink-0 items-stretch gap-4 bg-turf px-4 text-white sm:gap-10 sm:px-6"
     >
-      {/* Logo */}
-      <div className="flex items-center gap-2">
-        <BrandMark className="h-[18px] w-[18px] text-primary" />
-        <span className="font-mono text-xs tracking-[0.2em] text-foreground">
-          KEIBA <span className="text-primary">AI</span>
-        </span>
-      </div>
-
-      {/* Nav links */}
-      <nav aria-label="主要画面" className="flex flex-1 items-center gap-6">
-        {navItems.map(({ to, label, activeMatch }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={to === '/'}
-            className={({ isActive }) => {
-              const active = activeMatch ? activeMatch(pathname) : isActive;
-              return cn(
-                'font-mono text-xs tracking-[0.12em] transition-colors',
-                active ? 'text-primary' : 'text-subtle-foreground hover:text-foreground'
-              );
-            }}
-          >
-            {label}
-          </NavLink>
-        ))}
+      <Link to="/race" aria-label="KEIBA AI" className="flex items-center gap-2">
+        <BrandMark className="h-5 w-5" />
+        <span className="hidden text-base font-bold sm:inline">KEIBA AI</span>
+      </Link>
+      <nav aria-label="主要画面" className="flex flex-1 items-stretch gap-1 sm:gap-2">
+        {NAV.map(({ to, label, match }) => {
+          const active = match.test(pathname);
+          return (
+            <Link
+              key={to}
+              to={to}
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                'flex items-center border-b-[3px] border-t-[3px] border-t-transparent px-2.5 text-sm transition-colors sm:px-3',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white',
+                active
+                  ? 'border-b-white font-bold'
+                  : 'border-b-transparent text-white/75 hover:text-white'
+              )}
+            >
+              {label}
+            </Link>
+          );
+        })}
       </nav>
-
-      {/* Theme toggle */}
-      <Button
-        variant="ghost"
-        size="icon"
+      <button
+        type="button"
         onClick={toggleTheme}
-        aria-label={theme === 'dark' ? 'ライトモードに切替' : 'ダークモードに切替'}
-        title={theme === 'dark' ? 'ライトモードに切替' : 'ダークモードに切替'}
+        aria-label={themeLabel}
+        title={themeLabel}
+        className="flex w-9 items-center justify-center text-white/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
       >
         {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-      </Button>
+      </button>
     </header>
   );
 }

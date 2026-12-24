@@ -132,8 +132,8 @@ export function ModelDetail() {
   const title = model?.name?.trim() ? model.name : `モデル ${modelId}`;
 
   return (
-    <div className="flex flex-col gap-8 p-6">
-      <PageHeader eyebrow="Model Detail" title={title}>
+    <div className="flex flex-col gap-8 p-4 sm:p-6">
+      <PageHeader title={title}>
         <Button variant="outline" size="sm" asChild>
           <Link to="/">
             <ArrowLeft className="mr-1.5 h-4 w-4" />

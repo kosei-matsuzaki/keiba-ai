@@ -2,117 +2,99 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ──────────────────────────────────────────────────────────────────────────────
-   Design tokens — 「実測」(2026-09-05)。規定の正本は docs/ui-style.md。
-   ここではその値のみを定義する。
+/* 色と字の値。使い方の規定は docs/ui-style.md。
 
-   色は 3 層。層をまたいで使用しない:
+   色は 3 層に分け、層をまたいで使わない。
      データ   枠色 8 色 (lib/waku.ts) と曜日 (土=--info / 日=--destructive)
-     値の向き --success / --destructive。面積が小さくても常に色を付ける
-     chrome  --primary (実測) と --warning (警告) の 2 つのみ。**ここを増やさない**
+     値の向き --success / --destructive
+     chrome   --primary (芝の緑) と --warning (警告)
 
-   背景の色相を 205° (わずかに寒色寄りの黒鉛) にしているのは、枠色の赤・橙が
-   暖色に寄って見えるのを防ぐため。暖色の背景では枠 3 (赤) と 枠 7 (橙) の差が小さくなる。
-
-   旧トークンの琥珀を --primary から外したのは、馬が並ぶ画面には枠色チップが
-   常に 8 色表示されており、chrome にブランド色を加えると、chrome とデータの彩度が
-   競合するため。外したことで琥珀は --warning に戻り、本来の警告に使用できる。
-
-   dark が主・light が従。shadcn 標準の class-based の切り替えに従う
-   (html.dark を付け外しするのは hooks/useTheme.ts)。
-   ───────────────────────────────────────────────────────────────────────────── */
+   --primary と --success は同じ緑にしている。この道具で「良い」のは
+   「市場より高く見ている」「回収率が 1 を超えた」の 1 種類しかなく、
+   分けると同じ意味の緑が 2 つ並ぶ。 */
 
 @layer base {
   :root {
-    /* Surfaces — light は従。クリーム地 (旧 #f7f4ef) は廃止し、寒色寄りの紙の色にする */
-    --background:    205 16% 96%;   /* #F3F5F6 */
-    --card:            0  0% 100%;  /* #FFFFFF */
-    --card-elevated: 205 14% 92%;   /* #E8EBED */
+    /* 面 */
+    --background:    140 14% 96%;
+    --card:            0 0% 100%;
+    --card-elevated: 140 12% 92%;
     --popover:         0  0% 100%;
-    --popover-foreground: 205 20% 12%;
-
-    /* Foreground / text */
-    --foreground:        205 20% 12%;  /* #182025 */
-    --card-foreground:   205 20% 12%;
-    --muted-foreground:  205 10% 40%;  /* #5C6870 */
-    --subtle-foreground: 205  9% 54%;  /* #7F8B94 */
+    --popover-foreground: 160 24% 11%;
+    --foreground:        160 24% 11%;
+    --card-foreground:   160 24% 11%;
+    --muted-foreground:  158 8% 36%;
+    --subtle-foreground: 158 7% 45%;
 
     /* Borders / inputs — border は「区切り」、strong は「囲い」と表ヘッダ下の太罫 */
-    --border:         205 14% 87%;  /* #D9DFE2 */
-    --border-strong:  205 12% 72%;  /* #AFB9C0 */
-    --input:          205 14% 87%;
-    --ring:           188 62% 34%;
+    --border:         145 12% 86%;
+    --border-strong:  150 9% 68%;
+    --input:          145 12% 80%;
+    --ring:           158 64% 28%;
+    --primary:           158 64% 28%;
+    --primary-foreground: 140 40% 98%;
 
-    /* chrome のアクセント = 【計測できているか】。金額でもオッズでもない */
-    --primary:           188 62% 34%;  /* #217E8C */
-    --primary-foreground: 188 40% 98%;
+    --secondary:           140 12% 92%;
+    --secondary-foreground: 160 24% 11%;
 
-    --secondary:           205 14% 92%;
-    --secondary-foreground: 205 20% 12%;
-
-    --muted:           205 14% 92%;
-    --accent:          205 14% 92%;
-    --accent-foreground: 205 20% 12%;
-
-    /* 値の向き。light は面が明るいため、彩度を上げ、明度を下げる */
-    --success:              158 58% 29%;  /* #1F7555 */
+    --muted:           140 12% 92%;
+    --accent:          140 12% 92%;
+    --accent-foreground: 160 24% 11%;
+    --success:              158 64% 28%;
     --success-foreground:     0  0% 100%;
     --destructive:            6 68% 45%;  /* #C13425 */
     --destructive-foreground: 0  0% 100%;
     --warning:               38 88% 36%;  /* #AD710B */
     --warning-foreground:     0  0% 100%;
 
-    /* 土曜日専用。暦の慣習に合わせて青とする (日曜は --destructive)。
-       色相を 218° とし、--primary の 188° から 30° 離している。
-       近いと「実測」と「土曜」が同じ色に見えるため。 */
+    /* 土曜日専用。暦の慣習に合わせて青にする (日曜は --destructive) */
     --info:                 218 64% 42%;  /* #2759B0 */
     --info-foreground:        0  0% 100%;
 
-    /* 角丸 2 段。丸みは「やわらかい」印象を与え、計測する道具という方向とは
-       逆になるため、ほぼ使用しない。ピル (バッジ) のみ rounded-full で例外にする。 */
-    --radius: 0.125rem;
+    --radius: 0.25rem;
 
-    /* Typography */
-    /* 欧文は Inter、和文は Noto Sans JP。Inter に和文字形がないため、
-       フォールバック順序だけで「英数字 = Inter / かな漢字 = Noto Sans JP」になる。
-       これを指定しないと Windows では Yu Gothic UI (かなり細い)、macOS では
-       ヒラギノになり、環境ごとに別のアプリのように見える。 */
-    --font-sans: 'Inter', 'Noto Sans JP', ui-sans-serif, system-ui, -apple-system,
-      BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco,
-      Consolas, "Liberation Mono", "Courier New", monospace;
+    /* 上端の帯。明暗どちらでも濃い芝の緑にし、文字は常に白に近い色を載せる */
+    --turf: 160 52% 17%;
+
+    /* 数字と欧文は Barlow、和文は BIZ UDPゴシック。数字の列は幅の狭い
+       Barlow Semi Condensed にする。--font-mono は等幅書体ではないが、
+       tabular-nums で桁は揃う。和文を同じ並びに入れているのは、
+       font-mono を付けたラベルに和文が混ざっても別の書体に落ちないようにするため。 */
+    --font-sans: 'Barlow', 'BIZ UDPGothic', 'Hiragino Sans', 'Yu Gothic UI', system-ui, sans-serif;
+    --font-mono: 'Barlow Semi Condensed', 'BIZ UDPGothic', 'Hiragino Sans', 'Yu Gothic UI',
+      system-ui, sans-serif;
   }
 
   .dark {
-    /* 背景: 寒色寄りの黒鉛。旧トークンの暖色寄りの炭色から変更した */
-    --background:    205 18%  9%;   /* #13181B */
-    --card:          205 16% 12%;   /* #1A1F23 */
-    --card-elevated: 205 14% 16%;   /* #232A2F */
-    --popover:       205 16% 12%;
-    --popover-foreground: 205 12% 92%;
+    --turf: 160 45% 15%;
+    --background:    160 22% 10%;
+    --card:          160 18% 14%;
+    --card-elevated: 160 15% 19%;
+    --popover:       160 18% 14%;
+    --popover-foreground: 140 14% 92%;
 
-    --foreground:        205 12% 92%;  /* #E8EBED */
-    --card-foreground:   205 12% 92%;
-    --muted-foreground:  205  9% 64%;  /* #9BA5AB */
-    --subtle-foreground: 205  8% 44%;  /* #677279 */
+    --foreground:        140 14% 92%;
+    --card-foreground:   140 14% 92%;
+    --muted-foreground:  150 8% 68%;
+    --subtle-foreground: 150 6% 56%;
 
-    --border:        205 12% 20%;   /* #2D3439 */
-    --border-strong: 205 10% 32%;   /* #49535A */
-    --input:         205 12% 20%;
-    --ring:          188 58% 55%;
+    --border:        158 12% 22%;
+    --border-strong: 156 9% 38%;
+    --input:         158 12% 28%;
+    --ring:          152 50% 58%;
 
-    --primary:            188 58% 55%;  /* #4ABDCF */
-    --primary-foreground: 195 60%  8%;
+    --primary:            152 50% 58%;
+    --primary-foreground: 160 60% 8%;
 
-    --secondary:           205 14% 16%;
-    --secondary-foreground: 205 12% 92%;
+    --secondary:           160 15% 19%;
+    --secondary-foreground: 140 14% 92%;
 
-    --muted:           205 14% 16%;
-    --accent:          205 14% 16%;
-    --accent-foreground: 205 12% 92%;
+    --muted:           160 15% 19%;
+    --accent:          160 15% 19%;
+    --accent-foreground: 140 14% 92%;
 
-    --success:               158 52% 50%;  /* #3DC291 */
-    --success-foreground:    158 60%  7%;
+    --success:               152 50% 58%;
+    --success-foreground:    160 60% 8%;
     --destructive:             6 68% 60%;  /* #DE6254 */
     --destructive-foreground:  6 60%  8%;
     --warning:                38 85% 58%;  /* #EFAC39 */
@@ -136,8 +118,6 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
-    /* Inter では 'cv11' (open 4/9) と 'ss01' を有効にし、数値は tnum で揃えて列幅を固定する */
-    font-feature-settings: 'cv11', 'ss01', 'tnum' 1;
     font-size: 14px;
     /* 1.5 は欧文向け。和文の本文・説明は p で 1.75 に広げる (下記)。 */
     line-height: 1.5;
@@ -171,36 +151,28 @@
     stroke-width: 1.75;
   }
 
-  /* 数値 (KPI)。等幅 + tabular-nums で桁が揃い、「計測した値」に見える。
-     プロポーショナル数字では「単なる大きい文字」に見える。 */
+  /* 大きな数値 */
   .text-kpi {
     font-family: var(--font-mono);
-    font-size: 1.625rem;
+    font-size: 1.75rem;
     line-height: 1.1;
-    letter-spacing: -0.02em;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'tnum' 1, 'lnum' 1;
   }
 
-  /* ラベル。大文字化 + 字間 0.22em は「読み物」に特有の表現のため使用しない。
-     字間を詰めると和文ラベル (単勝回収率) との差もなくなり、混在しても自然に見える。 */
+  /* ラベル */
   .text-label {
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    text-transform: none;
-    letter-spacing: 0.04em;
-    color: hsl(var(--subtle-foreground));
+    font-size: 0.75rem;
+    color: hsl(var(--muted-foreground));
     font-weight: 500;
   }
 
-  /* 和文ラベル。等幅にすると和文だけフォールバックして欧文と混ざるため、sans にする。
-     字間・サイズは .text-label と揃えてあり、並べても段差が出ない。 */
+  /* 和文ラベル */
   .text-label-ja {
-    font-size: 0.6875rem;
-    text-transform: none;
-    letter-spacing: 0;
-    color: hsl(var(--subtle-foreground));
+    font-size: 0.75rem;
+    color: hsl(var(--muted-foreground));
     font-weight: 500;
   }
 
@@ -229,13 +201,6 @@
     /* 見出し + 複数行を載せる面。12px では中身が縁に張り付き、
        面に載せたのではなく、背景が変わったように見える。 */
     padding: 1.5rem;
-  }
-
-  /* 1 行のみの帯 (取込状況など)。上と同じ 24px では帯が厚くなりすぎる。 */
-  .block-surface-compact {
-    background-color: hsl(var(--card));
-    border-radius: var(--radius);
-    padding: 0.75rem 1rem;
   }
 
   /* 数値セル用の標準形。等幅 + tabular-nums + 右揃えの 3 点セット。 */

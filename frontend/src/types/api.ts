@@ -624,3 +624,85 @@ export interface HorseHistoryResponse {
   before: string | null;
   runs: HorsePastRun[];
 }
+
+// ── 割安度モデル (ai/edge) ─────────────────────────────────────────────────────
+
+export type EdgeBet = 'win' | 'place';
+
+export interface EdgeRunner {
+  post_position: number;
+  horse_name: string | null;
+  finish_position: number | null;
+  /** 100 円あたりの払戻。外れは 0、結果が未確定なら null。 */
+  return_win: number | null;
+  return_place: number | null;
+  win_odds: number;
+  place_low: number;
+  place_high: number;
+  /** 全券種のオッズから逆算した、市場の見立て。 */
+  market_win: number;
+  market_top3: number;
+  /** AI の見立て。 */
+  p_win: number;
+  p_top3: number;
+  /** 複勝が当たったときの払戻の見込み (倍)。 */
+  place_payout: number;
+  ev_win: number;
+  ev_place: number;
+  pick_win: boolean;
+  pick_place: boolean;
+  /** 市場の見立てからどちらへ動かしたか。正なら高く、負なら低く見ている。 */
+  reasons: { label: string; effect: number }[];
+}
+
+export interface EdgeRace {
+  race_id: string;
+  /** walkforward = そのレースより前の年だけで学習した予測 */
+  source: 'walkforward' | 'model';
+  variant: 'full' | 'win_place';
+  odds: 'confirmed' | 'live';
+  runners: EdgeRunner[];
+}
+
+export interface EdgeDay {
+  date: string;
+  races: EdgeRace[];
+}
+
+export interface EdgeSummary {
+  level: number;
+  bets: number;
+  roi: number | null;
+  ci: [number, number] | null;
+  hit_rate: number | null;
+}
+
+export interface EdgeBetReport {
+  rule: number;
+  chosen: EdgeSummary;
+  levels: EdgeSummary[];
+  years: { year: number; bets: number; roi: number }[];
+  drift: (EdgeSummary & { sigma: number })[];
+  profit: { month: string; units: number }[];
+}
+
+export interface EdgeReport {
+  first_year: number;
+  last_date: string;
+  trained_at: string;
+  trained_races: number;
+  rules: Record<EdgeBet, number>;
+  variants: Record<
+    'full' | 'win_place',
+    {
+      races: number;
+      bets: Record<EdgeBet, EdgeBetReport>;
+      log_loss: {
+        win_market: number;
+        win_model: number;
+        top3_market: number;
+        top3_model: number;
+      };
+    }
+  >;
+}

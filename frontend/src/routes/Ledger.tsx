@@ -492,9 +492,8 @@ export function Ledger() {
   }
 
   return (
-    <div className="flex flex-col gap-8 p-6">
+    <div className="flex flex-col gap-8 p-4 sm:p-6">
       <PageHeader
-        eyebrow="Ledger"
         title="収支台帳"
         description="自分の購入履歴と成績管理（回収率・的中率・損益推移）"
       >

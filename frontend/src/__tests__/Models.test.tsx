@@ -7,6 +7,7 @@ import type { MetricsSummary, ModelMeta } from '../types/api';
 
 // Mock the api module so tests never hit the network
 vi.mock('../lib/api', () => ({
+  fetchEdgeReport: vi.fn().mockRejectedValue(new Error('404')),
   fetchMetricsSummary: vi.fn(),
   // OperatingModels / モデル一覧が使用する
   fetchModels: vi.fn(),
@@ -168,7 +169,7 @@ describe('Models 画面', () => {
     // 節の見出し用の文字サイズがなく、画面ごとに別の方法で代用していたことが原因。
     renderModels();
     const heading = await screen.findByRole('heading', {
-      name: 'いま予想に使っているモデル',
+      name: 'これまでのモデル（運用中）',
       level: 2,
     });
     expect(heading).toHaveClass('text-base');

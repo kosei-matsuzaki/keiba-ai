@@ -90,3 +90,11 @@ export function groupByCourse(races: RaceSummary[]): CourseSection[] {
   }
   return [...map.entries()].map(([course, rs]) => ({ course, races: rs }));
 }
+
+/** "2026-08-23" → "8/23 (日)"。 */
+export function formatDayLabel(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return dateStr;
+  const dow = ['日', '月', '火', '水', '木', '金', '土'][new Date(y, m - 1, d).getDay()];
+  return `${m}/${d} (${dow})`;
+}

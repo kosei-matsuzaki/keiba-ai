@@ -32,7 +32,6 @@ export function Settings() {
   return (
     <div className="flex flex-col gap-12 p-6">
       <PageHeader
-        eyebrow="Settings"
         title="設定"
         description="全レース共通の予想パラメータとスクレイパーの動作設定"
       />
@@ -40,7 +39,7 @@ export function Settings() {
       {/* 行長の上限はここ 1 か所で指定する。指定しないと 1440px の画面でラベルが左端、
           入力が右端に分かれ、1 項目を読むのに視線が 1000px 以上動く。
           見出しは全幅のまま、中身のみ中央に寄せる (左寄せだと右半分が空く)。 */}
-      <div className="mx-auto w-full max-w-3xl">
+      <div className="w-full max-w-3xl">
       {settingsQuery.isPending ? (
         <Skeleton className="h-96 w-full rounded-sm" />
       ) : settingsQuery.isError ? (

@@ -5,8 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RaceDetail } from '../routes/RaceDetail';
 import type { JobAccepted, JobInfo, RaceDetail as RaceDetailType, PredictionResponse } from '../types/api';
+import { edgeRunner } from './edgeFixture';
 
 vi.mock('../lib/api', () => ({
+  fetchEdgeRace: vi.fn(),
   // 「この予想の条件」バーが既定値の表示に使用する
   fetchSettings: vi.fn().mockResolvedValue({
     user_agent: 'test',
@@ -35,6 +37,7 @@ vi.mock('../lib/api', () => ({
 }));
 
 import {
+  fetchEdgeRace,
   fetchHorseHistory,
   fetchRaceDetail,
   fetchRacesByDate,
@@ -197,11 +200,18 @@ function renderRaceDetail(raceId = '202406010101', search = '') {
   );
 }
 
+/** これまでのモデルの予想を開き、出走馬の表が出るまで待つ。 */
+async function openPreviousModel() {
+  fireEvent.click(await screen.findByRole('button', { name: '予想を見る' }));
+  await screen.findByRole('table', { name: '出走馬' });
+}
+
 beforeEach(() => {
   // 呼び出し回数がテスト間でリークしないようにクリアする (実装は維持される)
   vi.clearAllMocks();
   vi.mocked(fetchRaceDetail).mockResolvedValue(mockRace);
   vi.mocked(fetchRacesByDate).mockResolvedValue(mockDayRaces);
+  vi.mocked(fetchEdgeRace).mockRejectedValue(new Error('404'));
   vi.mocked(fetchPredictions).mockResolvedValue(mockPredictions);
   vi.mocked(fetchRecommendations).mockResolvedValue(mockRecommendations);
   vi.mocked(fetchHorseHistory).mockResolvedValue({
@@ -278,7 +288,7 @@ describe('RaceDetail — 答え合わせ', () => {
     vi.mocked(fetchRaceDetail).mockResolvedValue(paid);
     vi.mocked(fetchRecommendations).mockResolvedValue(recs);
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
 
     // 答え合わせは推奨買目のタブの一つ (買い目と同じ場所で結果を確認する)
@@ -301,7 +311,7 @@ describe('RaceDetail — 答え合わせ', () => {
     vi.mocked(fetchRaceDetail).mockResolvedValue({ ...paid, payouts: [] });
     vi.mocked(fetchRecommendations).mockResolvedValue(recs);
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
     await screen.findByText('推奨買目');
     // 払戻が 1 行も無ければ未確定のため、答え合わせタブ自体を表示しない
@@ -312,46 +322,32 @@ describe('RaceDetail — 答え合わせ', () => {
 });
 
 describe('RaceDetail', () => {
-  it('renders race overview after successful API response', async () => {
-    renderRaceDetail();
-    expect(await screen.findByText('レース概要')).toBeInTheDocument();
-    expect(screen.getByText('東京')).toBeInTheDocument();
-    expect(screen.getByText('2400 m')).toBeInTheDocument();
-  });
 
   it('renders unified entry+prediction table with horse names', async () => {
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     expect(screen.getByText('テスト馬A')).toBeInTheDocument();
     expect(screen.getByText('テスト馬B')).toBeInTheDocument();
   });
 
   it('unified table contains prediction score column after running AI', async () => {
-    const user = userEvent.setup();
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
-    // Score header is always present
+    await openPreviousModel();
     expect(screen.getByRole('columnheader', { name: 'スコア' })).toBeInTheDocument();
-    // 予想は自動では実行しない。実行前のスコアは空欄
-    expect(screen.queryByText('2.500')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '予想を見る' }));
-
-    // Score values for both horses appear after running AI
     expect(await screen.findByText('2.500')).toBeInTheDocument();
     expect(screen.getByText('1.800')).toBeInTheDocument();
   });
 
   it('does not fetch predictions automatically on mount', async () => {
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     expect(vi.mocked(fetchPredictions)).not.toHaveBeenCalled();
     expect(vi.mocked(fetchRecommendations)).not.toHaveBeenCalled();
   });
 
   it('unified table contains win_prob and place_prob columns', async () => {
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await openPreviousModel();
     expect(screen.getByRole('columnheader', { name: '1着確率' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: '3着内率' })).toBeInTheDocument();
   });
@@ -376,7 +372,7 @@ describe('RaceDetail', () => {
     vi.mocked(fetchRaceDetail).mockResolvedValue(preRace);
 
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     expect(screen.queryByRole('columnheader', { name: /着順/ })).not.toBeInTheDocument();
     // 払戻も未確定のため、概要カードには行ごと表示しない
     expect(screen.queryByText('単勝払戻')).not.toBeInTheDocument();
@@ -385,13 +381,13 @@ describe('RaceDetail', () => {
 
   it('shows the 着順 column once results exist', async () => {
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     expect(screen.getByRole('columnheader', { name: /着順/ })).toBeInTheDocument();
   });
 
   it('結論 → 根拠 (確率) → 事実 の順に並べ、EV は根拠の最後に表示する', async () => {
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await openPreviousModel();
     const table = within(screen.getByRole('table', { name: '出走馬' }));
     const headers = table.getAllByRole('columnheader').map((t) => t.textContent ?? '');
     const winProb = headers.findIndex((t) => t.includes('1着確率'));
@@ -406,33 +402,25 @@ describe('RaceDetail', () => {
   it('BUY バッジは表示しない (買うのは常にモデル1位の 1 頭で、列を設ける意味がない)', async () => {
     const user = userEvent.setup();
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
     await screen.findByText('2.500');
     expect(screen.queryByText('BUY')).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '推奨' })).not.toBeInTheDocument();
   });
 
-  it('does not render a separate 予想スコア card (tables merged)', async () => {
-    renderRaceDetail();
-    await screen.findByText('出走馬一覧');
-    // The old standalone "予想スコア" card title should no longer exist
-    // (prediction data is merged into the 出走馬一覧 card)
-    const cardTitles = screen.queryAllByText('予想スコア');
-    expect(cardTitles).toHaveLength(0);
-  });
 
-  it('renders back link pointing to the race list (/race) when no date param', async () => {
+  it('renders back link pointing to the race list (/race) for the race day even without a date param', async () => {
     renderRaceDetail();
-    await screen.findByText('レース概要');
+    await screen.findByRole('heading', { name: '出馬表' });
     const backLink = screen.getByRole('link', { name: 'レース一覧へ戻る' });
     expect(backLink).toBeInTheDocument();
-    expect(backLink).toHaveAttribute('href', '/race');
+    expect(backLink).toHaveAttribute('href', '/race?date=2024-06-01');
   });
 
   it('renders back link with date param preserved', async () => {
     renderRaceDetail('202406010101', '?date=2024-06-01');
-    await screen.findByText('レース概要');
+    await screen.findByRole('heading', { name: '出馬表' });
     const backLink = screen.getByRole('link', { name: 'レース一覧へ戻る' });
     expect(backLink).toHaveAttribute('href', '/race?date=2024-06-01');
   });
@@ -445,29 +433,29 @@ describe('RaceDetail', () => {
     vi.mocked(isNotFoundError).mockReturnValue(true);
     renderRaceDetail('99999');
     await waitFor(() => {
-      expect(screen.getByText('指定レース ID は見つかりません')).toBeInTheDocument();
+      expect(screen.getByText('このレースは取り込まれていません')).toBeInTheDocument();
     });
-    expect(screen.getByRole('link', { name: 'Upcoming Races へ戻る' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'レース一覧へ戻る' })).toBeInTheDocument();
   });
 
   it('shows generic error state when API fails', async () => {
     vi.mocked(fetchRaceDetail).mockRejectedValue(new Error('network error'));
     renderRaceDetail();
     await waitFor(() => {
-      expect(screen.getByText('レース詳細の取得に失敗しました')).toBeInTheDocument();
+      expect(screen.getByText('レースを読み込めませんでした')).toBeInTheDocument();
     });
   });
 
   it('does not render RecommendationsCard until AI is run', async () => {
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     expect(screen.queryByText('推奨買目')).not.toBeInTheDocument();
   });
 
   it('renders RecommendationsCard section after running AI', async () => {
     const user = userEvent.setup();
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
     expect(await screen.findByText('推奨買目')).toBeInTheDocument();
   });
@@ -475,7 +463,7 @@ describe('RaceDetail', () => {
   it('shows recommendation candidates from API after running AI', async () => {
     const user = userEvent.setup();
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     await user.click(screen.getByRole('button', { name: '予想を見る' }));
     // 既定のタブは出馬表のため、買い目のタブを開く
     await user.click(await screen.findByRole('tab', { name: '1 点ずつ' }));
@@ -486,15 +474,15 @@ describe('RaceDetail', () => {
 
   it('column header click toggles sort direction', async () => {
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await openPreviousModel();
 
     const oddsHeader = screen.getByRole('columnheader', { name: /単勝オッズ/ });
 
     // テスト馬A: odds_win=3.5, テスト馬B: odds_win=8.0
     // desc → B(8.0) first; asc → A(3.5) first
     // header は 2 行 (実績/AI 予想グループ行 + カラム行) あるため slice(2) で除く
-    const rows = () => screen.getAllByRole('row').slice(2);
-    // AI 未実行時の既定の並び順: post_position asc → A(馬番1) first
+    const rows = () => within(screen.getByRole('table', { name: '出走馬' })).getAllByRole('row').slice(2);
+    // 既定の並び順はスコアの高い順 → A first
     expect(rows()[0]).toHaveTextContent('テスト馬A');
 
     // Click odds_win: first click → desc → B first
@@ -517,9 +505,9 @@ describe('RaceDetail', () => {
     vi.mocked(fetchRaceDetail).mockResolvedValue(raceWithNullFinish);
 
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await openPreviousModel();
 
-    const finishHeader = screen.getByRole('columnheader', { name: /着順/ });
+    const finishHeader = within(screen.getByRole('table', { name: '出走馬' })).getByRole('columnheader', { name: /着順/ });
     // First click → desc (non-null 1着 first)
     fireEvent.click(finishHeader);
     // Second click → asc (1着 first, null last)
@@ -533,35 +521,13 @@ describe('RaceDetail', () => {
     expect(rows[rows.length - 1]).toHaveTextContent('テスト馬A');
   });
 
-  it('出馬表はタブの先頭かつ既定とし、買い目が無いときのみ単独で表示する', async () => {
-    // 縦に並んでいた 2 つの表を、1 つのタブ列にまとめた。ただし、買い目を取得できないと
-    // タブ自体が表示されないため、その場合は出馬表を単独のカードで表示する。
-    const user = userEvent.setup();
-    renderRaceDetail();
-    await screen.findByText('出走馬一覧');
-
-    // 予想前: タブは無く、単独のカードとして表示される
-    expect(screen.queryByRole('tab', { name: '出馬表' })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '予想を見る' }));
-    // 予想後: タブの中に表示され、単独のカードは消える
-    expect(await screen.findByRole('tab', { name: '出馬表' })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.queryByText('出走馬一覧')).not.toBeInTheDocument();
-    });
-    // 既定は出馬表。まず出走馬を確認し、それから買い目に進む
-    expect(screen.getByRole('tab', { name: '出馬表' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
-  });
 
   it('買い方の説明は 1 箇所にまとめ、既定では折り畳んでおく', async () => {
     // EV / 期待値 / 確信度 の注記が画面の各所に分散し、肝心の買い目が
     // 見つけにくくなっていた。推奨買目の下の折り畳み 1 つに集約する。
     const user = userEvent.setup();
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
     // 予想を実行する前は、買い方の説明自体を表示しない
     expect(screen.queryByText(/券種ごとの条件と点数/)).not.toBeInTheDocument();
 
@@ -595,88 +561,27 @@ describe('RaceDetail', () => {
   it('shows race name in PageHeader title when name is set', async () => {
     renderRaceDetail();
     // PageHeader title should be the race name (日本ダービー), not "東京 G1"
-    expect(await screen.findByRole('heading', { name: '日本ダービー' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /日本ダービー/ })).toBeInTheDocument();
   });
 
-  it('shows race name in レース名 MetaItem', async () => {
-    renderRaceDetail();
-    await screen.findByText('レース概要');
-    // レース名は PageHeader のタイトルにも表示されるため、MetaItem の dt/dd で検証する
-    const dt = screen.getByText('レース名');
-    expect(dt.nextElementSibling).toHaveTextContent('日本ダービー');
-  });
 
   it('falls back to "course race_class" in title when name is null', async () => {
     const raceNoName: RaceDetailType = { ...mockRace, name: null };
     vi.mocked(fetchRaceDetail).mockResolvedValue(raceNoName);
     renderRaceDetail();
-    expect(await screen.findByRole('heading', { name: '東京 G1' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /東京 G1/ })).toBeInTheDocument();
   });
 
   // ── Shutuba fetch (button-driven) ─────────────────────────────────────────
 
-  it('does not auto-fire runShutubaScraper when entries are empty', async () => {
-    vi.mocked(fetchRaceDetail).mockResolvedValue(mockRaceNoEntries);
 
-    renderRaceDetail();
-    await screen.findByText('レース概要');
-    // 「予想を見る」(ヘッダ + 空状態カードの 2 箇所) は表示されるが、自動では取得しない
-    const buttons = await screen.findAllByRole('button', { name: '予想を見る' });
-    expect(buttons.length).toBeGreaterThan(0);
-    expect(vi.mocked(runShutubaScraper)).not.toHaveBeenCalled();
-  });
 
-  it('fires runShutubaScraper when 予想を見る is clicked with no entries', async () => {
-    vi.mocked(fetchRaceDetail).mockResolvedValue(mockRaceNoEntries);
-    vi.mocked(fetchJob).mockResolvedValue(mockJobRunning);
-    const user = userEvent.setup();
 
-    renderRaceDetail();
-    // 出馬表が無いときに「予想を見る」(ヘッダ / 空状態の 2 箇所) を押すと、先に出馬表を取得する
-    const [btn] = await screen.findAllByRole('button', { name: '予想を見る' });
-    await user.click(btn);
-
-    await waitFor(() => {
-      expect(vi.mocked(runShutubaScraper)).toHaveBeenCalledWith(
-        expect.objectContaining({ race_ids: ['202406010101'] })
-      );
-    });
-  });
-
-  it('shows レース情報を取り込み中 banner while scraping after click', async () => {
-    vi.mocked(fetchRaceDetail).mockResolvedValue(mockRaceNoEntries);
-    // Keep job in running state so banner stays visible
-    vi.mocked(fetchJob).mockResolvedValue(mockJobRunning);
-    const user = userEvent.setup();
-
-    renderRaceDetail();
-    const [btn] = await screen.findAllByRole('button', { name: '予想を見る' });
-    await user.click(btn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/レース情報を取り込み中/)).toBeInTheDocument();
-    });
-  });
-
-  it('invalidates raceDetail cache after shutuba job completes', async () => {
-    vi.mocked(fetchRaceDetail).mockResolvedValue(mockRaceNoEntries);
-    vi.mocked(fetchJob).mockResolvedValue(mockJobCompleted);
-    const user = userEvent.setup();
-
-    renderRaceDetail();
-    const [btn] = await screen.findAllByRole('button', { name: '予想を見る' });
-    await user.click(btn);
-
-    // fetchRaceDetail should be called again after job completes
-    await waitFor(() => {
-      expect(vi.mocked(fetchRaceDetail).mock.calls.length).toBeGreaterThan(1);
-    });
-  });
 
   it('出走馬の行を開くと、そのレース日より前の過去走が表示される', async () => {
     const user = userEvent.setup();
     renderRaceDetail();
-    await screen.findByText('出走馬一覧');
+    await screen.findByRole('table', { name: '出馬表' });
 
     // 開く前は過去走を取得しない (先に 18 頭分を取得すると処理が重くなるため)
     expect(vi.mocked(fetchHorseHistory)).not.toHaveBeenCalled();
@@ -689,6 +594,83 @@ describe('RaceDetail', () => {
       '2019100001',
       expect.objectContaining({ before: '2024-06-01' })
     );
+  });
+});
+
+describe('RaceDetail — 割安度', () => {
+  const edge = {
+    race_id: '202406010101',
+    source: 'walkforward' as const,
+    variant: 'full' as const,
+    odds: 'confirmed' as const,
+    runners: [
+      edgeRunner({ post_position: 1, horse_name: 'テスト馬A', p_top3: 0.4, market_top3: 0.5 }),
+      edgeRunner({
+        post_position: 2,
+        horse_name: 'テスト馬B',
+        p_top3: 0.6,
+        market_top3: 0.5,
+        ev_place: 1.12,
+        pick_place: true,
+        return_place: 0,
+        reasons: [
+          { label: '過去走', effect: 0.2 },
+          { label: '騎手', effect: -0.01 },
+        ],
+      }),
+    ],
+  };
+  const board = () => within(screen.getByRole('table', { name: '出馬表' }));
+
+  it('AI の見立てが高い順に並べ、買い候補に印を付ける', async () => {
+    vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
+    renderRaceDetail();
+    await screen.findByText('買い');
+    const rows = board().getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('テスト馬B');
+    expect(rows[0]).toHaveTextContent('1.12');
+    expect(within(rows[0]).getByRole('img')).toHaveAccessibleName('AI 60.0%、市場 50.0%');
+    expect(screen.getByText('過去走を市場より高く評価')).toBeInTheDocument();
+    expect(screen.getByText('はずれ')).toBeInTheDocument();
+  });
+
+  it('単勝に切り替えると、単勝の見立てとオッズになる', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
+    renderRaceDetail();
+    await user.click(await screen.findByRole('button', { name: '1着（単勝）' }));
+    expect(board().getAllByRole('img')[0]).toHaveAccessibleName('AI 17.0%、市場 16.0%');
+    expect(board().queryByText('買い')).not.toBeInTheDocument();
+  });
+
+  it('馬番で並べ替えられる', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
+    renderRaceDetail();
+    await screen.findByText('買い');
+    await user.click(board().getByRole('button', { name: '番' }));
+    expect(board().getAllByRole('row')[1]).toHaveTextContent('テスト馬A');
+  });
+
+  it('オッズが揃っていないレースでは、出馬表だけを馬番順に表示する', async () => {
+    renderRaceDetail();
+    expect(await screen.findByText(/割安な馬を計算できません/)).toBeInTheDocument();
+    expect(board().getAllByRole('row')[1]).toHaveTextContent('テスト馬A');
+    expect(board().queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('出馬表が無ければ、ボタンを押したときだけ取り込む', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchRaceDetail).mockResolvedValue(mockRaceNoEntries);
+    renderRaceDetail();
+    const button = await screen.findByRole('button', { name: '出馬表を取り込む' });
+    expect(vi.mocked(runShutubaScraper)).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(vi.mocked(runShutubaScraper)).toHaveBeenCalledWith({ race_ids: ['202406010101'] });
+    // 取り込みが終わったら、出馬表を読み直す
+    await waitFor(() => {
+      expect(vi.mocked(fetchRaceDetail).mock.calls.length).toBeGreaterThan(1);
+    });
   });
 });
 

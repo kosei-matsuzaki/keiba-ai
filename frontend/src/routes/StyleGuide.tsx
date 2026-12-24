@@ -31,7 +31,7 @@ import type { MetricTone } from '@/lib/metricStyles';
  * (2026-09-06〜07):
  *   - `.text-kpi` が `cn()` の tailwind-merge でクラスごと削除されていた
  *   - `.text-label-ja` がレイヤ順により `text-lg` で上書きされていた
- *   - `font-semibold` (600) を使用しているのに 600 を読み込んでいない
+ *   - 太さ 600 を使用しているのに 600 を読み込んでいなかった
  * いずれもエラーは発生せず、テストも通る。並べて表示すれば一目で分かるものだった。
  *
  * Topbar には表示しない (毎日使用する画面ではない)。`docs/ui-style.md` から参照する。
@@ -178,7 +178,7 @@ const STEPS = [
   { cls: 'text-sm', use: '本文 (body の既定)' },
   { cls: 'text-base', use: '節の見出し (h2)' },
   { cls: 'text-lg', use: 'ページ見出し (h1)' },
-  { cls: 'text-kpi', use: '数値。等幅 + tabular-nums' },
+  { cls: 'text-kpi', use: '大きな数値' },
 ];
 
 function TypeScale() {
@@ -243,9 +243,9 @@ function LoadedFonts() {
           .sort((a, b) => a.family.localeCompare(b.family))
       );
       // 画面で使用しているウェイトのうち、読み込めていないもの
-      const used = ['400', '500', '600', '700'];
+      const used = ['400', '500', '700'];
       setMissing(
-        used.filter((w) => !document.fonts.check(`${w} 16px Inter`))
+        used.filter((w) => !document.fonts.check(`${w} 16px Barlow`))
       );
     });
   }, []);
@@ -264,9 +264,8 @@ function LoadedFonts() {
         <div className="flex items-start gap-3 border border-warning/30 bg-warning/[0.06] px-4 py-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <p className="text-2xs leading-relaxed">
-            <span className="font-medium">Inter の {missing.join(' / ')} を読み込んでいない。</span>
+            <span className="font-medium">Barlow の {missing.join(' / ')} を読み込んでいない。</span>
             使用しているのにここに表示されないウェイトは、ブラウザが近い太さで代用するか合成する。
-            和文 (Noto Sans JP) とは別々にずれるため、欧文と和文が混在する行で太さが揃わない。
           </p>
         </div>
       )}
@@ -450,9 +449,8 @@ function States() {
 
 export function StyleGuide() {
   return (
-    <div className="flex flex-col gap-10 p-6">
+    <div className="flex flex-col gap-10 p-4 sm:p-6">
       <PageHeader
-        eyebrow="Style"
         title="見た目の規定"
         description="ここに表示される数値は、実際に描画した要素を計測したもの。docs/ui-style.md と食い違ったら、実装が変わったということ"
       />
@@ -472,7 +470,7 @@ export function StyleGuide() {
         <SectionHeading>余白の尺度</SectionHeading>
         <Spacing />
         <p className="text-2xs text-muted-foreground">
-          角丸は 2px の 1 値のみ。ピル (バッジ) の rounded-full が唯一の例外。
+          角丸は 4px の 1 値のみ。ピル (バッジ) の rounded-full が唯一の例外。
         </p>
       </section>
 

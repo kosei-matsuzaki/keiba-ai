@@ -8,6 +8,7 @@ import type { ModelMeta } from '../types/api';
 
 // モデル一覧・Activate・学習の操作は、モデル画面 (/models) にある。
 vi.mock('../lib/api', () => ({
+  fetchEdgeReport: vi.fn().mockRejectedValue(new Error('404')),
   fetchMetricsSummary: vi.fn(),
   fetchThisWeekendRaces: vi.fn(),
   fetchModels: vi.fn(),

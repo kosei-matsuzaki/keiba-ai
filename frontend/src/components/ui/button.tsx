@@ -4,9 +4,9 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/cn';
 
 const buttonVariants = cva(
-  // base: 角丸 2px・等幅・字間広め。影は使用しない (ダークでは見えず、箱を使わない方針とも矛盾する)
+  // 影は使わない (ダークでは見えない)
   'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm ' +
-    'font-mono text-xs tracking-[0.08em] ' +
+    'text-sm font-medium ' +
     'transition-[background-color,border-color,color] duration-150 ' +
     'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary ' +
     'disabled:pointer-events-none disabled:opacity-50',
@@ -37,7 +37,7 @@ const buttonVariants = cva(
           'text-primary underline-offset-4 hover:underline h-auto p-0',
       },
       size: {
-        default: 'h-9 px-4 py-2',
+        default: 'h-9 px-4',
         sm: 'h-8 px-3 text-xs',
         lg: 'h-10 px-5',
         icon: 'h-9 w-9 p-0',

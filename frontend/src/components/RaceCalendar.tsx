@@ -5,7 +5,6 @@ import { useRacesCalendar } from '@/hooks/useRacesCalendar';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
-import { gradeClass, splitGrade } from '@/lib/races';
 import type { CalendarDay } from '@/types/api';
 
 interface RaceCalendarProps {
@@ -17,19 +16,6 @@ interface RaceCalendarProps {
 }
 
 const DOW = ['日', '月', '火', '水', '木', '金', '土'] as const;
-
-/**
- * 「第169回天皇賞(春)」→「天皇賞(春)」。
- *
- * カレンダーで見たいのは「その日に何があるか」で、開催回数は必要ない。
- * 付けたままだと幅の半分を「第169回」が占め、肝心のレース名が省略される。
- */
-function stripEdition(name: string): string {
-  return name.replace(/^第\s*\d+\s*回/, '');
-}
-
-/** 曜日ヘッダと日セルで共有する列幅。日・土のみ広い (JRA は原則として土日開催)。 */
-const DOW_GRID = 'grid grid-cols-[1.9fr_1fr_1fr_1fr_1fr_1fr_1.9fr]';
 
 function pad(n: number): string {
   return String(n).padStart(2, '0');
@@ -57,15 +43,9 @@ function parseMonth(value: string | undefined): { y: number; m: number } {
 }
 
 /**
- * 月表示のレースカレンダー。
+ * 月表示のレースカレンダー。日を選ぶことと、どこまで取り込めているかを見ることに使う。
  *
- * 年・月・日のセレクトを 3 つ並べるより、月全体を見て日をクリックするほうが
- * 「いつ開催があったか」「どこまで取り込めているか」を同時に確認できる。
- *
- * 各日のセルは 3 つの状態を持つ:
- *   - 未取得 … 薄く表示。選ぶと「この日を取り込む」操作を表示する
- *   - 出馬表のみ … レース数を琥珀色で表示 (結果は未取得)
- *   - 結果あり … レース数を通常色で表示し、主要レース名を添える
+ * 未取得の日は薄く、重賞のある日は印を付け、結果待ちの日は印を警告色にする。
  */
 export function RaceCalendar({ value, onChange, className }: RaceCalendarProps) {
   const [month, setMonth] = useState(() => parseMonth(value));
@@ -114,7 +94,7 @@ export function RaceCalendar({ value, onChange, className }: RaceCalendarProps) 
         </Button>
         <div className="flex items-baseline gap-3">
           <span
-            className="font-mono text-lg font-bold tabular-nums"
+            className="font-mono text-base font-bold tabular-nums"
             aria-label="表示中の月"
           >
             {month.y}
@@ -122,7 +102,7 @@ export function RaceCalendar({ value, onChange, className }: RaceCalendarProps) 
             {pad(month.m)}
           </span>
           <span className="font-mono text-xs tabular-nums text-subtle-foreground">
-            {monthDays} 開催日 / {monthRaces} R
+            {monthDays}日 {monthRaces}R
           </span>
         </div>
         <Button variant="ghost" size="sm" onClick={() => shift(1)} aria-label="次の月">
@@ -130,19 +110,13 @@ export function RaceCalendar({ value, onChange, className }: RaceCalendarProps) 
         </Button>
       </div>
 
-      {/* 曜日ヘッダ */}
-      {/* JRA は原則として土日開催。平日に同じ幅を割り当てる理由がないため、
-          日・土のみ約 2 倍にして重賞名が入る幅にする。列幅はヘッダと
-          セルで同じ定義を使用する (ずれると曜日と日付が対応しなくなる)。 */}
-      <div className={cn(DOW_GRID, 'border-b border-border-strong')}>
+      <div className="grid grid-cols-7">
         {DOW.map((d, i) => (
           <div
             key={d}
             className={cn(
-              'pb-1 text-center font-mono text-xs',
-              i === 0 && 'text-destructive',
-              i === 6 && 'text-info',
-              i !== 0 && i !== 6 && 'text-subtle-foreground'
+              'pb-1 text-center text-2xs',
+              i === 0 ? 'text-destructive' : i === 6 ? 'text-info' : 'text-muted-foreground'
             )}
           >
             {d}
@@ -153,9 +127,9 @@ export function RaceCalendar({ value, onChange, className }: RaceCalendarProps) 
       {isPending ? (
         <Skeleton className="mt-2 h-64 w-full" />
       ) : (
-        <div className={DOW_GRID}>
+        <div className="grid grid-cols-7 gap-0.5">
           {cells.map((day, i) => {
-            if (day === null) return <div key={`pad-${i}`} className="border-b border-border" />;
+            if (day === null) return <div key={`pad-${i}`} />;
             const dateIso = iso(month.y, month.m, day);
             const info = byDate.get(dateIso);
             const selected = value === dateIso;
@@ -190,83 +164,30 @@ export function RaceCalendar({ value, onChange, className }: RaceCalendarProps) 
                     : undefined
                 }
                 className={cn(
-                  // min-w-0 が必要: grid item は既定で min-width:auto のため、
-                  // これが無いと重賞名が truncate されずセルごと横に広がり、
-                  // 隣の列 (狭い画面では右のパネル) を押し出す。
-                  // 高さは固定しない。重賞が 0〜4 本入るため、固定すると多い日がはみ出すか、
-                  // 無い日の余白が空きすぎるかのどちらかになる。
-                  'flex min-h-14 min-w-0 flex-col items-start gap-0.5 border-b border-r border-border px-3 py-1.5 text-left transition-colors',
-                  '[&:nth-child(7n)]:border-r-0',
-                  'cursor-pointer hover:bg-card-elevated',
-                  // 未取得の日も選べる (選ぶと右側に取込ボタンを表示する)
-                  !hasData && 'opacity-40',
-                  selected && 'bg-primary/15 ring-1 ring-inset ring-primary',
-                  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary'
+                  'flex h-10 flex-col items-center justify-center rounded-sm transition-colors hover:bg-card-elevated',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                  selected && 'bg-turf text-white hover:bg-turf'
                 )}
               >
-                {/* 両端揃えにしない。セルが広い日 (3 場グリッドに載せると 200px 前後)
-                    だと「7 ……… 36R」と離れ、一つの情報に見えなくなる。 */}
-                <span className="flex items-baseline gap-2">
-                  <span
-                    className={cn(
-                      'font-mono text-sm tabular-nums',
-                      isToday && 'underline underline-offset-2',
-                      dow === 0 && 'text-destructive',
-                      dow === 6 && 'text-info',
-                      dow !== 0 && dow !== 6 && 'text-muted-foreground'
-                    )}
-                  >
-                    {day}
-                  </span>
-                  {hasData && (
-                    <span
-                      className={cn(
-                        'font-mono text-2xs tabular-nums',
-                        // 出馬表のみで結果が未取得の日を琥珀色で示す
-                        resultsPending ? 'text-primary' : 'text-muted-foreground'
-                      )}
-                    >
-                      {info.race_count}R
-                    </span>
+                <span
+                  className={cn(
+                    'font-mono text-sm leading-tight tabular-nums',
+                    hasData ? 'font-bold' : 'opacity-50',
+                    isToday && 'underline underline-offset-2',
+                    !selected && dow === 0 && 'text-destructive',
+                    !selected && dow === 6 && 'text-info'
                   )}
+                >
+                  {day}
                 </span>
-                {/* 重賞名。土日の列を約 2 倍の幅にしているため収まる。
-                    「第169回」は取り除く (stripEdition)。開催回数は
-                    カレンダーで見たい情報ではなく、付けたままだと幅の半分を
-                    占めて肝心のレース名が省略される。 */}
-                {/* G3 以上は **すべて** 表示する。1 日に 4 本ある日もあり、1 本だけでは
-                    残りがカレンダーに現れず、「どの日を開くか」を決められない。
-                    格は名前の前に置く。名前が長いと truncate で末尾が省略されるため、
-                    格が後ろにあるとレースの重要度が分からなくなる。 */}
-                {hasData &&
-                  info.graded.map((g) => {
-                    const { grade, label } = splitGrade(g.name, g.race_class);
-                    return (
-                      <span
-                        key={g.race_id}
-                        className="flex w-full min-w-0 items-baseline gap-1.5 text-2xs leading-tight"
-                      >
-                        {/* 格は固定幅で右揃えにする。名前の開始位置が揃うため、
-                            複数本ある日でも縦に読める。 */}
-                        <span
-                          className={cn(
-                            // 最長の JGIII が 5 文字。w-9 では収まらず、名前とくっつく
-                            'w-10 shrink-0 text-right font-mono',
-                            gradeClass(grade)
-                          )}
-                        >
-                          {grade}
-                        </span>
-                        <span className="truncate text-foreground">{stripEdition(label)}</span>
-                      </span>
-                    );
-                  })}
-                {/* 重賞が無い日は、その日の主要レースを 1 本だけ無彩色で表示する */}
-                {hasData && info.graded.length === 0 && info.highlight_name && (
-                  <span className="w-full truncate text-2xs leading-tight text-subtle-foreground">
-                    {stripEdition(info.highlight_name)}
-                  </span>
-                )}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'mt-0.5 h-1 rounded-full',
+                    !hasData ? 'w-0' : info.graded.length > 0 ? 'w-3' : 'w-1',
+                    resultsPending ? 'bg-warning' : selected ? 'bg-white' : 'bg-primary'
+                  )}
+                />
               </button>
             );
           })}
