@@ -25,7 +25,7 @@ class TemperatureScaler:
     1 位の win_prob が 0.999999 (画面の表示は「単勝確率 100.0%」)、place_prob はほぼ一様という
     **互いに矛盾した確率**を返していた。表示する確率は ``fit_calibration``
     (勝ち馬の NLL 最小化。proper scoring rule) で決定すること。賭ける/賭けないの
-    判定は温度ではなく買い方のルールで表現する (docs/ai-model.md「推奨ベットルール」)。
+    判定は温度ではなく買い方のルールで表現する (docs/set-transformer.md「推奨ベットルール」)。
     """
 
     T_win: float = 1.0

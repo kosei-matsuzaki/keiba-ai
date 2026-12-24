@@ -3,7 +3,7 @@
 このドキュメントは KEIBA AI の運用に必要な手順をまとめたガイドです。
 日常的なデータ取り込みとモデル管理を行う運用者・開発者の双方が使えるよう、章立てを目的別に整理しています。
 
-関連ドキュメント: [spec.md](spec.md) / [design.md](design.md) / [data-pipeline.md](data-pipeline.md) / [ai-model.md](ai-model.md) / [README.md](README.md)
+関連ドキュメント: [spec.md](spec.md) / [design.md](design.md) / [data-pipeline.md](data-pipeline.md) / [ai-model.md](ai-model.md) / [set-transformer.md](set-transformer.md) / [README.md](README.md)
 
 ---
 
@@ -172,7 +172,7 @@ UI の Model / Race 画面では、JobProgressCard が API ジョブ（`POST /ap
 
 ### モデル学習
 
-損失・監視指標・引数の一覧は [ai-model.md](ai-model.md)「学習 CLI」を正本とします。
+損失・監視指標・引数の一覧は [set-transformer.md](set-transformer.md)「学習 CLI」を正本とします。
 ここで決めるのは窓のみです。`--train-end` を分割の基準日とし、そこから
 `--test-months`、`--valid-months` の順に遡って学習終了日が決まります。
 

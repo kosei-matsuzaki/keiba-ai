@@ -398,7 +398,7 @@ def recommend_for_race(
             推定オッズの高い穴馬で、確率もオッズも最も過大評価される帯に当たるため、温度や冪
             (Harville 補正) のような単調変換では改善しない (実測: 冪 0.85 で 0.665 止まり)。
             **1 位買いでも回収率は 1.0 未満**のため、「+EV だから買う」ではなく
-            「本命はこれ」という意味の推奨である点に注意 (docs/ai-model.md)。
+            「本命はこれ」という意味の推奨である点に注意 (docs/set-transformer.md)。
         top_n_horses: Number of top horses (by win_prob) to include in box /
             formation candidates (default 3).
         enabled_bet_types: Bet types to consider.  None means all types

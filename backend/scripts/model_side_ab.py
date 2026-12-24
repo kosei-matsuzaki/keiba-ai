@@ -23,7 +23,7 @@ missing_log/pace は既存情報の再表現にとどまり悪化した。speed 
 改善したように見えたが、複数 seed では消えた (-0.03)。loss_kelly は ndcg3 が +0.085 と
 精度は上がるが、本命に寄るため ROI は -0.06 と下がる。odds を入力する本番モデルでは、
 市場効率の壁を越えられないことが実証された。
-詳細は docs/ai-model.md の「実験ノブと A/B 知見」。
+詳細は docs/archive/2026.md の「実験ノブと A/B 知見」。
 
 Usage:
     PYTHONPATH=src uv run python -m scripts.model_side_ab --knob loss_kelly \

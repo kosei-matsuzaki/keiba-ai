@@ -175,7 +175,7 @@ class TopHorse(BaseModel):
     post_position: int | None
     horse_name: str | None
     win_prob: float
-    # 表示用。EV は買う/買わないの判定には使用しない (docs/ai-model.md「推奨ベットルール」)。
+    # 表示用。EV は買う/買わないの判定には使用しない (docs/set-transformer.md「推奨ベットルール」)。
     odds_win: float | None = None
     win_ev: float | None = None
 

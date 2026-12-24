@@ -1,6 +1,6 @@
 # KEIBA AI — 技術仕様書
 
-関連ドキュメント: [design.md](design.md) / [data-pipeline.md](data-pipeline.md) / [ai-model.md](ai-model.md) / [operations.md](operations.md)
+関連ドキュメント: [design.md](design.md) / [data-pipeline.md](data-pipeline.md) / [ai-model.md](ai-model.md) / [set-transformer.md](set-transformer.md) / [operations.md](operations.md)
 
 ---
 
@@ -119,6 +119,7 @@
 │   │   │   ├── EdgeBoard.tsx        # 出馬表。市場と AI の見立ての差を 1 頭 1 レーンで描く
 │   │   │   ├── PickList.tsx         # 買い候補の一覧（レース画面とレース詳細で共用）
 │   │   │   ├── EdgeValidation.tsx   # 割安度モデルの検証結果
+│   │   │   ├── EdgeExplainer.tsx    # 割安度モデルの解説（モデル画面の「このモデルについて」）
 │   │   │   ├── PageHeader.tsx       # ページ見出し共通コンポーネント
 │   │   │   ├── MetricCard.tsx       # 画面の答えになる指標（枠で囲む。1 画面に 1〜3 個）
 │   │   │   ├── Figures.tsx          # 補足として並べる指標（枠で囲まない）。答えになる MetricCard 1 枚に添える
@@ -484,17 +485,17 @@ backtest が未実行の場合に限り、学習時の指標に fallback する�
 主なクエリ: `top_k`（券種ごとの候補上限）/ `race_budget` / `bet_types`（カンマ区切り）。未指定の場合に Settings の値を使用するのは `race_budget` のみで、`bet_types` は全券種、`top_k` は定数 `DEFAULT_TOP_K_COMBINATIONS`（50）になる。この定数は**シミュレーションと共有する**。値が異なると連系の候補が変わり、同じ買い方を再現できないためである。
 連系の買い目を組む上位頭数は固定（`TOP_N_HORSES` = 3）とし、選択肢にしていない。頭数を増やしても、的中確率の下限に届かない候補が増えるのみで、買い目は変わらないためである。
 
-買い方は券種ごとに異なる（実装は `ai/betting/strategy.py`、根拠は `docs/ai-model.md`）:
+買い方は券種ごとに異なる（実装は `ai/betting/strategy.py`、根拠は `docs/set-transformer.md`）:
 
 - **単勝**: モデル 1 位の 1 頭のみ。買うかどうかはオッズ下限 `win_min_odds` のみで決まる
 - **複勝**: モデル 1 位の 1 頭のみ。確率モデルがあれば、3 着内率が `place_min_hit_prob` 未満の場合は見送る
 - **単複の点数**: 確信度から決まる（1〜15 点）。式と基準は
-  [ai-model.md](ai-model.md)「推奨ベットルール」を正本とする（ここにも記載すると、片方の更新が漏れるため）
-- **連系**（馬連 / ワイド / 馬単 / 三連複 / 三連単）: 上位 3 頭から組み、的中確率が `combo_min_hit_prob`（券種ごと）以上の買い目のみを確率の高い順に買う。券種ごとの点数上限は設けない（2026-09-01 に廃止）。点数はレースごとに変わる。根拠は [ai-model.md](ai-model.md) に記載している
+  [set-transformer.md](set-transformer.md)「推奨ベットルール」を正本とする（ここにも記載すると、片方の更新が漏れるため）
+- **連系**（馬連 / ワイド / 馬単 / 三連複 / 三連単）: 上位 3 頭から組み、的中確率が `combo_min_hit_prob`（券種ごと）以上の買い目のみを確率の高い順に買う。券種ごとの点数上限は設けない（2026-09-01 に廃止）。点数はレースごとに変わる。根拠は [set-transformer.md](set-transformer.md) に記載している
 
 買い方の設定（確率モデル・`place_min_hit_prob`・`combo_min_hit_prob`・`win_min_odds`）の取得には、`core/settings_store.py` の `resolve_betting_settings` のみを使用する。推奨買目・シミュレーション・モデル評価・backtest CLI が同じ買い方を再現するためである。新しい処理を追加する場合も、settings を直接読まずにこの関数を使用する。
 
-**EV（期待値）はいずれの券種でも買うかどうかの判定に使用しない。**
+**Set Transformer では、EV（期待値）をいずれの券種でも買うかどうかの判定に使用しない。** 期待値で選ぶのは割安度モデルのみである。
 
 賭け金は **単勝 → 複勝 → 連系** の順に、同じ券種内では的中確率の高い順に割り当てる。
 金額は 100 円 × 点数で、単複の点数は確信度から決まり、連系は 1 組み合わせにつき 1 点とする。`race_budget` を超えたら割り当てを打ち切る。
@@ -567,7 +568,7 @@ backtest が未実行の場合に限り、学習時の指標に fallback する�
 - 枠連は AI が買い目を生成しないため、選択肢に表示しない（`core/bet_types.py` の
   `supported_bet_types()` が保存済みの設定からも除外する）
 - **EV 閾値は全券種で廃止**（`place_ev_threshold` 2026-08-24 / `win_ev_threshold` 2026-08-28 に削除）。
-  買い目の選び方と廃止の理由は [ai-model.md](ai-model.md) に記載している
+  買い目の選び方と廃止の理由は [set-transformer.md](set-transformer.md) に記載している
 - `probability_model_path` の割り当ては **モデル画面 (`/models`) の一覧**から行う（Settings にはない）。
   設定すると、複勝の確信度フィルタと連系の確率に、そのモデルの値を使用する
 - 保存済みの JSON に廃止済みのキーが残っていても、読み込み時に除外する（`SettingsStore.load`）
@@ -605,7 +606,7 @@ backtest が未実行の場合に限り、学習時の指標に fallback する�
 | `KEIBA_DISABLE_FRAME_CACHE` | `0` | バックエンド（特徴量） | `1` で特徴量フレームのキャッシュを無効化 |
 | `KEIBA_DEBUG_SIM_MISSES` | `0` | バックエンド（シミュレーション） | `1` で外れ買い目の内訳をログ出力 |
 | `KEIBA_EXCLUDE_ODDS_FEATURES` | `0` | バックエンド（学習・推論） | `1` でオッズ系特徴量を除外（オッズ未確定時の検証用）|
-| `KEIBA_MISSING_INDICATORS` / `KEIBA_LOG_FEATURES` / `KEIBA_SPEED_FIGURE` / `KEIBA_PACE_FEATURES` / `KEIBA_RELATIVE_FORM` | `0` | バックエンド（学習・推論） | 実験用の特徴量ノブ。A/B テストで本番の回収率が改善しなかったため、**既定ではすべて無効**（`docs/ai-model.md`「実験ノブ」）。有効にする場合は、学習と推論で必ず設定をそろえ、`KEIBA_DISABLE_FRAME_CACHE=1` も指定する |
+| `KEIBA_MISSING_INDICATORS` / `KEIBA_LOG_FEATURES` / `KEIBA_SPEED_FIGURE` / `KEIBA_PACE_FEATURES` / `KEIBA_RELATIVE_FORM` | `0` | バックエンド（学習・推論） | 実験用の特徴量ノブ。A/B テストで本番の回収率が改善しなかったため、**既定ではすべて無効**（`docs/archive/2026-betting-rules.md`「実験ノブ」）。有効にする場合は、学習と推論で必ず設定をそろえ、`KEIBA_DISABLE_FRAME_CACHE=1` も指定する |
 | `KEIBA_LOG_FEATURE_COLS` | （組み込みの候補列） | バックエンド（学習） | `KEIBA_LOG_FEATURES` が対象にする列をカンマ区切りで上書きする（`ai/model/preprocess.py`）|
 | `VITE_KEIBA_API_BASE_URL` | `http://127.0.0.1:8765` | フロントエンド | `src/lib/api-base.ts` の `getApiBaseUrl()` が返すベース URL を上書き |
 
@@ -635,6 +636,6 @@ backtest が未実行の場合に限り、学習時の指標に fallback する�
 
 ### AI 学習・評価 CLI
 
-コマンドと引数は [ai-model.md](ai-model.md)「学習 CLI」、実行するタイミングと `--persist` の意味は
+コマンドと引数は [set-transformer.md](set-transformer.md)「学習 CLI」、実行するタイミングと `--persist` の意味は
 [operations.md](operations.md)「再学習サイクル」を参照。最良の構成は**二段階学習**で、
 `plackett_luce` で事前学習した後、`--init-from <model_dir>` を指定して `multi` に fine-tune する。

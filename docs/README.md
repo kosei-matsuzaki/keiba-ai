@@ -17,9 +17,10 @@ README ではなくポートフォリオサイト側を修正してください�
 | [design.md](design.md) | 設計方針（非機能要件・アーキテクチャ図・AI モジュール責務分離・UI 画面構成・状態管理・拡張ポイント） | 画面や層をまたぐ変更を加える前 |
 | [ui-style.md](ui-style.md) | デザインルール（方向・色の 3 層・トークン・字の尺度・余白・角丸・状態・部品の形） | 画面を追加・修正する前。画面には、ここに記載した値のみを使用する |
 | [data-pipeline.md](data-pipeline.md) | スクレイピング・取り込み仕様（対象 URL・レート制御・robots.txt 遵守・HTML キャッシュ・増分取得・失敗時のレジューム・法的配慮） | スクレイパーを変更する前。レート制御と robots.txt の項目は必ず読む |
-| [ai-model.md](ai-model.md) | モデル設計（問題定義・Set Transformer・損失・確率変換・特徴量・学習評価フロー・ベットルール・実験の記録） | 学習・評価・買い方を変更する前。否定済みの仮説を再び検証しないためにも読む |
+| [ai-model.md](ai-model.md) | 割安度モデルの仕組みと回収率の実測（市場の見立て・AI の見立て・買う条件・弱点・今後の課題） | モデルの考え方を知りたいとき / 割安度モデルを変更する前 |
+| [set-transformer.md](set-transformer.md) | これまでのモデル（NN）の仕様（構造・損失・特徴量・買い方・学習と評価の CLI） | 連系の買い目、賭けルールの設定、NN の学習を変更する前 |
 | [operations.md](operations.md) | 運用（セットアップ・データ取り込み・再学習サイクル・モデル世代管理・バックアップ・トラブルシューティング） | 起動・運用するとき / 不具合が発生したとき |
-| [archive/](archive/README.md) | 記録（打ち切った系統・過去の設計メモ）。[2026.md](archive/2026.md) と [design-review-2026-08-23.md](archive/design-review-2026-08-23.md) | 現在の仕様や設計になった理由を調べるとき。**現在の仕様としては読まない** |
+| [archive/](archive/README.md) | 記録（打ち切った系統・過去の設計メモ）。[2026.md](archive/2026.md)、[2026-betting-rules.md](archive/2026-betting-rules.md)、[2026-edge-validation.md](archive/2026-edge-validation.md)、[design-review-2026-08-23.md](archive/design-review-2026-08-23.md) | 現在の仕様や設計になった理由を調べるとき。**現在の仕様としては読まない** |
 | [explainer/](explainer/README.md) | モデルの計算過程を manim で可視化した解説動画とそのソース。書き出し手順も記載している | 人に説明するとき / 動画を再度書き出すとき |
 | `images/` | 画面キャプチャ。直下の README とポートフォリオサイトの両方から参照している | 画面を再撮影したとき |
 

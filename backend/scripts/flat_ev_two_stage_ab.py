@@ -17,7 +17,7 @@ docs の推奨手順どおり、PL 事前学習 → fine-tune の二段階での
 
 同一初期値・同一データ・同一 seed の **paired 比較**とすることで、単独学習間の比較より
 seed によるノイズの影響を受けにくくなる。このリポジトリでは過去に、単一 seed で有望に
-見えた効果が複数 seed では消えたことがある (docs/ai-model.md B1) ため、複数の seed を必須とする。
+見えた効果が複数 seed では消えたことがある (docs/archive/2026.md B1) ため、複数の seed を必須とする。
 
 **副作用を防ぐための対処**: stage1 は `--init-from` に渡すため model.pt を保存する
 必要があり、persist=True になる。そのままでは実データベースの model_runs に行が増え、

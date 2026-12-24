@@ -45,7 +45,7 @@ cd frontend && pnpm build
 
 ### 買い目と設定
 
-- Set Transformer の 2 モデルでは、買うかどうかを EV で決めない (期待値で選ぶのは割安度モデル `ai/edge` だけ)。戻す提案をする前に [docs/ai-model.md](docs/ai-model.md) の「推奨ベットルール」を読む
+- Set Transformer の 2 モデルでは、買うかどうかを EV で決めない (期待値で選ぶのは割安度モデル `ai/edge` だけ)。戻す提案をする前に [docs/set-transformer.md](docs/set-transformer.md) の「推奨ベットルール」を読む
 - 馬を選ぶのは active モデル、的中確率を出すのは `probability_model_path` の確率モデル。確率モデルに馬を選ばせると回収率が落ちる
 - 設定の項目を足したら `api/routers/settings.py` の `_dict_to_response` にも足す。キー名を間違えてもエラーにならず、画面には既定値が返る
 

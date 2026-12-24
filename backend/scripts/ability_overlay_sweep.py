@@ -1,6 +1,6 @@
 """Ability-overlay sweep — 「市場が過小評価している馬」を狙う戦略の検証 (案A)。
 
-docs/ai-model.md の「実験ノブと A/B 知見」は、特徴量や損失を変更しても with-odds の
+docs/archive/2026.md の「実験ノブと A/B 知見」は、特徴量や損失を変更しても with-odds の
 本番 ROI は改善しない (市場効率の壁) と結論づけ、**未検証の唯一の道**として
 「odds を入力しない ability モデルの予測が odds と乖離する overlay を狙う *戦略側*」を
 挙げている。arch-3 は ability エンコーダに odds を入力せず、head で concat するのみのため、

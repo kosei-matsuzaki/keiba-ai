@@ -108,7 +108,7 @@ interface ThresholdRow extends SettingRow {
 
 /**
  * 並びは **推奨が予算を使う順** (単勝 → 複勝 → 連系)。
- * `docs/ai-model.md`「推奨ベットルール」でその順に買うと定めているため、
+ * `docs/set-transformer.md`「推奨ベットルール」でその順に買うと定めているため、
  * 設定の並びも合わせ、画面がルールをそのまま表すようにする。
  */
 const THRESHOLD_ROWS: ThresholdRow[] = [
