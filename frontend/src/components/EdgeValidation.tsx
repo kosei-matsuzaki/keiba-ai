@@ -1,26 +1,10 @@
-import { useState } from 'react';
-
 import { EdgeExplainer } from '@/components/EdgeExplainer';
 import { EdgeSimulation } from '@/components/EdgeSimulation';
 import { EmptyState } from '@/components/EmptyState';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { useEdgeReport } from '@/hooks/useEdge';
-import { cn } from '@/lib/cn';
-import { BET_LABEL } from '@/lib/edge';
-import { formatCount, formatPercent } from '@/lib/formatters';
-import type { EdgeBet, EdgeBetReport, EdgeTrioReport } from '@/types/api';
-
-const tone = (roi: number | null) =>
-  roi == null ? '' : roi >= 1 ? 'text-primary' : 'text-destructive';
+import { formatCount } from '@/lib/formatters';
 
 /** Edge の成績。各年の値は、その年より前のデータのみで学習したモデルで計算している。 */
 export function EdgeValidation() {
@@ -44,143 +28,11 @@ export function EdgeValidation() {
         </p>
         <p className="mt-2 max-w-3xl text-sm">
           以下は、{data.first_year}年から {data.last_date} までの {formatCount(v.races)}{' '}
-          レースでの検証結果です。各年のレースは、前年までのデータのみで学習したモデルで予測しています。回収率は締切後の確定オッズで計算しているため、締切前のオッズで判断する実際の購入では、この値より低くなります。
+          レースでの検証結果です。各年のレースは、前年までのデータのみで学習したモデルで予測しています。回収率は締切後の確定オッズで計算しているため、締切前のオッズで判断する実際の購入では、この値より低くなります。オッズの変動による影響と、試験中の三連複の成績は「Edge の仕組み」に示しています。
         </p>
         <EdgeExplainer report={data} />
       </div>
       <EdgeSimulation />
-      <section>
-        <SectionHeading>オッズの変動による影響</SectionHeading>
-        <div className="mt-4 grid gap-x-10 gap-y-10 lg:grid-cols-2">
-          {(['place', 'win'] as const).map((bet) => (
-            <BetReport key={bet} bet={bet} report={v.bets[bet]} />
-          ))}
-        </div>
-      </section>
-      {data.trio && <TrioReport report={data.trio} />}
     </section>
-  );
-}
-
-/** 三連複の成績。条件を決めた後の年の値も並べ、優位と言えるだけの根拠がまだ無いことを示す。 */
-function TrioReport({ report }: { report: EdgeTrioReport }) {
-  const rows = [
-    { label: `${report.first_year}年以降`, ...report.chosen },
-    { label: `${report.later_from}年以降のみ`, ...report.later },
-    ...report.drift
-      .filter((d) => d.sigma >= 0.1)
-      .map((d) => ({ label: `オッズが ±${Math.round(d.sigma * 100)}% 程度変動`, ...d })),
-  ];
-  return (
-    <section className="min-w-0 max-w-3xl">
-      <h3 className="text-base font-bold">三連複（試験中）</h3>
-      <p className="mt-1 text-sm text-muted-foreground">
-        各馬の予測確率から 3 頭の組み合わせの的中確率を求め、オッズ {report.max_odds} 倍未満で期待値が {report.rule.toFixed(2)}{' '}
-        以上の組を候補とします。この条件は {report.later_from - 1}年までの成績を基に決定しました。{report.later_from}
-        年以降の回収率は 95% 区間の下限が 100% を下回っているため、試験中の扱いとし、単勝・複勝の購入候補とは分けて表示しています。
-      </p>
-      <Table aria-label="三連複の成績" className="mt-3">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="pl-0">期間・条件</TableHead>
-            <TableHead className="text-right">点数</TableHead>
-            <TableHead className="hidden text-right sm:table-cell">的中率</TableHead>
-            <TableHead className="text-right">回収率</TableHead>
-            <TableHead className="pr-0 text-right">95% 区間</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((r) => (
-            <TableRow key={r.label}>
-              <TableCell className="pl-0">{r.label}</TableCell>
-              <TableCell className="cell-num">{formatCount(r.bets)}</TableCell>
-              <TableCell className="cell-num hidden sm:table-cell">{formatPercent(r.hit_rate)}</TableCell>
-              <TableCell className={cn('cell-num font-bold', tone(r.roi))}>{formatPercent(r.roi)}</TableCell>
-              <TableCell className="cell-num pr-0 text-muted-foreground">
-                {r.ci ? `${formatPercent(r.ci[0], 0)}〜${formatPercent(r.ci[1], 0)}` : '—'}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      <p className="mt-2 text-xs text-muted-foreground">
-        馬連・ワイド・馬単・三連単も同じ方法で検証しましたが、{report.later_from}
-        年以降の回収率が 100% を下回ったため、候補の対象外としています。
-      </p>
-    </section>
-  );
-}
-
-function BetReport({ bet, report }: { bet: EdgeBet; report: EdgeBetReport }) {
-  const { chosen } = report;
-  return (
-    <section className="flex min-w-0 flex-col gap-5">
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-        <h3 className="text-base font-bold">{BET_LABEL[bet]}</h3>
-        <p>
-          <span className="mr-2 text-2xs text-muted-foreground">回収率</span>
-          <span className={cn('text-kpi', tone(chosen.roi))}>{formatPercent(chosen.roi)}</span>
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {chosen.ci && (
-            <>
-              95% 区間 {formatPercent(chosen.ci[0], 0)}〜{formatPercent(chosen.ci[1], 0)}
-              <br />
-            </>
-          )}
-          期待値 {report.rule.toFixed(2)} 以上の {formatCount(chosen.bets)} 点、的中{' '}
-          {formatPercent(chosen.hit_rate, 0)}
-        </p>
-      </div>
-      <Drift rows={report.drift} />
-    </section>
-  );
-}
-
-/** 判断に使用したオッズと確定オッズに差がある場合の回収率。 */
-function Drift({ rows }: { rows: EdgeBetReport['drift'] }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div>
-      <Table aria-label="オッズの変動と回収率">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="pl-0">判断後のオッズの変動</TableHead>
-            <TableHead className="text-right">点数</TableHead>
-            <TableHead className="text-right">回収率</TableHead>
-            <TableHead className="pr-0 text-right">95% 区間</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((r) => (
-            <TableRow key={r.sigma}>
-              <TableCell className="pl-0">
-                {r.sigma === 0 ? 'なし（確定オッズ）' : `±${Math.round(r.sigma * 100)}% 程度`}
-              </TableCell>
-              <TableCell className="cell-num">{formatCount(r.bets)}</TableCell>
-              <TableCell className={cn('cell-num font-bold', tone(r.roi))}>
-                {formatPercent(r.roi)}
-              </TableCell>
-              <TableCell className="cell-num pr-0 text-muted-foreground">
-                {r.ci ? `${formatPercent(r.ci[0], 0)}〜${formatPercent(r.ci[1], 0)}` : '—'}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="mt-2 rounded-sm text-2xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-      >
-        この表の見方
-      </button>
-      {open && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          購入候補を選ぶ時点のオッズを馬ごとに無作為に変動させ、回収率を再計算した結果です。払戻は確定オッズで計算しています。実際のオッズの変動は特定の馬に偏る場合があります。どの行に近い成績になるかは、発走前のオッズを記録したうえで検証する必要があります。
-        </p>
-      )}
-    </div>
   );
 }

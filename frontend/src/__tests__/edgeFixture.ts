@@ -30,7 +30,11 @@ const bet = (rule: number): EdgeBetReport => ({
   chosen: { level: rule, ...summary },
   levels: [],
   years: [{ year: 2025, bets: 100, roi: 1.1 }],
-  drift: [{ sigma: 0, level: rule, ...summary }],
+  drift: [
+    { sigma: 0, level: rule, ...summary },
+    { sigma: 0.05, level: rule, ...summary, bets: 200, roi: 1.02 },
+    { sigma: 0.1, level: rule, ...summary, bets: 400, roi: 0.95 },
+  ],
   profit: [{ month: '2025-01', units: 3 }],
 });
 const variant = {

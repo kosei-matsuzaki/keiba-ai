@@ -19,12 +19,12 @@ const favorite = edgeRunner({
   ev_win: 0.77, finish_position: 1,
 });
 
-function open() {
+function open(report = edgeReport) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <EdgeExplainer report={edgeReport} />
+        <EdgeExplainer report={report} />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -73,6 +73,32 @@ describe('EdgeExplainer', () => {
     open();
     expect(await screen.findByText('購入方法ごとの回収率')).toBeInTheDocument();
     expect(screen.queryByText('計算の例')).not.toBeInTheDocument();
+  });
+
+  it('オッズの変動の大きさごとに、点数と回収率を並べる', () => {
+    open();
+    const example = screen.getByRole('table', { name: 'オッズが下がった場合の計算の例' });
+    expect(within(example).getByText('1.15')).toBeInTheDocument();
+    expect(within(example).getByText('0.92')).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: '複勝のオッズの変動と回収率' });
+    const last = within(list).getAllByRole('listitem')[2];
+    expect(last).toHaveTextContent('±10% 程度400点');
+    expect(last).toHaveTextContent('95.0%');
+    expect(screen.getAllByText('±5% 程度までは 100% 以上ですが、±10% 程度になると下回ります。')).toHaveLength(2);
+  });
+
+  it('三連複は、検証済みのときだけ試験中として成績を示す', () => {
+    const result = { bets: 100, roi: 1.24, ci: [1.05, 1.43] as [number, number], hit_rate: 0.03 };
+    open({
+      ...edgeReport,
+      trio: {
+        rule: 1.2, max_odds: 100, first_year: 2019, later_from: 2023, days: 50, chosen: result,
+        later: { ...result, roi: 0.98 }, drift: [{ sigma: 0.05, ...result }, { sigma: 0.1, ...result }],
+      },
+    });
+    const table = screen.getByRole('table', { name: '三連複の成績' });
+    expect(within(table).getByText('2023年以降のみ').closest('tr')).toHaveTextContent('98.0%');
+    expect(within(table).getAllByRole('row')).toHaveLength(4); // 見出し、全期間、2023年以降、±10%
   });
 
   it('候補の無いオッズ帯は回収率を出さない', () => {
