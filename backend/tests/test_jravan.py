@@ -2,20 +2,33 @@
 
 from __future__ import annotations
 
+import gzip
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
 import pytest
+from sqlalchemy import select
 
 from ai.edge import timing
 from ai.edge.model import VARIANTS
-from db.jravan_db import iter_series, make_jravan_engine, parse_win_place, save_series, saved_races
+from db.base import Base
+from db.jravan_db import (
+    OddsLive,
+    iter_series,
+    make_jravan_engine,
+    parse_win_place,
+    save_series,
+    saved_races,
+)
+from db.models.race import Race
 from db.odds_db import odds_session_scope
+from db.session import make_engine, session_scope
 from jobs import fetch_jravan_odds as job
+from jobs import record_jravan_odds as record
 from scraper import stop_flag
-from scraper.jvlink import QUINELLA, WIN_PLACE, JVLink, JVLinkError, race_key
+from scraper.jvlink import ALL_ODDS, QUINELLA, WIN_PLACE, JVLink, JVLinkError, race_key
 
 POST = datetime(2026, 12, 20, 15, 40)
 RID = "202606050811"
@@ -116,10 +129,10 @@ def test_run_fetch_saves_resumes_and_stops_outside_the_period(store, monkeypatch
     races = _races(12)
     record = o1("12201531", {1: ("0024", "0011", "0015")})
     com = FakeCom({(WIN_PLACE, race_key(r, d)): [record] for r, d in races[:4]})
-    assert job.run_fetch(JVLink(com), races, store)["saved"] == 4
+    assert job.run_fetch(JVLink(com), races, store, pause=0)["saved"] == 4
     assert len(com.calls) == 4 + 2 * job._EMPTY_DAYS  # 残りの開催日は問い合わせない
     com.calls.clear()
-    job.run_fetch(JVLink(com), races, store)
+    job.run_fetch(JVLink(com), races, store, pause=0)
     assert not {k for _, k in com.calls} & {race_key(r, d) for r, d in races[:4]}
     with odds_session_scope(store) as s:
         assert saved_races(s, WIN_PLACE) == {r for r, _ in races[:4]}
@@ -136,7 +149,7 @@ def test_run_fetch_obeys_the_stop_flag(store, monkeypatch):
     monkeypatch.setattr(job, "post_time", lambda _r, _d: POST)
     com = FakeCom({})
     stop_flag.set_stopped()
-    job.run_fetch(JVLink(com), _races(2), store)
+    job.run_fetch(JVLink(com), _races(2), store, pause=0)
     assert com.calls == []
 
 
@@ -215,3 +228,66 @@ def test_compare_counts_agreement_with_confirmed_picks():
     assert rows[5, "win"]["still_picked"] == 0.5
     assert rows[5, "win"]["picked_move"] == pytest.approx(5 / 6, abs=1e-3)
     assert rows[5, "place"]["bets"] == 0 and rows[5, "place"]["roi"] is None
+
+
+# ── 開催中の記録 ──────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def raceday_db(tmp_path):
+    engine = make_engine(tmp_path / "keiba.db")
+    Base.metadata.create_all(engine)
+    with session_scope(engine) as s:
+        for rid, post in [(RID, "2026-12-20T15:40:00+09:00"), ("202654050811", "2026-12-20T15:40:00+09:00")]:
+            s.add(Race(race_id=rid, date="2026-12-20", course="中山", surface="芝", distance=2000, post_time=post))
+    return engine
+
+
+def _live(kind: str) -> list[bytes]:
+    head = f"{kind}20261220".encode()
+    return [f"O{i}".encode() + head + b" " * i + b"\r\n" for i in range(1, 7)]
+
+
+def test_recorder_saves_every_minute_until_the_final_odds(raceday_db, store):
+    key = (ALL_ODDS, race_key(RID, "2026-12-20"))
+    com = FakeCom({key: _live("1")})
+    rec = record.Recorder(lambda: JVLink(com), raceday_db, store, ["2026-12-20"])
+
+    assert rec.tick(POST - timedelta(minutes=11))
+    assert com.calls == []  # 10 分前より早い時刻には取得しない
+    assert rec.tick(POST - timedelta(minutes=10))
+    assert rec.tick(POST - timedelta(minutes=9, seconds=30))
+    assert com.calls == [key]  # 1 分たつまで取得しない。地方のレースも取得しない
+
+    com.answers[key] = -421  # サーバーのエラーは次の回に取得し直す
+    assert rec.tick(POST - timedelta(minutes=8))
+    com.answers[key] = _live("3")
+    assert rec.tick(POST + timedelta(minutes=1))
+    assert rec.tick(POST + timedelta(minutes=3))
+    assert len(com.calls) == 3  # 最終オッズを保存した後は取得しない
+    assert rec.saved == 2
+    assert not rec.tick(POST + timedelta(minutes=11))
+
+    with odds_session_scope(store) as s:
+        rows = s.scalars(select(OddsLive).order_by(OddsLive.kind)).all()
+        assert {r.kind for r in rows} == {f"O{i}" for i in range(1, 7)}
+        assert gzip.decompress(rows[0].data)[:2] == b"O1"
+
+
+def test_recorder_follows_a_changed_post_time(raceday_db, store):
+    com = FakeCom({(ALL_ODDS, race_key(RID, "2026-12-20")): _live("1")})
+    rec = record.Recorder(lambda: JVLink(com), raceday_db, store, ["2026-12-20"])
+    assert rec.tick(POST - timedelta(minutes=12))
+    with session_scope(raceday_db) as s:
+        s.get(Race, RID).post_time = "2026-12-20T16:00:00+09:00"
+    assert rec.tick(POST - timedelta(minutes=10))
+    assert com.calls == []
+    assert rec.tick(POST + timedelta(minutes=11))
+    assert len(com.calls) == 1
+
+
+def test_is_final():
+    assert record.is_final(_live("3"))
+    assert not record.is_final(_live("1"))
+    assert not record.is_final(_live("2"))  # 前日売最終は、当日も発売が続く
+    assert not record.is_final([])

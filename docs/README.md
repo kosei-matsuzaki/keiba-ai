@@ -12,7 +12,7 @@
 | [design.md](design.md) | 全体の構成、モジュールの分担、画面の役割と、その理由 | 画面やモジュールをまたぐ変更を加える前 |
 | [spec.md](spec.md) | データベース、API、設定、環境変数の一覧 | API やテーブルを変更する前、正確な値を調べるとき |
 | [ui-style.md](ui-style.md) | 色、文字、余白、部品など、画面で使用できる値と理由 | 画面を追加・修正する前 |
-| [jra-van-migration.md](jra-van-migration.md) | データの取得元を JRA-VAN に移行する計画。未着手 | 移行を始めるとき、費用や条件を確認するとき |
+| [jra-van-migration.md](jra-van-migration.md) | データの取得元を JRA-VAN に移行する計画と、オッズの検証の手順 | 移行を始めるとき、費用や条件を確認するとき |
 | [archive/](archive/README.md) | 過去の検証、設計、運用の記録 | 現在の仕様になった理由を調べるとき。**現在の仕様としては読まない** |
 | [explainer/](explainer/README.md) | 以前のモデルの計算過程の解説動画と、そのソース | 動画を書き出すとき |
 

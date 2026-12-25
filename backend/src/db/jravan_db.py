@@ -1,4 +1,4 @@
-"""JRA-VAN の時系列オッズを保存する ``data/jravan.db``。
+"""JRA-VAN のオッズを保存する ``data/jravan.db``。
 
 netkeiba のデータとは分けて保存する。利用条件が異なり、解約時にこのファイルだけを扱えるようにする。
 解析の誤りが後から見つかっても取得し直さずに済むよう、受け取ったレコードを変えずに圧縮して持つ。
@@ -39,6 +39,18 @@ class OddsSeries(JravanBase):
     fetched_at: Mapped[str] = mapped_column(String, nullable=False)
 
 
+class OddsLive(JravanBase):
+    """開催中に取得した、1 レース・1 時点・1 券種分の速報オッズ。"""
+
+    __tablename__ = "odds_live"
+
+    race_id: Mapped[str] = mapped_column(String, primary_key=True)
+    fetched_at: Mapped[str] = mapped_column(String, primary_key=True)  # 日本時間 (+09:00 なし)
+    kind: Mapped[str] = mapped_column(String, primary_key=True)  # O1〜O6
+    post_time: Mapped[str] = mapped_column(String, nullable=False)  # 取得した時点での発走予定時刻
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
 def jravan_db_path() -> Path:
     return data_dir() / "jravan.db"
 
@@ -63,6 +75,21 @@ def save_series(
             fetched_at=datetime.now(UTC).isoformat(timespec="seconds"),
         )
     )
+
+
+def save_live(
+    session: Session, race_id: str, post_time: datetime, fetched_at: datetime, records: list[bytes]
+) -> None:
+    for record in records:
+        session.add(
+            OddsLive(
+                race_id=race_id,
+                fetched_at=fetched_at.isoformat(timespec="seconds"),
+                kind=record[:2].decode("ascii"),
+                post_time=post_time.isoformat(),
+                data=gzip.compress(record),
+            )
+        )
 
 
 def saved_races(session: Session, dataspec: str) -> set[str]:

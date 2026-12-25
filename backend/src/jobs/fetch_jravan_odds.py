@@ -3,8 +3,9 @@
 発走前のオッズで選んだ場合の回収率を検証するために使う (比較は ``python -m ai.edge.timing``)。
 新しいレースから順に取得し、保存済みのレースは飛ばす。途中で止めても、同じコマンドで続きから始まる。
 
-**無料体験の期間中は、一括でのデータ取得を運営が禁止行為としている。** 既定では最新の 1 開催日分
-(最大 36 レース) だけを取得し、それより多く取得するには、有料契約後に ``--all`` を付ける。
+既定では最新の 1 開催日分 (最大 36 レース) だけを取得する。``--all`` は、時系列オッズの提供期間である
+直近 1 年分を取得する。**無料体験の期間中は、これより前の分を取得しない。** サーバーに負荷をかけないよう、
+1 件ごとに 1 秒の間隔を空ける。
 解約時は ``data/jravan.db`` を含む取得データをすべて削除する (docs/jra-van-migration.md)。
 
 停止するには Ctrl-C を使う。``KEIBA_SCRAPER_STOP=1`` なら実行しない。
@@ -12,7 +13,7 @@
 CLI:
     python -m jobs.fetch_jravan_odds --check             # 接続の確認。1 レースだけ取得し、保存しない
     python -m jobs.fetch_jravan_odds                     # 最新の 1 開催日分 (単勝・複勝)
-    python -m jobs.fetch_jravan_odds --all               # 取得できる全期間。有料契約後のみ
+    python -m jobs.fetch_jravan_odds --all               # 直近 1 年分
     python -m jobs.fetch_jravan_odds --all --quinella    # 馬連も取得する
 """
 
@@ -42,6 +43,7 @@ log = get_logger(__name__)
 
 _POST_TIME = re.compile(r"発走\s*:\s*(\d{1,2}):(\d{2})")
 _EMPTY_DAYS = 5  # 1 レースも取得できない開催日がこれだけ続いたら、提供期間の外とみなす
+_PAUSE = 1.0  # 1 件ごとの間隔。運営が短時間の大量のリクエストを控えるよう求めている
 _RETRIES = 3
 _RETRY_SECONDS = 30.0
 _HANG_SECONDS = 180.0  # JV-Link が応答しなくなった場合に終了するまでの時間
@@ -111,6 +113,7 @@ def run_fetch(
     store: Engine,
     dataspecs: tuple[str, ...] = (WIN_PLACE,),
     *,
+    pause: float = _PAUSE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, int]:
     """``races`` は新しい順。提供期間より前に達したら終了する。"""
@@ -141,6 +144,7 @@ def run_fetch(
             continue
         for spec in todo:
             records = _fetch(link, spec, race_key(race_id, date), sleep)
+            sleep(pause)
             if not records:
                 counts["no_data"] += 1
                 continue
@@ -175,14 +179,15 @@ def check(link: JVLink, races: list[tuple[str, str]]) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Fetch historical odds series from JRA-VAN")
-    parser.add_argument("--all", action="store_true", help="全期間を取得する。無料体験中は運営が禁止している")
-    parser.add_argument("--start", default="2003-10-01", help="--all で取得する最も古い日付")
+    parser.add_argument("--all", action="store_true", help="直近 1 年分を取得する")
+    parser.add_argument("--start", help="--all で取得する最も古い日付 (既定は 1 年前)")
     parser.add_argument("--quinella", action="store_true", help="馬連も取得する")
     parser.add_argument("--check", action="store_true", help="1 レースだけ取得して内容を表示する")
     args = parser.parse_args()
     configure_logging()
+    start = args.start or (datetime.now() - timedelta(days=364)).date().isoformat()
     yesterday = (datetime.now() - timedelta(days=1)).date().isoformat()
-    races = target_races(make_engine(db_path()), args.start, yesterday)
+    races = target_races(make_engine(db_path()), start, yesterday)
     if not args.all:
         races = latest_day(races)
     try:

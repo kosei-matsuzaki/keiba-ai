@@ -14,8 +14,11 @@ from typing import Any
 # 時系列オッズ。値はレコードの種別
 WIN_PLACE = "0B41"  # O1: 単勝・複勝・枠連
 QUINELLA = "0B42"  # O2: 馬連
+# 速報オッズ。O1〜O6 の全券種で、取得した時点の値だけが返る
+ALL_ODDS = "0B30"
 
-_PROG_ID = "JVDTLab.JVLink"
+# 名前 (JVDTLab.JVLink) では呼び出さない。32bit 版と共有の登録で、32bit 版をアンインストールすると消える
+_CLSID = "{2AB1774D-0C41-11D7-916F-0003479BEB3F}"
 _SID = "UNKNOWN"  # 仕様書が開発中のソフトウェアに指定している値
 _BUFFER = 110_000
 _DOWNLOADING_WAIT = 0.2
@@ -72,7 +75,7 @@ def _connect() -> Any:
             "pywin32 が入っていません。uv sync に --extra jravan を付けて実行してください"
         ) from e
     try:
-        return win32com.client.Dispatch(_PROG_ID)
+        return win32com.client.Dispatch(_CLSID)
     except Exception as e:  # pywintypes.com_error
         raise JVLinkUnavailable(
             "64bit 版の JV-Link を呼び出せません。JRA-VAN のサイトの「無料体験」から入るのは 32bit 版なので、"

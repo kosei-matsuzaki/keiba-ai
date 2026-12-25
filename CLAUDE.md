@@ -38,7 +38,7 @@ cd cloud && pnpm test
 - スクレイピングのループでは `scraper/stop_flag.py` の `is_stopped()` を毎回見る。見ないと UI からも `KEIBA_SCRAPER_STOP=1` でも止められない
 - `race_id` や `horse_id` などの ID は文字列で扱う
 - `races` には地方の交流重賞も入っている。対象のレースを選ぶクエリには `is_central_race()` (`db/models/race.py`) を付ける。付けないと学習・評価・画面に地方が混ざり、エラーは出ない
-- JRA-VAN のデータは `data/jravan.db` に分けて保存し、`keiba.db`・`odds.db` に混ぜない。解約時に全データの削除が必要なため。無料体験中の一括取得 (`fetch_jravan_odds --all`) は、運営が規約の禁止行為と回答しているため行わない ([docs/jra-van-migration.md](docs/jra-van-migration.md))
+- JRA-VAN のデータは `data/jravan.db` に分けて保存し、`keiba.db`・`odds.db` に混ぜない。解約時に全データの削除が必要なため。無料体験中に取得してよいのは直近 1 年分までで、それより前の一括取得は行わない ([docs/jra-van-migration.md](docs/jra-van-migration.md))
 - `payouts.combo` は `1 - 10` のように空白が入り、買い目は `1-10` と書く。突き合わせるときは必ず `core.bet_types.normalize_combo` を通す。通さないと連系が全部外れになる
 
 ### モデル

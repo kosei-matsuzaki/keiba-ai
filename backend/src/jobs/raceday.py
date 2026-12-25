@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import ctypes
 import datetime
 import json
 import sys
@@ -35,6 +34,7 @@ from core.config import load_settings
 from core.dates import today_jst
 from core.logging import configure_logging, get_logger
 from core.paths import db_path
+from core.power import keep_awake
 from db.odds_db import init_odds_db, make_odds_engine
 from db.session import make_engine, session_scope
 from jobs.capture_odds import (
@@ -161,13 +161,6 @@ class RaceDay:
         return errors
 
 
-def _keep_awake(on: bool) -> None:
-    """動いている間だけ PC の自動スリープを止める (画面は消えてよい)。Windows 以外では何もしない。"""
-    if sys.platform == "win32":
-        continuous, system_required = 0x80000000, 0x00000001
-        ctypes.windll.kernel32.SetThreadExecutionState(continuous | (system_required if on else 0))
-
-
 async def main(args: argparse.Namespace) -> int:
     configure_logging()
     if stop_flag.is_stopped():
@@ -193,7 +186,7 @@ async def main(args: argparse.Namespace) -> int:
                 for e in events:
                     print(f"{e.at:%H:%M} {e.race_id} -{e.offset}m")
                 return 0
-            _keep_awake(True)
+            keep_awake(True)
             if not args.prepare:
                 await runner.finish_previous(today)
             if post_times:
@@ -204,7 +197,7 @@ async def main(args: argparse.Namespace) -> int:
             log.warning("Stopped by the stop flag")
             return 1
         finally:
-            _keep_awake(False)
+            keep_awake(False)
             engine.dispose()
             odds_engine.dispose()
     return 0 if errors == 0 else 1
