@@ -3,6 +3,8 @@
 比べ方は先に固定してある。結果を見てから変えない。
 
 - 対象: 2018 年以降の各年を、その前年までのデータだけで学習したモデルで予測する (``ai.edge.train`` と同じ)
+- 2004 年からの表 (``old``) では 2011 年以降も予測する。三連単が全レースで発売されたのは 2009 年からで、
+  2018 年の予測と同じ約 1 万レースを学習できる最初の年が 2011 年である。組どうしの比較には 2018 年以降だけを使う
 - 主な指標: 1 着と 3 着内の対数損失。回収率は乱数シードだけで 0.03〜0.05 動くため、参考として併記する
 - 採用の目安: 対数損失の差の 95% 区間 (開催日ごとの再抽出) が、1 着と 3 着内の両方で 0 を下回る
 - 購入条件 (``RULES``) は変えない
@@ -46,6 +48,7 @@ from db.session import make_engine
 log = get_logger(__name__)
 
 LAST_TEST_YEAR = 2026
+FIRST_OLD_TEST_YEAR = 2011
 
 # 比べる組。A が基準で、それ以外は 1 つずつ変える
 ARMS = {
@@ -256,7 +259,8 @@ def wait_for_memory(needed: float = 3.0) -> None:
 
 
 def run(arm: str, table: str, groups: tuple[str, ...], variant: str, seeds: int) -> None:
-    jobs = [(table, groups, y, variant, seeds) for y in range(FIRST_TEST_YEAR, LAST_TEST_YEAR + 1)]
+    first = FIRST_OLD_TEST_YEAR if table == "old" else FIRST_TEST_YEAR
+    jobs = [(table, groups, y, variant, seeds) for y in range(first, LAST_TEST_YEAR + 1)]
     parts = []
     for job in jobs:  # 1 年ごとに保存し、途中で止めても続きから始める
         path = home() / f"fold-{arm}-{job[2]}.pkl"
@@ -297,6 +301,22 @@ def plan() -> None:
     for arm, (table, groups) in arms.items():
         step("run", arm, "--table", table, "--groups", groups)
     compare(list(ARMS))
+    years("old")
+
+
+def years(arm: str) -> None:
+    """年ごとの成績。購入条件は 2018 年以降で決めたので、それより前の年は条件を決めるときに見ていない。"""
+    pred = pd.read_pickle(home() / f"pred-{arm}.pkl")
+    before = pred["year"] < FIRST_TEST_YEAR
+    parts = [(str(y), g) for y, g in pred.groupby("year")]
+    for name, g in [*parts, ("2017 まで", pred[before]), ("2018 から", pred[~before]), ("全体", pred)]:
+        if g.empty:
+            continue
+        line = f"{name:9s} {g['race_id'].nunique()} レース"
+        for bet in RULES:
+            q = g[picks(g, bet)]
+            line += f" | {bet} {len(q)} 点 {q[f'pay_{bet}'].mean():.3f} {interval(q, f'pay_{bet}')}"
+        print(line)
 
 
 def compare(arms: list[str]) -> None:
@@ -330,6 +350,7 @@ def main() -> None:
     r.add_argument("--groups", default="")
     r.add_argument("--variant", default="full")
     r.add_argument("--seeds", type=int, default=2)
+    sub.add_parser("years").add_argument("arm")
     sub.add_parser("compare").add_argument("arms", nargs="+")
     args = parser.parse_args()
     configure_logging()
@@ -345,6 +366,8 @@ def main() -> None:
         plan()
     elif args.command == "run":
         run(args.arm, args.table, tuple(g for g in args.groups.split(",") if g), args.variant, args.seeds)
+    elif args.command == "years":
+        years(args.arm)
     else:
         compare(args.arms)
 
