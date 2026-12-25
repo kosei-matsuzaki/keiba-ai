@@ -16,13 +16,17 @@ CLI (backend/ で実行。結果は data/jravan/experiments/ に保存する):
     python scripts/edge_jravan_features.py run A --table base
     python scripts/edge_jravan_features.py run W --table base --groups workout
     python scripts/edge_jravan_features.py compare A W
+    python scripts/edge_jravan_features.py plan                     # 上をすべて順に行う。途中で止めても続きから始める
 """
 
 from __future__ import annotations
 
 import argparse
 import ctypes
+import os
 import sqlite3
+import subprocess
+import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -42,6 +46,13 @@ from db.session import make_engine
 log = get_logger(__name__)
 
 LAST_TEST_YEAR = 2026
+
+# 比べる組。A が基準で、それ以外は 1 つずつ変える
+ARMS = {
+    "A": ("base", ""), "old": ("old", ""),
+    "workout": ("base", "workout"), "mining": ("base", "mining"), "career": ("base", "career"),
+    "bloodline": ("base", "bloodline"), "all": ("base", "workout,mining,career,bloodline"),
+}
 
 
 def home() -> Path:
@@ -204,6 +215,7 @@ def build_extra() -> None:
 
 
 def _fold(args: tuple[str, tuple[str, ...], int, str, int]) -> pd.DataFrame:
+    configure_logging()  # 子プロセスには引き継がれない
     table, groups, year, variant, seeds = args
     df = pd.read_pickle(home() / f"table-{table}.pkl")
     df = df[df["year"] <= year]
@@ -213,7 +225,16 @@ def _fold(args: tuple[str, tuple[str, ...], int, str, int]) -> pd.DataFrame:
     model = EdgeModel.fit(df[df["year"] < year].reset_index(drop=True), variant, threads=6, seeds=seeds)
     del df
     pred = model.predict(test)
+    log.info("%d 年: メモリの最大 %.1f GB", year, _peak_gb())
     return pred.assign(**{c: test[c] for c in ("date", "year", "pay_win", "pay_place", "win", "top3")})
+
+
+def _peak_gb() -> float:
+    """このプロセスが使ったメモリの最大値。"""
+    counters = (ctypes.c_size_t * 9)()  # PROCESS_MEMORY_COUNTERS。先頭の 8 バイトは構造体の長さとページ フォルト
+    counters[0] = ctypes.sizeof(counters)
+    ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(-1), counters, ctypes.sizeof(counters))
+    return counters[8] / 1e9
 
 
 def _available_gb() -> float:
@@ -259,6 +280,25 @@ def _losses(p: pd.DataFrame) -> pd.DataFrame:
     })  # fmt: skip
 
 
+def plan() -> None:
+    """表、追加の特徴量、``ARMS`` の各組を順に作る。段階ごとに別のプロセスで行い、メモリを解放する。"""
+
+    def step(*args: str, since: str = "2015") -> None:
+        subprocess.run([sys.executable, "-u", __file__, *args], check=True, env=os.environ | {"KEIBA_EDGE_SINCE": since})
+
+    arms = dict(ARMS)
+    table, groups = arms.pop("A")
+    step("run", "A", "--table", table, "--groups", groups)
+    if not (home() / "table-old.pkl").exists():
+        wait_for_memory(4.5)
+        step("table", "old", since="2004")
+    if not all((home() / f"extra-{g}.pkl").exists() for g in GROUPS):
+        step("extra")
+    for arm, (table, groups) in arms.items():
+        step("run", arm, "--table", table, "--groups", groups)
+    compare(list(ARMS))
+
+
 def compare(arms: list[str]) -> None:
     preds = {a: pd.read_pickle(home() / f"pred-{a}.pkl") for a in arms}
     common = set.intersection(*(set(p["race_id"]) for p in preds.values()))
@@ -283,6 +323,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("table").add_argument("name")
     sub.add_parser("extra")
+    sub.add_parser("plan")
     r = sub.add_parser("run")
     r.add_argument("arm")
     r.add_argument("--table", default="base")
@@ -292,6 +333,7 @@ def main() -> None:
     sub.add_parser("compare").add_argument("arms", nargs="+")
     args = parser.parse_args()
     configure_logging()
+    ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x4000)  # 当日の更新や画面を優先する
     if args.command == "table":
         df = training_table(make_engine(db_path()))
         df = df.astype(dict.fromkeys(df.select_dtypes("float64").columns, "float32"))
@@ -299,6 +341,8 @@ def main() -> None:
         log.info("%s: %d レース、%d 頭、%s から", args.name, df["race_id"].nunique(), len(df), df["date"].min())
     elif args.command == "extra":
         build_extra()
+    elif args.command == "plan":
+        plan()
     elif args.command == "run":
         run(args.arm, args.table, tuple(g for g in args.groups.split(",") if g), args.variant, args.seeds)
     else:

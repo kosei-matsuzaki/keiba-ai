@@ -86,6 +86,23 @@ def test_sends_only_what_changed(engine, monkeypatch, tmp_path):
     assert "body" in sent[f"races/{RACE}"]
 
 
+def test_long_archives_are_sent_over_several_runs(engine, monkeypatch):
+    monkeypatch.setattr(publish_archive, "current_dir", lambda: None)
+    monkeypatch.setattr(publish_archive, "MAX_ROWS", 1)
+    state: dict = {}
+    assert set(run(engine, state)) == {
+        "races/by_date?date=2026-12-13", f"races/{RACE}", "races/calendar?from=2026-12-01&to=2026-12-31",
+    }
+    assert set(run(engine, state)) == {"horses/202110000"}
+    assert run(engine, state) == {}
+
+
+def test_races_before_the_predictions_are_not_sent(engine, monkeypatch):
+    monkeypatch.setattr(publish_archive, "current_dir", lambda: None)
+    monkeypatch.setattr(publish_archive, "SINCE", "2026-12-14")
+    assert run(engine, {}) == {}
+
+
 def test_failed_rows_are_sent_again(engine, monkeypatch):
     monkeypatch.setattr(publish_archive, "current_dir", lambda: None)
     state: dict = {}

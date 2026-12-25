@@ -1,5 +1,5 @@
 ﻿# 開催日の自動更新 (jobs.jravan_raceday) をタスク スケジューラから起動するためのラッパー。
-# JRA-VAN から取得し、data/jravan/ の keiba.db と odds.db を更新する。公開用の画面には送らない。
+# JRA-VAN から取得し、data/jravan/ の keiba.db と odds.db を更新する。予想は公開用の画面にも送る。
 # 開催の無い日はすぐに終わるので、毎日起動してよい。
 # このファイルは BOM 付き UTF-8 で保存する (5.1 は BOM が無いと CP932 で読む)。
 #
@@ -38,6 +38,8 @@ $logDir = Join-Path $dataDir "logs"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $log = Join-Path $logDir ("raceday-{0:yyyyMMdd}.log" -f (Get-Date))
 
+# 通信を検査するウイルス対策ソフトがあっても、公開用の画面へ送れるようにする (core/tls.py)
+$env:KEIBA_TLS_RELAX_STRICT = "1"
 $env:KEIBA_DB_DIR = Join-Path $dataDir "jravan"
 $env:PYTHONIOENCODING = "utf-8"
 
@@ -50,4 +52,7 @@ if ($args -contains "--prepare") {
     $cmdArgs = "--once"
 }
 cmd /c "uv run --offline --no-sync python -m jobs.jravan_raceday $cmdArgs >> `"$log`" 2>&1"
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+# 結果と購入記録の払戻を含めて、公開用の画面に送る。過去のレースの続きもここで送る
+cmd /c "uv run --offline --no-sync python -m jobs.publish >> `"$log`" 2>&1"
+exit $code

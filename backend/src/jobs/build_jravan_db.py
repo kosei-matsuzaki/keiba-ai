@@ -126,6 +126,8 @@ def build(
                     write_odds(odds_engine, converted := job.result())
                     rows += len(converted)
                 log.info("オッズ: %d/%d ファイル、%d 件 (%.0f 秒)", min(i + 24, len(todo)), len(todo), rows, time.monotonic() - start)
+        with engine.begin() as con:
+            con.exec_driver_sql("ANALYZE")  # 無いと、日付で絞る問い合わせが出走記録を全件読む
     finally:
         engine.dispose()
         odds_engine.dispose()

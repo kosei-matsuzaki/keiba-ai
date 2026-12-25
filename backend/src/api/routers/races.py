@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from api.deps import get_or_404, get_session
@@ -376,18 +376,18 @@ def get_data_coverage(
     )
     entry_count = (
         session.scalar(
-            select(func.count())
-            .select_from(Entry)
-            .join(Race, Race.race_id == Entry.race_id)
-            .where(is_central_race())
+            select(func.count()).select_from(Entry).where(is_central_race(Entry.race_id))
         )
         or 0
     )
     result_count = (
         session.scalar(
-            select(func.count(func.distinct(Entry.race_id)))
-            .join(Race, Race.race_id == Entry.race_id)
-            .where(is_central_race(), Entry.finish_position.is_not(None))
+            select(func.count())
+            .select_from(Race)
+            .where(
+                is_central_race(),
+                exists().where(Entry.race_id == Race.race_id, Entry.finish_position.is_not(None)),
+            )
         )
         or 0
     )

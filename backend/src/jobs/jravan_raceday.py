@@ -5,6 +5,7 @@
 - 1 分おき: 出馬表の変更、馬体重、天候と馬場状態、結果
 - 発走 10 分前から最終オッズまで 1 分おき: 全券種のオッズ。それより前は 20 分おき
 - 前日の 18 時から 1 時間おき: 翌日のレースのオッズ (前日発売)
+- 開催中は 3 分おき: 公開用の画面への送信 (``jobs/publish.py``)
 
 予想は画面を開いた時点のオッズで計算するため、ここでは計算しない。受け取ったオッズは変換せずに
 ``data/jravan.db`` にも保存し、締切直前の変動の検証に使う。
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -61,6 +63,7 @@ _AFTER_LAST = timedelta(minutes=60)  # 最終レースの結果を待つ時間
 _ACTIVE_BEFORE = timedelta(hours=2)
 _PAST_DAYS = 7  # 速報の提供期間は 1 週間
 _AHEAD_DAYS = 3
+_PUBLISH_INTERVAL = timedelta(minutes=3)
 _POLL_SECONDS = 2.0
 _HANG_SECONDS = 60.0
 
@@ -229,6 +232,25 @@ def warm_features() -> None:
         log.warning("特徴量を先に計算できませんでした: %s", e)
 
 
+class Publisher:
+    """公開用の画面へ、別のプロセスで送る。送信に時間がかかっても、オッズの取得を遅らせない。"""
+
+    def __init__(self) -> None:
+        self._process: subprocess.Popen | None = None
+        self._at = datetime.min
+
+    def tick(self, now: datetime, active: bool) -> None:
+        if now - self._at < (_PUBLISH_INTERVAL if active else _IDLE_REFRESH):
+            return
+        if self._process is not None and self._process.poll() is None:
+            return
+        self._at = now
+        # 標準入力は親が監視に使っているため渡さない
+        self._process = subprocess.Popen(
+            [sys.executable, "-m", "jobs.publish", "--recent"], stdin=subprocess.DEVNULL
+        )
+
+
 def work(dates: list[str], once: bool, race_ids: list[str] | None = None) -> int:
     odds_engine = make_odds_engine()
     init_odds_db(odds_engine)
@@ -243,12 +265,14 @@ def work(dates: list[str], once: bool, race_ids: list[str] | None = None) -> int
             warm_features()
         if once:
             return 0
+        publisher = Publisher()
         while not stop_flag.is_stopped():
             now = datetime.now()
             if not runner.tick(now):
                 log.info("対象の開催は終わりました")
                 break
             keep_awake(runner.active(now))
+            publisher.tick(now, runner.active(now))
             time.sleep(_POLL_SECONDS)
     except JVLinkUnavailable as e:
         log.error("%s", e)

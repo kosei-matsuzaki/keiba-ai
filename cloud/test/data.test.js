@@ -88,6 +88,12 @@ test('購入を記録すると、手元の PC に渡り、払戻が付いて戻�
   assert.equal((await get(site, 'bets?race_ids=1,2')).total, 0);
 });
 
+test('閲覧用パスワードの有無を PC に伝える', async () => {
+  const viewer = async (site) => (await (await site.sync('changes')).json()).viewer;
+  assert.equal(await viewer(makeSite()), true);
+  assert.equal(await viewer(makeSite({ VIEW_PASSWORD: undefined })), false);
+});
+
 test('同期の途中で消した記録は、復活しない', async () => {
   const site = await ready();
   await site.sync('bets', { applied: [], removed: [], bets: [synced()] });

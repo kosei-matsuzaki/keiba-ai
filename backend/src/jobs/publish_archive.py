@@ -1,6 +1,6 @@
 """過去のレースを公開用の画面に送る。``jobs/publish.py`` から呼び出す。
 
-全期間で 4 万レースを超えるため、圧縮して保存し、送り直すのは次の場合に限る。
+予想がある ``SINCE`` 年以降を対象にする。4 万レースを超えるため、圧縮して保存し、送り直すのは次の場合に限る。
 
 - 結果の件数が変わった日のレースと、その日に走った馬の過去走
 - 運用モデルを替えたときの予想 (全期間)
@@ -31,6 +31,8 @@ log = get_logger(__name__)
 
 # 送る API (races、edge、horses) の応答の形を変えたら 1 増やす。全件を送り直す
 _FORMAT = 2
+SINCE = "2015-01-01"  # これより前も送ると、D1 の無料枠 (500 MB) を超える
+MAX_ROWS = 30_000  # 1 回に送る行数の目安。D1 の無料枠 (1 日 10 万行) を使い切ると、当日の予想を送れない
 _CHUNK_BYTES = 900_000  # D1 に渡せる 1 つの値の上限 (2MB) に余裕を持たせる
 _BUCKETS_PER_QUERY = 50
 
@@ -63,6 +65,9 @@ class _Sender:
         """ここまでに足した行がすべて届いたら ``mark`` を呼ぶ。"""
         self.marks.append(mark)
 
+    def full(self) -> bool:
+        return self.rows + len(self.items) >= MAX_ROWS
+
     def _post(self) -> None:
         if self.items:
             self.client.post("/sync/archive", json={"items": self.items}).raise_for_status()
@@ -87,7 +92,10 @@ def sync_archive(
     client: httpx.Client, fetch: Fetch, engine: Engine, state: dict, today: datetime.date,
     save: Callable[[], None],
 ) -> int:
-    """前日までのレースのうち、まだ送っていない分を新しい順に送る。``state`` を書き換え、送った行数を返す。"""
+    """前日までのレースのうち、まだ送っていない分を新しい順に送る。``state`` を書き換え、送った行数を返す。
+
+    ``MAX_ROWS`` に達したら、残りは次に呼び出したときに送る。
+    """
     before = today.isoformat()
     model = current_dir()
     model_id = model.name if model else ""
@@ -95,12 +103,13 @@ def sync_archive(
     counts = (func.count(), func.count(Entry.finish_position))
     with session_scope(engine) as s:
         days = s.execute(
-            select(Race.date, *counts).join(Entry).where(is_central_race(), Race.date < before)
+            select(Race.date, *counts).join(Entry)
+            .where(is_central_race(), Race.date >= SINCE, Race.date < before)
             .group_by(Race.date).order_by(Race.date.desc())
         ).all()
         horses = s.execute(
             select(bucket, *counts).join(Race).where(Race.date < before).group_by(bucket)
-            .order_by(func.max(Race.date).desc())
+            .having(func.max(Race.date) >= SINCE).order_by(func.max(Race.date).desc())
         ).all()
 
     if state.get("format") != _FORMAT:
@@ -111,6 +120,8 @@ def sync_archive(
 
     months: set[str] = set()
     for day, entries, finished in days:
+        if out.full():
+            break
         now = [entries, finished, model_id]
         old = sent_days.get(day)
         if old == now:
@@ -137,6 +148,8 @@ def sync_archive(
 
     stale = [(b, [n, f]) for b, n, f in horses if sent_horses.get(b) != [n, f]]
     for group in batched(stale, _BUCKETS_PER_QUERY):
+        if out.full():
+            break
         with session_scope(engine) as s:
             runs = past_runs(s, [b + c for b, _ in group for c in "0123456789abcdef"], before=before)
         rows: dict[str, dict[str, list[dict]]] = {b: {} for b, _ in group}

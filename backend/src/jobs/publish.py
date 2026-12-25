@@ -5,8 +5,9 @@
 設置の手順は docs/cloud.md を参照。
 
 CLI:
-    python -m jobs.publish              # 直近の開催日と今後の開催日
-    python -m jobs.publish --archive    # 過去のレースも全件送る。1 度行うと、以後は新しい分を自動で送る
+    python -m jobs.publish              # 直近の開催日と今後の開催日。過去のレースの送信を始めていれば、その続きも送る
+    python -m jobs.publish --archive    # 過去のレースの送信を始める。1 回に送るのは約 3 万行まで
+    python -m jobs.publish --recent     # 過去のレースは送らない (開催中の更新用)
     python -m jobs.publish --dry-run    # 送らずに、件数と大きさだけを表示する
 """
 
@@ -103,7 +104,7 @@ def build_snapshots(fetch: Fetch, engine: Engine, today: datetime.date) -> dict[
         if day >= today.isoformat():
             with session_scope(engine) as s:
                 horses = s.scalars(
-                    select(Entry.horse_id).join(Race).where(is_central_race(), Race.date == day).distinct()
+                    select(Entry.horse_id).where(Entry.race_id.in_([r["race_id"] for r in races])).distinct()
                 ).all()
             for horse in horses:
                 add(f"horses/{horse}/history", before=day, limit=5)
@@ -124,6 +125,10 @@ def _chunks(items: dict[str, dict]) -> list[list[dict]]:
     return [c for c in chunks if c]
 
 
+class ViewerEnabled(Exception):
+    """公開用の画面を契約者以外も閲覧できるため、JRA-VAN のデータを送れない。"""
+
+
 def sync(client: httpx.Client, engine: Engine, snapshots: dict[str, dict], state: dict) -> dict[str, int]:
     """公開側の変更を取り込んでから、変わった分だけを送る。``state`` は送信済みの記録で、書き換える。"""
 
@@ -132,7 +137,12 @@ def sync(client: httpx.Client, engine: Engine, snapshots: dict[str, dict], state
         res.raise_for_status()
         return res.json()
 
-    items = call("GET", "/sync/changes")["items"]
+    changes = call("GET", "/sync/changes")
+    # JRA-VAN のデータを閲覧できるのは契約者本人だけ (docs/jra-van-migration.md)。
+    # 閲覧用パスワードが無いと確かめられないとき (以前の Worker など) も送らない
+    if uses_jravan() and changes.get("viewer") is not False:
+        raise ViewerEnabled
+    items = changes["items"]
     with session_scope(engine) as s:
         applied = apply_changes(s, items)
         rows = bet_rows(s)
@@ -165,12 +175,11 @@ def sync(client: httpx.Client, engine: Engine, snapshots: dict[str, dict], state
     return {"snapshots": len(new_paths), "bets": len(push), "received": len(applied)}
 
 
-def publish(*, dry_run: bool = False, archive: bool = False) -> dict[str, int] | None:
-    """1 回分の同期。接続先が未設定なら何もせず None を返す。``archive`` は過去のレースの送信を始める。"""
-    if uses_jravan() and not dry_run:
-        # JRA-VAN のデータを閲覧できるのは契約者本人だけ (docs/jra-van-migration.md)
-        log.warning("JRA-VAN のデータは公開用の画面へ送りません")
-        return None
+def publish(*, dry_run: bool = False, archive: bool = False, recent: bool = False) -> dict[str, int] | None:
+    """1 回分の同期。接続先が未設定なら何もせず None を返す。
+
+    ``archive`` は過去のレースの送信を始める。``recent`` なら過去のレースは送らない。
+    """
     conf = config()
     if conf is None and not dry_run:
         log.info("data/publish.json が無いため、公開用の画面には送りません")
@@ -207,21 +216,25 @@ def publish(*, dry_run: bool = False, archive: bool = False) -> dict[str, int] |
         try:
             with httpx.Client(base_url=conf["url"], headers=headers, timeout=60) as client:
                 result = sync(client, engine, snapshots, state)
-                if archive or "archive" in state:
+                if not recent and (archive or "archive" in state):
                     sent = state.setdefault("archive", {})
                     result["archive"] = sync_archive(client, fetch, engine, sent, today_jst(), save)
                 return result
+        except ViewerEnabled:
+            log.warning("閲覧用パスワードが設定されているか、確認できないため、公開用の画面には送りません")
+            return None
         finally:
             save()  # 途中で失敗しても、送れた分は次回に送り直さない
 
 
 def cli_main() -> int:
     parser = argparse.ArgumentParser(description="予想と購入記録を公開用の画面と同期する")
-    parser.add_argument("--archive", action="store_true", help="過去のレースも全件送る")
+    parser.add_argument("--archive", action="store_true", help="過去のレースの送信を始める")
+    parser.add_argument("--recent", action="store_true", help="過去のレースは送らない")
     parser.add_argument("--dry-run", action="store_true", help="送らずに件数と大きさを表示する")
     args = parser.parse_args()
     configure_logging()
-    result = publish(dry_run=args.dry_run, archive=args.archive)
+    result = publish(dry_run=args.dry_run, archive=args.archive, recent=args.recent)
     print(json.dumps(result))
     return 0
 

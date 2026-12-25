@@ -286,6 +286,7 @@ CREATE TABLE race_odds_snapshots (
 | 名前 | 対象 | 用途 |
 |---|---|---|
 | `uq_entries_race_id_horse_id` | `entries (race_id, horse_id)` | 同じ馬の重複を防ぐ（UNIQUE） |
+| `ix_races_date` | `races (date)` | 日付での絞り込み |
 | `ix_entries_race_id_horse_id` | `entries (race_id, horse_id)` | レースと馬の検索 |
 | `ix_entries_horse_id_finish_position` | `entries (horse_id, finish_position)` | 馬の過去成績 |
 | `ix_horses_sire`、`ix_horses_dam` | `horses (sire)`、`horses (dam)` | 血統の集計 |
@@ -421,7 +422,7 @@ CREATE TABLE race_odds_snapshots (
 | `KEIBA_RATE_MIN_SECONDS` / `KEIBA_RATE_MAX_SECONDS` | `3.0` / `6.0` | 取得 | リクエスト間隔の下限と上限（秒） |
 | `KEIBA_NIGHT_MIN_SECONDS` | `5.0` | 取得 | 夜間の間隔の下限（秒） |
 | `KEIBA_SCRAPER_STOP` | なし | 取得 | `1` で停止する |
-| `KEIBA_TLS_RELAX_STRICT` | 無効 | 取得 | `1` で証明書の追加検査を緩和し、OS の証明書を使用する。証明書チェーン、ホスト名、有効期限の検証は維持する |
+| `KEIBA_TLS_RELAX_STRICT` | 無効 | 取得、公開用への送信 | `1` で証明書の追加検査を緩和し、OS の証明書を使用する。証明書チェーン、ホスト名、有効期限の検証は維持する |
 | `KEIBA_INCLUDE_NAR` | `0` | 取り込み | `1` で地方の全レースも対象にする。既定は中央と地方の交流重賞 |
 | `KEIBA_KEEP_MISC_CACHE` | `0` | 取り込み | `1` で `data/raw/misc/` を削除せずに残す |
 | `KEIBA_PLACE_PROB_METHOD` | `plackett_luce` | 以前のモデル | 複勝確率の計算方法。`heuristic` も指定できる |

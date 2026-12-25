@@ -33,7 +33,7 @@ flowchart TD
     CLI["取り込み・学習の CLI"] --> SC
     CLI --> AI
     RD["開催日の自動更新<br/>jobs.jravan_raceday"] --> SC
-    RD -.->|予想と購入記録（停止中）| CF["公開用の画面<br/>Cloudflare"]
+    RD -->|予想と購入記録| CF["公開用の画面<br/>Cloudflare"]
     SP["スマートフォン"] -->|パスワード| CF
 ```
 

@@ -64,8 +64,22 @@ def test_race_list_comes_from_the_database(jravan_mode, api_client):
     assert api_client.get("/api/scraper/discover_this_weekend_race_ids").status_code == 410
 
 
-def test_nothing_is_sent_to_the_public_site(jravan_mode, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("changes", "sent"),
+    [({"viewer": False, "items": []}, True), ({"viewer": True, "items": []}, False), ({"items": []}, False)],
+)
+def test_public_site_is_updated_only_when_nobody_else_can_see_it(jravan_mode, tmp_path, monkeypatch, changes, sent):
+    (tmp_path / "data/jravan").mkdir(parents=True, exist_ok=True)
     (tmp_path / "data/publish.json").write_text('{"url": "https://example.com", "token": "x"}', encoding="utf-8")
-    monkeypatch.setattr(httpx, "Client", lambda **_: pytest.fail("送信した"))
-    assert publish.publish() is None
-    assert publish.publish(archive=True) is None
+    posts = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.method == "GET":
+            return httpx.Response(200, json=changes)
+        posts.append(req.url.path)
+        return httpx.Response(200, json={})
+
+    client = httpx.Client
+    monkeypatch.setattr(publish.httpx, "Client", lambda **kw: client(**kw, transport=httpx.MockTransport(handler)))
+    assert (publish.publish(recent=True) is not None) == sent
+    assert bool(posts) == sent

@@ -379,3 +379,25 @@ def test_catch_up_fetches_missing_confirmed_odds(dbs, tmp_path):
     run.catch_up(date(2026, 12, 22))
     with odds.connect() as con:
         assert con.execute(text("SELECT count(*) FROM race_odds WHERE is_confirmed = 1")).scalar() == 3
+
+
+def test_publisher_runs_one_process_at_a_time(monkeypatch):
+    class Process:
+        done = None
+
+        def poll(self):
+            return self.done
+
+    started = []
+    monkeypatch.setattr(raceday.subprocess, "Popen", lambda *_, **__: started.append(Process()) or started[-1])
+    publisher, now = raceday.Publisher(), datetime(2026, 12, 26, 10)
+    publisher.tick(now, True)
+    publisher.tick(now + timedelta(minutes=1), True)
+    publisher.tick(now + timedelta(minutes=4), True)  # 前の送信が終わっていない
+    assert len(started) == 1
+    started[0].done = 0
+    publisher.tick(now + timedelta(minutes=5), True)
+    assert len(started) == 2
+    started[1].done = 0
+    publisher.tick(now + timedelta(minutes=10), False)  # 開催の時間帯の外
+    assert len(started) == 2

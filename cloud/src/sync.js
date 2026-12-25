@@ -2,13 +2,19 @@
 
 import { HttpError, json } from './http.js';
 
-/** この画面で追加・削除され、手元の DB へまだ渡していない記録。 */
+/**
+ * この画面で追加・削除され、手元の DB へまだ渡していない記録。
+ * viewer は閲覧用パスワードの有無。ある間、PC は JRA-VAN のデータを送らない。
+ */
 async function changes(env) {
   const { results } = await env.DB.prepare(
     `SELECT CAST(id AS TEXT) AS uid, rev, deleted, created_at, race_id, bet_type, combo, stake, source, notes
      FROM bets WHERE dirty = 1 LIMIT 5000`
   ).all();
-  return json({ items: results.map((r) => ({ ...r, deleted: Boolean(r.deleted) })) });
+  return json({
+    viewer: Boolean(env.VIEW_PASSWORD),
+    items: results.map((r) => ({ ...r, deleted: Boolean(r.deleted) })),
+  });
 }
 
 /**
