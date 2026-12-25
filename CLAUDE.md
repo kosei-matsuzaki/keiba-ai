@@ -29,7 +29,7 @@ cd cloud && pnpm test
 - `lightgbm` は optional の `edge`、`torch` と `lightning` は `nn` に入っている。`uv sync` に `--extra` を付けないと、入れてあっても消される
 - 以前のモデル (Set Transformer) は画面と API から外した。学習済みモデル (`data/models/*-nn`) と CLI (`ai/` の `edge` 以外、`features/`) は残してある。消さない、画面に戻さない
 - API に認証は無い。uvicorn は `127.0.0.1` 以外にバインドしない。外から使うのは `cloud/` だけで、アイコンとログイン画面以外はすべてパスワードを確かめてから返す ([docs/cloud.md](docs/cloud.md))
-- 公開用の画面は `isRemote` (`frontend/src/lib/remote.ts`) で分ける。画面が新しい API を読むようにしたら、`jobs/publish.py` の送信対象にも足す。足さないと公開用だけ 404 になる
+- 公開用の画面は `isRemote` (`frontend/src/lib/remote.ts`) で分ける。画面が新しい API を読むようにしたら、`jobs/publish.py` の送信対象にも足す。足さないと公開用だけ 404 になる。`races`・`edge`・`horses` の応答の形を変えたら `jobs/publish_archive.py` の `_FORMAT` を増やす。増やさないと、公開用の過去のレースだけ古い形のまま残る
 - `cloud/` と `frontend/` は main に push すると自動で公開される。テーブルの変更は自動では反映されないため、push の前に適用する ([docs/cloud.md](docs/cloud.md#自動公開の設定))
 - ジョブの状態はメモリにしか無く、再起動で消える。永続化するときは先にユーザーの合意を取る
 

@@ -5,9 +5,9 @@ export class HttpError extends Error {
   }
 }
 
-/** `body` が文字列なら、JSON としてそのまま返す。 */
+/** `body` が文字列かストリームなら、JSON としてそのまま返す。 */
 export function json(body, status = 200) {
-  return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+  return new Response(typeof body === 'string' || body instanceof ReadableStream ? body : JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
   });

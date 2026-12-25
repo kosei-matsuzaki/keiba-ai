@@ -6,6 +6,7 @@
 
 CLI:
     python -m jobs.publish              # 直近の開催日と今後の開催日
+    python -m jobs.publish --archive    # 過去のレースも全件送る。1 度行うと、以後は新しい分を自動で送る
     python -m jobs.publish --dry-run    # 送らずに、件数と大きさだけを表示する
 """
 
@@ -28,6 +29,7 @@ from core.paths import data_dir, db_path
 from db.models.entry import Entry
 from db.models.race import Race, is_central_race
 from db.session import make_engine, session_scope
+from jobs.publish_archive import sync_archive
 from services.cloud_sync import apply_changes, bet_rows, changed
 
 log = get_logger(__name__)
@@ -163,8 +165,8 @@ def sync(client: httpx.Client, engine: Engine, snapshots: dict[str, dict], state
     return {"snapshots": len(new_paths), "bets": len(push), "received": len(applied)}
 
 
-def publish(*, dry_run: bool = False) -> dict[str, int] | None:
-    """1 回分の同期。接続先が未設定なら何もせず None を返す。"""
+def publish(*, dry_run: bool = False, archive: bool = False) -> dict[str, int] | None:
+    """1 回分の同期。接続先が未設定なら何もせず None を返す。``archive`` は過去のレースの送信を始める。"""
     conf = config()
     if conf is None and not dry_run:
         log.info("data/publish.json が無いため、公開用の画面には送りません")
@@ -182,32 +184,40 @@ def publish(*, dry_run: bool = False) -> dict[str, int] | None:
             return res.json() if res.status_code == 200 else None
 
         snapshots = build_snapshots(fetch, engine, today_jst())
-    if dry_run:
-        size = sum(len(json.dumps(b, ensure_ascii=False).encode()) for b in snapshots.values())
-        return {"snapshots": len(snapshots), "kilobytes": size // 1000}
+        if dry_run:
+            size = sum(len(json.dumps(b, ensure_ascii=False).encode()) for b in snapshots.values())
+            return {"snapshots": len(snapshots), "kilobytes": size // 1000}
 
-    assert conf is not None
-    state_path = data_dir() / "publish-state.json"
-    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
-    if state.get("url") != conf["url"]:
-        state = {"url": conf["url"]}
-    headers = {"Authorization": f"Bearer {conf['token']}"}
-    try:
-        with httpx.Client(base_url=conf["url"], headers=headers, timeout=60) as client:
-            return sync(client, engine, snapshots, state)
-    finally:
-        # 途中で失敗しても、送れた分は次回に送り直さない
-        tmp = state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state), encoding="utf-8")
-        tmp.replace(state_path)
+        assert conf is not None
+        state_path = data_dir() / "publish-state.json"
+        state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+        if state.get("url") != conf["url"]:
+            state = {"url": conf["url"]}
+
+        def save() -> None:
+            tmp = state_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(state), encoding="utf-8")
+            tmp.replace(state_path)
+
+        headers = {"Authorization": f"Bearer {conf['token']}"}
+        try:
+            with httpx.Client(base_url=conf["url"], headers=headers, timeout=60) as client:
+                result = sync(client, engine, snapshots, state)
+                if archive or "archive" in state:
+                    sent = state.setdefault("archive", {})
+                    result["archive"] = sync_archive(client, fetch, engine, sent, today_jst(), save)
+                return result
+        finally:
+            save()  # 途中で失敗しても、送れた分は次回に送り直さない
 
 
 def cli_main() -> int:
     parser = argparse.ArgumentParser(description="予想と購入記録を公開用の画面と同期する")
+    parser.add_argument("--archive", action="store_true", help="過去のレースも全件送る")
     parser.add_argument("--dry-run", action="store_true", help="送らずに件数と大きさを表示する")
     args = parser.parse_args()
     configure_logging()
-    result = publish(dry_run=args.dry_run)
+    result = publish(dry_run=args.dry_run, archive=args.archive)
     print(json.dumps(result))
     return 0
 

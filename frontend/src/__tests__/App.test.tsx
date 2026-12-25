@@ -6,7 +6,6 @@ import { App } from '../App';
 import { Models } from '../routes/Models';
 import { Races } from '../routes/Races';
 import { RaceDetail } from '../routes/RaceDetail';
-import { Settings } from '../routes/Settings';
 
 // Mock entire API module so no real network calls are made
 vi.mock('../lib/api', () => ({
@@ -38,8 +37,6 @@ vi.mock('../lib/api', () => ({
   runShutubaScraper: vi.fn().mockResolvedValue({ job_id: 'x', status: 'accepted', started_at: '' }),
   stopScraper: vi.fn().mockResolvedValue({ stopped: true }),
   resumeScraper: vi.fn().mockResolvedValue({ ok: true }),
-  fetchSettings: vi.fn().mockResolvedValue({ rate_min_seconds: 3, rate_max_seconds: 6, night_min_seconds: 5 }),
-  updateSettings: vi.fn().mockResolvedValue({}),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
   isNotFoundError: vi.fn().mockReturnValue(false),
 }));
@@ -61,7 +58,6 @@ function makeRouter(initialPath: string) {
           { path: 'race', element: <Races /> },
           { path: 'race/:race_id', element: <RaceDetail /> },
           { path: 'models', element: <Models /> },
-          { path: 'settings', element: <Settings /> },
         ],
       },
     ],
@@ -144,9 +140,11 @@ describe('Routing', () => {
     expect(screen.queryByRole('link', { name: /STYLE/i })).not.toBeInTheDocument();
   });
 
-  it('renders Settings at /settings', async () => {
-    renderAt('/settings');
-    expect(await screen.findByRole('heading', { name: '設定' })).toBeInTheDocument();
+  it('存在しない URL は最初の画面へ送る (廃止した /settings のブックマークも含む)', async () => {
+    const { router: appRouter } = await import('../router');
+    const fallback = appRouter.routes[0].children?.find((r) => r.path === '*');
+    const element = (fallback as { element?: unknown }).element as { props?: { to?: string } };
+    expect(element.props?.to).toBe('/');
   });
 
   it('topbar contains all navigation links', async () => {
@@ -154,6 +152,6 @@ describe('Routing', () => {
     expect(await screen.findByRole('link', { name: 'レース' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '収支' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'モデル' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '設定' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '設定' })).not.toBeInTheDocument();
   });
 });

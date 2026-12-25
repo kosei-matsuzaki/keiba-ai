@@ -64,10 +64,22 @@ async function snapshots(env, text) {
   return json({ ok: true });
 }
 
+/** 送られなかった列 (予想だけを送り直したときの body など) は、前の値を残す。 */
+async function archive(env, text) {
+  await env.DB.prepare(
+    `INSERT INTO archive (key, body, edge)
+     SELECT value ->> 'key', value ->> 'body', value ->> 'edge' FROM json_each(?1, '$.items') WHERE true
+     ON CONFLICT (key) DO UPDATE SET
+       body = coalesce(excluded.body, archive.body), edge = coalesce(excluded.edge, archive.edge)`
+  ).bind(text).run();
+  return json({ ok: true });
+}
+
 export async function handleSync(request, env, path) {
   const route = `${request.method} ${path}`;
   if (route === 'GET changes') return changes(env);
   if (route === 'POST bets') return bets(env, await request.text());
   if (route === 'POST snapshots') return snapshots(env, await request.text());
+  if (route === 'POST archive') return archive(env, await request.text());
   throw new HttpError(404, 'Not found');
 }

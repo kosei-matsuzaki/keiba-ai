@@ -163,17 +163,6 @@ export interface ScraperRunResultsRequest {
   days?: number;
 }
 
-// ── Settings ──────────────────────────────────────────────────────────────────
-
-/** netkeiba からの取得間隔 (秒)。 */
-export interface SettingsResponse {
-  rate_min_seconds: number;
-  rate_max_seconds: number;
-  night_min_seconds: number;
-}
-
-export type SettingsUpdate = Partial<SettingsResponse>;
-
 // ── Bet records ───────────────────────────────────────────────────────────────
 
 export type BetType =

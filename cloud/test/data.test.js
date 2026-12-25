@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 
 import { makeSite } from './helpers.js';
 
@@ -32,6 +33,37 @@ test('送られた応答を、クエリの順番によらず返す', async () =>
   assert.equal((await site.call('/api/races/unknown')).status, 404);
   await site.sync('snapshots', { items: [], removed: [`races/${RACE}`] });
   assert.equal((await site.call(`/api/races/${RACE}`)).status, 404);
+});
+
+test('過去のレースと、レースより前の過去走を返す', async () => {
+  const site = await ready();
+  const pack = (v) => gzipSync(JSON.stringify(v)).toString('base64');
+  const old = '202105030811';
+  const runs = ['2021-06-01', '2021-05-01', '2021-04-01', '2021-03-01'].map((date) => ({ date }));
+  await site.sync('archive', {
+    items: [
+      { key: `races/${old}`, body: pack({ race_id: old, race_class: 'G2' }), edge: pack({ runners: [1] }) },
+      { key: 'races/by_date?date=2021-05-30', body: pack({ races: [old] }), edge: pack({ date: '2021-05-30' }) },
+      { key: 'horses/201810000', body: pack({ 2018100001: runs }) },
+    ],
+  });
+  assert.equal((await get(site, `races/${old}`)).race_class, 'G2');
+  assert.deepEqual(await get(site, `edge/races/${old}`), { runners: [1] });
+  assert.deepEqual((await get(site, 'races/by_date?date=2021-05-30')).races, [old]);
+  assert.deepEqual(await get(site, 'edge/days/2021-05-30'), { date: '2021-05-30' });
+  const history = (id) => get(site, `horses/${id}/history?limit=2&before=2021-06-01`);
+  assert.deepEqual((await history('2018100001')).runs, runs.slice(1, 3));
+  assert.deepEqual((await history('2018100002')).runs, []);
+  assert.equal((await site.call('/api/horses/1999100001/history')).status, 404);
+  assert.equal((await site.call('/api/races/by_date?date=2021-05-31')).status, 404);
+
+  // 予想だけを送り直しても、出馬表は残る
+  await site.sync('archive', { items: [{ key: `races/${old}`, edge: pack({ runners: [2] }) }] });
+  assert.equal((await get(site, `races/${old}`)).race_class, 'G2');
+  assert.deepEqual(await get(site, `edge/races/${old}`), { runners: [2] });
+
+  assert.equal((await site.call('/api/bets', { method: 'POST', body: bet({ race_id: old }) })).status, 201);
+  assert.equal((await get(site, 'bets/breakdown?group_by=race_class')).rows[0].group_key, 'G2');
 });
 
 test('購入を記録すると、手元の PC に渡り、払戻が付いて戻る', async () => {

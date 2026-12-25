@@ -7,14 +7,13 @@ import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/cn';
 import { isRemote } from '@/lib/remote';
 
-// 並びは週次の作業順 (購入する → レースを見る → 収支を照合する → モデルを確かめる → 設定)。
+// 並びは週次の作業順 (購入する → レースを見る → 収支を照合する → モデルを確かめる)。
 const NAV = [
   { to: '/buy', label: '購入', match: /^\/buy/ },
-  // 旧ブックマーク (/races, /upcoming, /past) から開いた直後の一瞬もここを選択中にする
-  { to: '/race', label: 'レース', match: /^\/($|race|upcoming|past)/ },
+  // 旧ブックマーク (/races, /upcoming, /past, /ingest) から開いた直後の一瞬もここを選択中にする
+  { to: '/race', label: 'レース', match: /^\/($|race|upcoming|past|ingest)/ },
   { to: '/ledger', label: '収支', match: /^\/ledger/ },
   { to: '/models', label: 'モデル', match: /^\/models/ },
-  ...(isRemote ? [] : [{ to: '/settings', label: '設定', match: /^\/(settings|ingest)/ }]),
 ];
 
 const ICON_BUTTON =

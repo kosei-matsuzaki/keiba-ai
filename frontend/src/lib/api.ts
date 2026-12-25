@@ -35,8 +35,6 @@ import type {
   ScraperRunShutubaRequest,
   ScraperStatus,
   SimulationData,
-  SettingsResponse,
-  SettingsUpdate,
   HorseHistoryResponse,
   UpcomingRacesResponse,
 } from '@/types/api';
@@ -174,14 +172,6 @@ export function stopScraper(): Promise<{ stopped: boolean }> {
 /** 止めた取り込みを再開できるようにする。環境変数で止めているときは ok が false になる。 */
 export function resumeScraper(): Promise<{ ok: boolean }> {
   return getClient().then((c) => c.post('scraper/resume').json<{ ok: boolean }>());
-}
-
-export function fetchSettings(): Promise<SettingsResponse> {
-  return getClient().then((c) => c.get('settings').json<SettingsResponse>());
-}
-
-export function updateSettings(body: SettingsUpdate): Promise<SettingsResponse> {
-  return getClient().then((c) => c.put('settings', { json: body }).json<SettingsResponse>());
 }
 
 // ── Bet aggregation ───────────────────────────────────────────────────────────

@@ -3,7 +3,6 @@ import { App } from './App';
 import { Races } from './routes/Races';
 import { RaceDetail } from './routes/RaceDetail';
 import { Models } from './routes/Models';
-import { Settings } from './routes/Settings';
 import { StyleGuide } from './routes/StyleGuide';
 import { Ledger } from './routes/Ledger';
 import { Buy } from './routes/Buy';
@@ -51,11 +50,7 @@ export const router = createBrowserRouter([
       // デザインルールを実物で確認する画面。毎日使う画面ではないため
       // Topbar には表示せず、docs/ui-style.md から案内する。
       { path: 'style', element: <StyleGuide /> },
-      ...(isRemote
-        ? [{ path: '*', element: <Navigate to="/buy" replace /> }]
-        : [
-            { path: 'settings', element: <Settings /> },
-          ]),
+      { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
 ]);

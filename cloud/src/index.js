@@ -3,6 +3,7 @@
  * パスワードを確かめるまでは、アイコンとログイン画面以外を返さない。
  */
 
+import { fromArchive } from './archive.js';
 import {
   CLEAR_COOKIE,
   checkPassword,
@@ -77,8 +78,9 @@ async function api(request, env, url, role) {
   url.searchParams.sort();
   const key = url.searchParams.size > 0 ? `${path}?${url.searchParams}` : path;
   const row = await env.DB.prepare('SELECT body FROM snapshots WHERE path = ?1').bind(key).first();
-  if (!row) throw new HttpError(404, 'このデータは公開用の画面に送られていません');
-  return json(row.body);
+  const body = row?.body ?? (await fromArchive(env, key, url.searchParams))?.body;
+  if (!body) throw new HttpError(404, 'このデータは公開用の画面に送られていません');
+  return json(body);
 }
 
 async function asset(request, env, url) {

@@ -75,11 +75,19 @@ def get_horse_history(
 
     レース詳細の出走馬一覧で、その**レース当日より前**の成績を取得するために使用する。
     """
+    runs = past_runs(session, [horse_id], before=before, limit=limit)[horse_id]
+    return HorseHistoryResponse(horse_id=horse_id, before=before, runs=runs)
+
+
+def past_runs(
+    session: Session, horse_ids: list[str], *, before: str | None = None, limit: int | None = None
+) -> dict[str, list[HorsePastRun]]:
+    """``{馬の ID: 新しい順の過去走}``。``limit`` は全頭の合計に掛かるため、1 頭のときだけ指定する。"""
     stmt = (
         select(Entry, Race, Jockey.name)
         .join(Race, Entry.race_id == Race.race_id)
         .join(Jockey, Entry.jockey_id == Jockey.jockey_id, isouter=True)
-        .where(Entry.horse_id == horse_id)
+        .where(Entry.horse_id.in_(horse_ids))
     )
     if before is not None:
         # **厳密に過去のみ**。同日のレースも含めない (当日の結果は予想の根拠にできない)
@@ -89,8 +97,9 @@ def get_horse_history(
     rows = session.execute(stmt).all()
     agari_ranks = _agari_ranks(session, [race.race_id for _entry, race, _j in rows])
 
-    runs = [
-        HorsePastRun(
+    runs: dict[str, list[HorsePastRun]] = {h: [] for h in horse_ids}
+    for entry, race, jockey_name in rows:
+        runs[entry.horse_id].append(HorsePastRun(
             race_id=race.race_id,
             date=race.date,
             course=race.course,
@@ -112,10 +121,8 @@ def get_horse_history(
             agari_rank=agari_ranks.get((race.race_id, entry.horse_id)),
             passing=entry.passing,
             margin=entry.margin,
-        )
-        for entry, race, jockey_name in rows
-    ]
-    return HorseHistoryResponse(horse_id=horse_id, before=before, runs=runs)
+        ))
+    return runs
 
 
 def _agari_ranks(

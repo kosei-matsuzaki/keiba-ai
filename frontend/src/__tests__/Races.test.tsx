@@ -21,7 +21,6 @@ vi.mock('../lib/api', () => ({
   runScraper: vi.fn(),
   stopScraper: vi.fn(),
   resumeScraper: vi.fn(),
-  updateSettings: vi.fn(),
   fetchJob: vi.fn(),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
 }));

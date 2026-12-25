@@ -136,7 +136,7 @@ describe('Ledger', () => {
     renderLedger();
     // 節の見出しは全画面で同じ形式 (SectionHeading = h2 + text-base + 右へ伸びる罫線)。
     // 旧 CardTitle は text-label-ja を重ねていたが、レイヤ順により 18px のまま色だけが
-    // subtle になり、Model / Settings の見出しと異なる見た目になっていた。
+    // subtle になり、ほかの画面の見出しと異なる見た目になっていた。
     const heading = await screen.findByRole('heading', { name: '累計損益推移', level: 2 });
     expect(heading).toHaveClass('text-base');
     // 横線は既定では引かない (縦に並べると縞模様に見えるため)

@@ -4,6 +4,7 @@
  * (無料枠は 1 回の処理に使える CPU 時間が短い)。
  */
 
+import { fromArchive } from './archive.js';
 import { HttpError, json } from './http.js';
 
 const LIST_LIMIT = 1000;
@@ -182,11 +183,12 @@ async function create(env, body, points) {
   check(Array.isArray(points) && points.length >= 1 && points.length <= MAX_POINTS, '点数が正しくありません');
   for (const p of points) checkPoint(body.bet_type, p?.combo, p?.stake);
 
-  const race = await env.DB.prepare(
+  let race = await env.DB.prepare(
     "SELECT json_extract(body, '$.race_class') AS race_class FROM snapshots WHERE path = ?1"
   )
     .bind(`races/${body.race_id}`)
     .first();
+  race ??= await (await fromArchive(env, `races/${body.race_id}`))?.json();
   if (!race) throw new HttpError(404, 'このレースはまだ送られていません');
 
   const common = {
