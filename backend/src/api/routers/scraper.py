@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -13,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from api.deps import get_job_registry, get_session
-from api.jobs import JobRegistry
+from api.jobs import JobInfo, JobRegistry
 from api.schemas import (
     DiscoverThisWeekendRaceIdsResponse,
     DiscoverTodayRaceIdsResponse,
@@ -25,7 +28,8 @@ from api.schemas import (
     ScraperStatus,
 )
 from core.config import load_settings
-from core.paths import db_path
+from core.paths import db_path, uses_jravan
+from db.models.race import Race, is_central_race
 from db.models.scrape_log import ScrapeLog
 from db.odds_db import init_odds_db, make_odds_engine
 from db.session import make_engine, session_scope
@@ -44,6 +48,22 @@ _JST = ZoneInfo("Asia/Tokyo")
 router = APIRouter()
 
 _RACE_ID_FROM_URL_RE = re.compile(r"/race/(\d{12})")
+
+
+def _accepted(info: JobInfo) -> JobAccepted:
+    return JobAccepted(job_id=info.job_id, status=info.status, started_at=info.started_at)
+
+
+async def _refresh_from_jravan(race_ids: list[str] | None = None) -> None:
+    """出馬表・結果・オッズを JRA-VAN から 1 回取得する。JV-Link は別のプロセスで使う。"""
+    if stop_flag.is_stopped():
+        raise RuntimeError("取り込みは停止中です")
+    cmd = [sys.executable, "-m", "jobs.jravan_raceday", "--once"]
+    if race_ids:
+        cmd += ["--races", ",".join(race_ids)]
+    done = await asyncio.to_thread(subprocess.run, cmd, stdin=subprocess.DEVNULL, timeout=900)
+    if done.returncode:
+        raise RuntimeError(f"JRA-VAN からの取り込みに失敗しました (終了コード {done.returncode})")
 
 
 @router.get("/scraper/status", response_model=ScraperStatus)
@@ -120,6 +140,8 @@ async def run_scraper(
     session: Annotated[Session, Depends(get_session)],  # noqa: ARG001
     registry: Annotated[JobRegistry, Depends(get_job_registry)],
 ) -> JobAccepted:
+    if uses_jravan():
+        return _accepted(registry.start("ingest", _refresh_from_jravan))
     date_str = body.date
     limit = body.limit
 
@@ -154,6 +176,8 @@ async def run_results_scraper(
     対象とする。取り込み済みのレースはスキップし、今日は未確定のため自動的に除外する。
     202 を即座に返し、実処理はバックグラウンドジョブで実行する。
     """
+    if uses_jravan():
+        return _accepted(registry.start("ingest", _refresh_from_jravan))
     # 期間を決定する（today は JST）。今日の除外と span 上限は run_ingest_recent_results でも適用する。
     base_day = datetime.now(_JST).date()
     if body.from_ and body.to:
@@ -199,6 +223,8 @@ async def run_shutuba_scraper(
 
     Returns 202 Accepted immediately; the actual scraping runs as a background job.
     """
+    if uses_jravan():
+        return _accepted(registry.start("ingest_shutuba", lambda: _refresh_from_jravan(body.race_ids)))
     # race_ids を優先する。
     # race_ids のみの指定では date を None のまま渡し、HTML から日付を抽出させる。
     # date が明示的に指定された場合のみ date_str に渡す（calendar fetch / CLI との互換のため）。
@@ -233,6 +259,7 @@ async def run_shutuba_scraper(
 
 @router.get("/scraper/discover_today_race_ids", response_model=DiscoverTodayRaceIdsResponse)
 async def discover_today_race_ids(
+    session: Annotated[Session, Depends(get_session)],
     date: str = Query(
         default="",
         description="YYYY-MM-DD 形式の日付。省略時は JST 当日を使用する。",
@@ -245,6 +272,10 @@ async def discover_today_race_ids(
     - 該当日に開催が無い場合は race_ids=[] を返す（404 ではない）。
     - netkeiba との通信エラーや想定外のレスポンスの場合は 502 を返す。
     """
+    if uses_jravan():
+        day = date or datetime.now(_JST).date().isoformat()
+        rows = session.scalars(select(Race.race_id).where(Race.date == day, is_central_race()).order_by(Race.race_id))
+        return DiscoverTodayRaceIdsResponse(race_ids=list(rows), discovered_at=datetime.now(UTC).isoformat())
     # YYYY-MM-DD → YYYYMMDD (date 省略時は JST 当日)
     kaisai_date = date.replace("-", "") if date else datetime.now(_JST).strftime("%Y%m%d")
 
@@ -275,6 +306,8 @@ async def discover_this_weekend_race_ids(
     開催が無い場合は race_ids=[]（404 ではない）、netkeiba との通信やパースに
     失敗した場合は 502 を返す。
     """
+    if uses_jravan():
+        raise HTTPException(status_code=410, detail="JRA-VAN のデータを使っているため、netkeiba からは取得しません")
     try:
         result = await discovery.discover_this_weekend_race_ids(refresh=refresh)
     except DiscoveryError as exc:

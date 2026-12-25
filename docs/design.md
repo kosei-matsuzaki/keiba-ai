@@ -24,7 +24,7 @@ netkeiba から取り込んだデータを手元の SQLite に保存し、予想
 ```mermaid
 flowchart TD
     B["ブラウザ<br/>Vite dev :5173"] -->|HTTP| API["FastAPI<br/>uvicorn :8765"]
-    API --> SC["スクレイパー<br/>netkeiba"]
+    API --> SC["取得<br/>JV-Link（JRA-VAN）"]
     API --> AI["予想モデル<br/>Edge"]
     SC --> DB[("SQLite<br/>keiba.db + odds.db")]
     AI --> DB
@@ -32,8 +32,8 @@ flowchart TD
     MF["モデルファイル<br/>data/models/"] --> AI
     CLI["取り込み・学習の CLI"] --> SC
     CLI --> AI
-    RD["開催日の自動更新<br/>jobs.raceday"] --> SC
-    RD -->|予想と購入記録| CF["公開用の画面<br/>Cloudflare"]
+    RD["開催日の自動更新<br/>jobs.jravan_raceday"] --> SC
+    RD -.->|予想と購入記録（停止中）| CF["公開用の画面<br/>Cloudflare"]
     SP["スマートフォン"] -->|パスワード| CF
 ```
 
@@ -48,7 +48,7 @@ flowchart TD
 |---|---|
 | `api/` | HTTP の入口。ロジックは持たず、下のモジュールを呼び出す |
 | `jobs/` | 取り込みと運用の CLI |
-| `scraper/` | HTML とオッズの取得、パース。間隔の制御、robots.txt の確認、停止フラグの検査もここで行う |
+| `scraper/` | JV-Link の呼び出しと、以前の取得元（netkeiba）の HTML とオッズの取得、パース。間隔の制御、robots.txt の確認、停止フラグの検査もここで行う |
 | `ai/edge/` | 予想モデル Edge の特徴量、学習、検証、予測 |
 | `ai/`（`edge` 以外）、`features/` | 以前のモデル（Set Transformer）の学習と評価。CLI からのみ使用する |
 | `services/` | 購入記録の決済、集計、公開用の画面との同期 |

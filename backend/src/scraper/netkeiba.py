@@ -8,6 +8,7 @@ import httpx
 
 from core.config import Settings
 from core.logging import get_logger
+from core.paths import uses_jravan
 from scraper import cache as cache_module
 from scraper import stop_flag as stop_flag_module
 from scraper.rate_limiter import AsyncRateLimiter
@@ -34,6 +35,8 @@ class NetkeibaClient:
         http_client: httpx.AsyncClient,
         settings: Settings,
     ) -> None:
+        if uses_jravan():
+            raise RuntimeError("JRA-VAN のデータを使っているため、netkeiba からは取得しません (docs/jra-van-migration.md)")
         self._rate = rate_limiter
         self._robots = robots_cache
         self._http = http_client

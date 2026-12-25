@@ -40,7 +40,7 @@ import pandas as pd
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from core.paths import data_dir
+from core.paths import db_dir
 from db.models.entry import Entry
 from db.models.horse import Horse
 from db.models.race import Race, is_central_race
@@ -466,7 +466,7 @@ def _build_race_rows(
 
 
 def _frame_cache_dir() -> Path:
-    d = data_dir() / "cache" / "training_frames"
+    d = db_dir() / "cache" / "training_frames"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

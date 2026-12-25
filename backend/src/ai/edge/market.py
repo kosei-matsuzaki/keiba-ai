@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.logging import get_logger
-from core.paths import data_dir
+from core.paths import db_dir
 from db.odds_db import RaceOdds, decompress_odds, make_odds_engine, odds_session_scope
 
 log = get_logger(__name__)
@@ -26,6 +26,9 @@ log = get_logger(__name__)
 # 券種 → 列の接頭辞。順序のある券種は 1 着・2 着の内訳も取り出す。
 _POOLS = {"馬連": "quinella", "馬単": "exacta", "ワイド": "wide", "三連複": "trio", "三連単": "trifecta"}
 _ORDERED = {"馬単", "三連単"}
+
+# 特徴量と学習に使う最も古い年。古い年を加えると計算に使うメモリが増えるため、検証のときだけ変える
+FIRST_YEAR = "2015"
 
 WIN_PLACE_COLUMNS = ["win_share", "place_low", "place_high"]
 FULL_COLUMNS = [
@@ -110,8 +113,13 @@ def _signals_of(race_ids: list[str]) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 
 
+def first_year() -> str:
+    return os.getenv("KEIBA_EDGE_SINCE", FIRST_YEAR)
+
+
 def cache_dir() -> Path:
-    d = data_dir() / "cache" / "edge"
+    since = first_year()
+    d = db_dir() / "cache" / ("edge" if since == FIRST_YEAR else f"edge-{since}")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -125,7 +133,8 @@ def market_table(*, workers: int | None = None) -> pd.DataFrame:
         # 三連単は最後に取得されるため、これがあれば全券種が揃っている
         ids = s.scalars(
             select(RaceOdds.race_id).where(
-                RaceOdds.bet_type == "三連単", RaceOdds.is_confirmed == 1, RaceOdds.n_combos > 0
+                RaceOdds.bet_type == "三連単", RaceOdds.is_confirmed == 1, RaceOdds.n_combos > 0,
+                RaceOdds.race_id >= first_year(),
             )
         ).all()
     engine.dispose()

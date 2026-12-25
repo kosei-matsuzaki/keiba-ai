@@ -26,6 +26,13 @@ def _reset_scraper_state():
     stop_flag.clear_stopped()
 
 
+@pytest.fixture(autouse=True)
+def _isolated_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """この PC の ``data/`` を読み書きしない。"""
+    monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("KEIBA_DB_DIR", raising=False)
+
+
 @pytest.fixture()
 def fixtures_dir() -> Path:
     return FIXTURES_DIR

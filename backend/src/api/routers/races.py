@@ -438,6 +438,7 @@ def get_race_detail(
         n_runners=race.n_runners,
         name=race.name,
         weather=race.weather,
+        post_time=race.post_time,
         track_condition=race.track_condition,
         entries=_build_entry_summaries(entries, session),
         payout_win=race.payout_win,

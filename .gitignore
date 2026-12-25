@@ -33,6 +33,7 @@ data/reports/
 data/analysis/
 data/analysis/
 data/models/
+data/jravan/
 data/*.db
 data/*.db-journal
 data/*.db-wal

@@ -29,7 +29,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core.logging import configure_logging, get_logger
-from core.paths import data_dir, db_path, odds_db_path
+from core.paths import db_dir, db_path, odds_db_path
 
 log = get_logger(__name__)
 
@@ -40,7 +40,7 @@ _DB_SIDECARS = ("-wal", "-shm", "-journal")
 
 
 def backups_dir() -> Path:
-    d = data_dir() / "backups"
+    d = db_dir() / "backups"  # JRA-VAN のデータの控えは、解約時にまとめて削除できる場所に置く
     d.mkdir(parents=True, exist_ok=True)
     return d
 

@@ -11,6 +11,7 @@ from ai.edge.features import compute_features
 from ai.edge.market import FULL_COLUMNS, horse_signals
 from ai.edge.model import EdgeModel, softmax_by, usable_variant
 from ai.edge.train import RULES, build_report, interval, picks
+from core.dates import today_jst
 
 
 def test_horse_signals_sum_pools_per_horse():
@@ -92,7 +93,7 @@ def test_prediction_reuses_features_while_odds_are_being_added(monkeypatch, tmp_
 
     engine = create_engine("sqlite://")
     with engine.begin() as con:
-        con.execute(text("CREATE TABLE entries (finish_position, horse_weight, post_position, jockey_id)"))
+        con.execute(text("CREATE TABLE entries (finish_position, horse_weight, post_position, jockey_id, race_id)"))
         con.execute(text("CREATE TABLE races (race_id, distance, date)"))
         con.execute(text("CREATE TABLE horses (sire)"))
     odds = pd.DataFrame({"race_id": ["a"]})
@@ -109,9 +110,18 @@ def test_prediction_reuses_features_while_odds_are_being_added(monkeypatch, tmp_
     features.feature_table(engine, odds)
     assert built == [1, 2]  # 学習では作り直す
     with engine.begin() as con:
-        con.execute(text("INSERT INTO entries VALUES (NULL, NULL, 1, '1')"))
+        con.execute(text("INSERT INTO entries VALUES (NULL, NULL, 1, '1', 'today'), (NULL, NULL, 1, '1', 'past')"))
+        con.execute(text("INSERT INTO races VALUES ('today', 2000, :d), ('past', 2000, '2020-01-05')"), {"d": today_jst().isoformat()})
     features.feature_table(engine)
     assert built == [1, 2, 2]  # 出馬表が増えたら予測でも作り直す
+    with engine.begin() as con:
+        con.execute(text("UPDATE entries SET finish_position = 1 WHERE race_id = 'today'"))
+    features.feature_table(engine)
+    assert built == [1, 2, 2]  # 当日の結果は特徴量に使わないため、開催中は作り直さない
+    with engine.begin() as con:
+        con.execute(text("UPDATE entries SET finish_position = 1 WHERE race_id = 'past'"))
+    features.feature_table(engine)
+    assert built == [1, 2, 2, 2]
 
 
 def test_local_race_counts_only_as_horse_history():
@@ -200,3 +210,10 @@ def test_api_without_model(api_client):
     assert api_client.get("/api/edge/report").status_code == 404
     assert api_client.get("/api/edge/races/202607040211").status_code == 404
     assert api_client.get("/api/edge/days/2026-12-06").json() == {"date": "2026-12-06", "races": []}
+
+
+def test_sharing_strings_keeps_missing_values():
+    df = pd.DataFrame({"jockey": ["01", None, "02", "01"], "empty": [None] * 4, "n": [1.0, np.nan, 3.0, 4.0]})
+    shared = features._share_strings(df.copy())
+    pd.testing.assert_frame_equal(shared, df)
+    assert shared["jockey"].iloc[0] is shared["jockey"].iloc[3]

@@ -1,0 +1,309 @@
+"""JRA-VAN で新しく使えるようになったデータが、Edge の成績を改善するかを前進検証で比べる。
+
+比べ方は先に固定してある。結果を見てから変えない。
+
+- 対象: 2018 年以降の各年を、その前年までのデータだけで学習したモデルで予測する (``ai.edge.train`` と同じ)
+- 主な指標: 1 着と 3 着内の対数損失。回収率は乱数シードだけで 0.03〜0.05 動くため、参考として併記する
+- 採用の目安: 対数損失の差の 95% 区間 (開催日ごとの再抽出) が、1 着と 3 着内の両方で 0 を下回る
+- 購入条件 (``RULES``) は変えない
+
+特徴量は、対象レースの日付より前の情報と、発走前に公表される情報だけから作る。馬・騎手・調教師・馬主・
+生産者の番号そのものは入れない。
+
+CLI (backend/ で実行。結果は data/jravan/experiments/ に保存する):
+    python scripts/edge_jravan_features.py table base               # KEIBA_EDGE_SINCE の年からの学習用の表
+    python scripts/edge_jravan_features.py extra                    # 追加の特徴量
+    python scripts/edge_jravan_features.py run A --table base
+    python scripts/edge_jravan_features.py run W --table base --groups workout
+    python scripts/edge_jravan_features.py compare A W
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import sqlite3
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ai.edge.data import training_table
+from ai.edge.features import KEYS, _past_mean, _share_strings
+from ai.edge.model import EdgeModel
+from ai.edge.stats import interval
+from ai.edge.train import FIRST_TEST_YEAR, RULES, picks
+from core.logging import configure_logging, get_logger
+from core.paths import db_path, jravan_dir
+from db.session import make_engine
+
+log = get_logger(__name__)
+
+LAST_TEST_YEAR = 2026
+
+
+def home() -> Path:
+    d = jravan_dir() / "experiments"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _read(sql: str, dtypes: dict[str, str] | None = None) -> pd.DataFrame:
+    con = sqlite3.connect(f"file:{jravan_dir() / 'extra.db'}?mode=ro", uri=True, timeout=60)
+    try:
+        chunks = pd.read_sql_query(sql, con, chunksize=300_000)
+        return pd.concat([c.astype(dtypes) if dtypes else _share_strings(c) for c in chunks], ignore_index=True)
+    finally:
+        con.close()
+
+
+# ── 追加の特徴量 ──────────────────────────────────────────────────────────────
+
+
+def _workouts(runs: pd.DataFrame) -> pd.DataFrame:
+    """調教。その日の同じ施設の平均との差で表し、レースの前日までのものだけを使う。"""
+    # 1,200 万行あるので、文字列を数値にして読む
+    w = _read(
+        "SELECT CAST(horse_id AS INTEGER) AS horse, CAST(date AS INTEGER) AS date, kind = 'ウッド' AS wood,"
+        " center * 10 + coalesce(course, 9) AS place, t4, t2, t1 FROM workouts WHERE t4 > 0 AND t1 > 0 AND t2 > 0",
+        {"horse": "int64", "date": "int32", "wood": "int8", "place": "int8", "t4": "int16", "t2": "int16", "t1": "int16"},
+    )
+    g = w.groupby(["date", "wood", "place"], sort=False)
+    for c in ("t4", "t1"):
+        w[f"{c}_rel"] = ((g[c].transform("mean") - w[c]) / 10).clip(-8, 8).astype("float32")  # 正なら速い
+    w["finish"] = ((w["t2"] - 2 * w["t1"]).clip(-40, 40) / 10).astype("float32")  # 最後の 1 ハロンでの加速
+    w = w[["horse", "date", "wood", "t4_rel", "t1_rel", "finish"]]
+    # 1 日に何本も乗ることがあるので、最も速い 1 本にまとめる
+    w = w.sort_values("t4_rel").drop_duplicates(["horse", "date"], keep="last")
+    w = w.sort_values(["horse", "date"]).reset_index(drop=True)
+    g = w.groupby("horse", sort=False)["t4_rel"]
+    n = g.cumcount()
+    w["n"] = (n + 1).astype("int32")
+    w["usual"] = ((g.cumsum() - w["t4_rel"]) / n.where(n > 0)).astype("float32")
+    w["best"] = pd.concat([w["t4_rel"], *(g.shift(i) for i in (1, 2, 3))], axis=1).max(axis=1)
+    w["day"] = pd.to_datetime(w.pop("date").astype(str), format="%Y%m%d")
+    w = w.sort_values("day", kind="stable")
+    r = runs[[*KEYS, "day"]].assign(horse=pd.to_numeric(runs["horse_id"], errors="coerce").fillna(-1).astype("int64"))
+    r = r.sort_values("day", kind="stable")
+    past = w[["horse", "day", "n"]].rename(columns={"n": "n_before"})
+    past["day"] += pd.Timedelta(days=28)
+    before = pd.merge_asof(r, past, on="day", by="horse")["n_before"].fillna(0)
+    del past
+    w["work_day"] = w["day"]
+    last = pd.merge_asof(r, w, on="day", by="horse", allow_exact_matches=False, tolerance=pd.Timedelta(days=21))
+    out = last[KEYS].copy()
+    out["work_days"] = (last["day"] - last["work_day"]).dt.days
+    out["work_t4"], out["work_t1"], out["work_finish"] = last["t4_rel"], last["t1_rel"], last["finish"]
+    out["work_best"], out["work_vs_usual"] = last["best"], last["t4_rel"] - last["usual"]
+    out["work_wood"], out["work_n28"] = last["wood"], (last["n"] - before).clip(lower=0)
+    return out
+
+
+def _mining(runs: pd.DataFrame) -> pd.DataFrame:
+    """JRA-VAN の予想。発走前に公表される。"""
+    out = runs[KEYS].copy()
+    t = _read("SELECT race_id, no, time, error_plus, error_minus FROM mining_time")
+    s = _read("SELECT race_id, no, score FROM mining_score")
+    out = out.merge(t, on=KEYS, how="left").merge(s, on=KEYS, how="left")
+    g = out.groupby("race_id")
+    out["mining_time_gap"] = (out["time"] - g["time"].transform("min")) / 100
+    out["mining_time_rel"] = (out["time"] - g["time"].transform("mean")) / 100
+    out["mining_spread"] = (out["error_plus"] + out["error_minus"]) / 100
+    out["mining_score"] = out["score"] / 10
+    out["mining_score_gap"] = (g["score"].transform("max") - out["score"]) / 10
+    return out[[*KEYS, *(c for c in out.columns if c.startswith("mining_"))]]
+
+
+def _career(runs: pd.DataFrame) -> pd.DataFrame:
+    """獲得賞金、着差、脚質など、過去のレースの記録。"""
+    d = _read(
+        "SELECT race_id, horse_id, bracket, belongs, blinker, prize, bonus, time_diff, style, last4f FROM entry_details"
+    )
+    df = runs[[*KEYS, "horse_id", "day"]].merge(d, on=["race_id", "horse_id"], how="left")
+    prizes = _read("SELECT race_id, prize1 FROM race_details")
+    df = df.merge(prizes, on="race_id", how="left").sort_values(["day", "race_id"], kind="stable")
+    df["earned"] = df["prize"].fillna(0) + df["bonus"].fillna(0)
+    df["time_diff"] = df["time_diff"].clip(-20, 50)
+    h = df.groupby("horse_id", sort=False)
+    out = df[KEYS].copy()
+    starts = h.cumcount()
+    total = h["earned"].cumsum() - df["earned"]
+    out["career_prize"] = np.log1p(total)
+    out["career_prize_per_start"] = np.log1p(total / starts.clip(lower=1))
+    out["race_prize"] = np.log1p(df["prize1"])
+    prev = h["time_diff"].shift(1)
+    out["career_last_diff"] = prev
+    out["career_avg_diff"] = (
+        prev.groupby(df["horse_id"], sort=False).ewm(halflife=2.5, ignore_na=True).mean().reset_index(0, drop=True)
+    )
+    out["career_style"] = h["style"].shift(1)
+    blinker = h["blinker"].shift(1)
+    out["blinker"] = df["blinker"]
+    out["blinker_changed"] = (df["blinker"] - blinker).where(blinker.notna())
+    out["bracket"] = df["bracket"]
+    east = df["race_id"].str[4:6].isin(["01", "02", "03", "04", "05", "06"])  # 札幌〜中山
+    out["away"] = ((df["belongs"] == "1") != east).astype("float32").where(df["belongs"].isin(["1", "2"]))
+    g = out.groupby(df["race_id"])
+    for c in ("career_prize", "career_prize_per_start", "career_avg_diff"):
+        out[f"rel_{c}"] = out[c] - g[c].transform("mean")
+    return out
+
+
+def _bloodline(runs: pd.DataFrame) -> pd.DataFrame:
+    """母父・父系・馬主・生産者が、市場の見積もりをどれだけ上回ってきたか (その日より前の平均)。"""
+    p = _read("SELECT horse_id, a3, a5, a7, breeder_code, owner_code FROM pedigrees")
+    owners = _read("SELECT race_id, horse_id, owner_code AS owner FROM entry_details")
+    df = runs.merge(p.drop(columns="owner_code"), on="horse_id", how="left")
+    df = df.merge(owners, on=["race_id", "horse_id"], how="left")
+    df["surf"] = df["race_id"].str[4:6] + df["surface"].astype(str)
+    out = df[KEYS].copy()
+    for keys, name, prior in (
+        (["a5"], "damsire", 200), (["a3"], "sire_line", 200), (["a5", "surface"], "damsire_surf", 150),
+        (["owner"], "owner", 100), (["breeder_code"], "breeder", 150),
+    ):  # fmt: skip
+        for beat in ("beat_win", "beat_top3"):
+            out[f"{name}_{beat[5:]}"] = _past_mean(df, keys, beat, prior)["mean"].to_numpy()
+    return out
+
+
+GROUPS = {"workout": _workouts, "mining": _mining, "career": _career, "bloodline": _bloodline}
+
+
+def build_extra() -> None:
+    """``table`` で作った中で最も古い年からの表に合わせて作る。"""
+    tables = [pd.read_pickle(x)[[*KEYS, "date", "win", "win_share", "top3", "trio_any"]] for x in home().glob("table-*.pkl")]
+    base = min(tables, key=lambda t: t["date"].min())
+    del tables
+    con = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True, timeout=60)
+    # 地方の成績も馬の履歴に入れる
+    sql = (
+        "SELECT e.race_id, e.post_position AS no, e.horse_id, r.date, r.surface FROM entries e"
+        " JOIN races r USING (race_id) WHERE e.post_position IS NOT NULL AND r.date >= ?"
+    )
+    chunks = pd.read_sql_query(sql, con, params=(base["date"].min(),), chunksize=300_000)
+    runs = pd.concat([_share_strings(c) for c in chunks], ignore_index=True)
+    con.close()
+    beat = base[KEYS].copy()
+    beat["beat_win"], beat["beat_top3"] = base["win"] - base["win_share"], base["top3"] - base["trio_any"]
+    keep = base[KEYS]
+    del base
+    runs["day"] = pd.to_datetime(runs["date"])
+    runs = runs.drop_duplicates(KEYS).merge(beat, on=KEYS, how="left")
+    for name, make in GROUPS.items():
+        wait_for_memory()
+        part = make(runs).merge(keep, on=KEYS)
+        cols = [c for c in part.columns if c not in KEYS]
+        part[cols] = part[cols].astype("float32")
+        part.to_pickle(home() / f"extra-{name}.pkl")
+        log.info("%s: %d 行、欠損 %s", name, len(part), part[cols].isna().mean().round(2).to_dict())
+
+
+# ── 前進検証 ──────────────────────────────────────────────────────────────────
+
+
+def _fold(args: tuple[str, tuple[str, ...], int, str, int]) -> pd.DataFrame:
+    table, groups, year, variant, seeds = args
+    df = pd.read_pickle(home() / f"table-{table}.pkl")
+    df = df[df["year"] <= year]
+    for g in groups:
+        df = df.merge(pd.read_pickle(home() / f"extra-{g}.pkl"), on=KEYS, how="left")
+    test = df[df["year"] == year].reset_index(drop=True)
+    model = EdgeModel.fit(df[df["year"] < year].reset_index(drop=True), variant, threads=6, seeds=seeds)
+    del df
+    pred = model.predict(test)
+    return pred.assign(**{c: test[c] for c in ("date", "year", "pay_win", "pay_place", "win", "top3")})
+
+
+def _available_gb() -> float:
+    """すぐに使える物理メモリ。"""
+    status = (ctypes.c_ulonglong * 8)()  # MEMORYSTATUSEX。先頭の 8 バイトに構造体の長さが入る
+    status[0] = ctypes.sizeof(status)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+    return status[2] / 1e9
+
+
+def wait_for_memory(needed: float = 3.0) -> None:
+    """ほかのアプリの邪魔をしないよう、空きが増えるまで待つ。"""
+    waited = False
+    while _available_gb() < needed:
+        if not waited:
+            log.info("空きメモリ %.1f GB。%.1f GB になるまで待ちます", _available_gb(), needed)
+        waited = True
+        time.sleep(30)
+
+
+def run(arm: str, table: str, groups: tuple[str, ...], variant: str, seeds: int) -> None:
+    jobs = [(table, groups, y, variant, seeds) for y in range(FIRST_TEST_YEAR, LAST_TEST_YEAR + 1)]
+    parts = []
+    for job in jobs:  # 1 年ごとに保存し、途中で止めても続きから始める
+        path = home() / f"fold-{arm}-{job[2]}.pkl"
+        if not path.exists():
+            wait_for_memory()
+            with ProcessPoolExecutor(1) as ex:
+                ex.submit(_fold, job).result().to_pickle(path)
+            log.info("%s %d", arm, job[2])
+        parts.append(path)
+    pd.concat([pd.read_pickle(x) for x in parts], ignore_index=True).to_pickle(home() / f"pred-{arm}.pkl")
+
+
+def _losses(p: pd.DataFrame) -> pd.DataFrame:
+    """開催日ごとの対数損失の合計と件数。"""
+    top3 = -(p["top3"] * np.log(p["p_top3"]) + (1 - p["top3"]) * np.log(1 - p["p_top3"]))
+    won = p["win"] > 0
+    win = -np.log(p.loc[won, "p_win"])
+    return pd.DataFrame({
+        "win": win.groupby(p.loc[won, "date"]).sum(), "n_win": won.groupby(p["date"]).sum(),
+        "top3": top3.groupby(p["date"]).sum(), "n_top3": top3.groupby(p["date"]).size(),
+    })  # fmt: skip
+
+
+def compare(arms: list[str]) -> None:
+    preds = {a: pd.read_pickle(home() / f"pred-{a}.pkl") for a in arms}
+    common = set.intersection(*(set(p["race_id"]) for p in preds.values()))
+    preds = {a: p[p["race_id"].isin(common)] for a, p in preds.items()}
+    base = _losses(preds[arms[0]])
+    idx = np.random.default_rng(0).integers(0, len(base), (4000, len(base)))
+    print(f"{len(common)} レース")
+    for a, p in preds.items():
+        mine, line = _losses(p), f"{a:12s}"
+        for k in ("win", "top3"):
+            d, n = (mine[k] - base[k]).to_numpy(), base[f"n_{k}"].to_numpy()
+            low, high = np.percentile(d[idx].sum(1) / n[idx].sum(1), [2.5, 97.5]) * 1e5
+            line += f" | {k} {mine[k].sum() / n.sum():.5f} 差 {d.sum() / n.sum() * 1e5:+6.1f}e-5 [{low:+.1f}, {high:+.1f}]"
+        for bet in RULES:
+            q = p[picks(p, bet)]
+            line += f" | {bet} {len(q)} 点 {q[f'pay_{bet}'].mean():.3f} {interval(q, f'pay_{bet}')}"
+        print(line)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("table").add_argument("name")
+    sub.add_parser("extra")
+    r = sub.add_parser("run")
+    r.add_argument("arm")
+    r.add_argument("--table", default="base")
+    r.add_argument("--groups", default="")
+    r.add_argument("--variant", default="full")
+    r.add_argument("--seeds", type=int, default=2)
+    sub.add_parser("compare").add_argument("arms", nargs="+")
+    args = parser.parse_args()
+    configure_logging()
+    if args.command == "table":
+        df = training_table(make_engine(db_path()))
+        df = df.astype(dict.fromkeys(df.select_dtypes("float64").columns, "float32"))
+        df.to_pickle(home() / f"table-{args.name}.pkl")
+        log.info("%s: %d レース、%d 頭、%s から", args.name, df["race_id"].nunique(), len(df), df["date"].min())
+    elif args.command == "extra":
+        build_extra()
+    elif args.command == "run":
+        run(args.arm, args.table, tuple(g for g in args.groups.split(",") if g), args.variant, args.seeds)
+    else:
+        compare(args.arms)
+
+
+if __name__ == "__main__":
+    main()

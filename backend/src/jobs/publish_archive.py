@@ -30,7 +30,7 @@ from db.session import session_scope
 log = get_logger(__name__)
 
 # 送る API (races、edge、horses) の応答の形を変えたら 1 増やす。全件を送り直す
-_FORMAT = 1
+_FORMAT = 2
 _CHUNK_BYTES = 900_000  # D1 に渡せる 1 つの値の上限 (2MB) に余裕を持たせる
 _BUCKETS_PER_QUERY = 50
 

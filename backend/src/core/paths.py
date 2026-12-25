@@ -39,8 +39,34 @@ def raw_path(yyyy: str, mm: str, filename: str) -> Path:
     return p / filename
 
 
+def db_dir() -> Path:
+    """keiba.db と odds.db、そこから計算したキャッシュの場所。
+
+    JRA-VAN から作ったデータベース (``data/jravan/``) があればそれを使い、無ければ ``data/`` を使う。
+    netkeiba から作った以前のデータベースを使うときは ``KEIBA_DB_DIR`` に ``data/`` の場所を指定する。
+    モデルと設定は ``data_dir()`` に置いて共用する。
+    """
+    env_val = os.getenv("KEIBA_DB_DIR", "")
+    if env_val:
+        d = Path(env_val)
+    else:
+        d = jravan_dir() if (jravan_dir() / "keiba.db").exists() else data_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def jravan_dir() -> Path:
+    """JRA-VAN のデータから作るデータベースの場所。解約時は中身をすべて削除する。"""
+    return data_dir() / "jravan"
+
+
+def uses_jravan() -> bool:
+    """予想と画面が、JRA-VAN のデータから作ったデータベースを読んでいるか。"""
+    return db_dir().resolve() == jravan_dir().resolve()
+
+
 def db_path() -> Path:
-    return data_dir() / "keiba.db"
+    return db_dir() / "keiba.db"
 
 
 def odds_db_path() -> Path:
@@ -51,4 +77,4 @@ def odds_db_path() -> Path:
     race/entry data. See db/odds_db.py.
     """
     env_val = os.getenv("KEIBA_ODDS_DB", "")
-    return Path(env_val) if env_val else data_dir() / "odds.db"
+    return Path(env_val) if env_val else db_dir() / "odds.db"

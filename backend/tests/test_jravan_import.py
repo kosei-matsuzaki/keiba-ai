@@ -1,0 +1,381 @@
+"""JRA-VAN のレコードから keiba.db・odds.db を作る処理と、開催日の更新。レコードは仕様書の位置に値を置いて作る。"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from sqlalchemy import select, text
+
+from db import jravan_extra
+from db.base import Base
+from db.jravan_db import make_jravan_engine
+from db.jravan_import import import_announcements, import_kind, import_live
+from db.jravan_raw_db import make_raw_engine, save_file
+from db.jravan_records import (
+    margin,
+    parse_entry,
+    parse_odds,
+    parse_payouts,
+    parse_race,
+    race_id,
+)
+from db.models.bet_record import BetRecord
+from db.models.entry import Entry
+from db.models.payout import Payout
+from db.models.race import Race
+from db.odds_db import RaceOdds, decompress_odds, init_odds_db, make_odds_engine, odds_session_scope
+from db.session import make_engine, session_scope
+from jobs import build_jravan_db as build
+from jobs import jravan_raceday as raceday
+from jobs import jravan_update
+from scraper.jvlink import ALL_ODDS, JVLink, race_key
+from tests.test_jravan import FakeCom
+from tests.test_jravan_history import FakeCom as StoredCom
+
+DAY = "2026-12-20"
+RID = "202606050811"
+KEY = "2026122006050811"
+POST = datetime(2026, 12, 20, 15, 40)
+
+
+def rec(kind: str, division: str, size: int, fields: dict[int, str], key: str = KEY, made: str = "20261220") -> bytes:
+    out = bytearray(b" " * (size - 2) + b"\r\n")
+    for pos, value in {1: kind + division + made + key, **fields}.items():
+        raw = value.encode("cp932")
+        out[pos - 1 : pos - 1 + len(raw)] = raw
+    assert len(out) == size
+    return bytes(out)
+
+
+def ra(division: str = "7", key: str = KEY, made: str = "20261220", **fields: str) -> bytes:
+    base = {33: "有馬記念", 612: "071", 615: "A", 617: "13", 635: "999", 698: "2500", 706: "17",
+            874: "1540", 882: "16", 884: "15", 888: "121"}  # fmt: skip
+    return rec("RA", division, 1272, base | {int(k[1:]): v for k, v in fields.items()}, key, made)
+
+
+def se(horse: str, no: str, finish: str = "00", division: str = "7", key: str = KEY, **fields: str) -> bytes:
+    base = {29: no, 31: horse, 41: "テスト", 79: "1", 83: "05", 86: "01073", 91: "調教師", 289: "580",
+            297: "00660", 307: "騎手", 325: "480+004", 335: finish, 339: "2321", 343: " 12", 352: "01020304",
+            360: "0025", 364: "01", 391: "345"}  # fmt: skip
+    return rec("SE", division, 555, base | {int(k[1:]): v for k, v in fields.items()}, key)
+
+
+def hr(key: str = KEY) -> bytes:
+    return rec("HR", "7", 719, {
+        103: "03" + "000000250" + "01", 142: "03" + "000000110" + "01", 155: "05" + "000000180" + "03",
+        454: "0305" + "000001230" + "004", 604: "030501" + "000009870" + "0021",
+    }, key)  # fmt: skip
+
+
+def o1(division: str = "1", win: str = "0025", stamp: str = "12201230") -> bytes:
+    return rec("O1", division, 962, {
+        28: stamp, 44: "01" + win + "01" + "02----  " + "03000003", 268: "01" + "00110015" + "01",
+        604: "12" + "00350" + "02",
+    })  # fmt: skip
+
+
+@pytest.fixture
+def dbs(tmp_path):
+    engine, odds = make_engine(tmp_path / "keiba.db"), make_odds_engine(tmp_path / "odds.db")
+    Base.metadata.create_all(engine)
+    init_odds_db(odds)
+    return engine, odds
+
+
+def test_race_matches_the_notation_of_the_existing_database():
+    r = parse_race(ra())
+    assert r == {
+        "race_id": RID, "date": DAY, "course": "中山", "surface": "芝", "distance": 2500, "weather": "晴",
+        "track_condition": "稍重", "race_class": "G1", "n_runners": 16, "name": "第71回有馬記念(GI)",
+        "post_time": "2026-12-20T15:40:00+09:00",
+    }  # fmt: skip
+    dirt = parse_race(ra(f706="24", f888="012", f615=" ", f635="005", f33="　" * 30))
+    assert (dirt["surface"], dirt["weather"], dirt["track_condition"]) == ("ダ", None, "稍重")
+    assert (dirt["race_class"], dirt["name"]) == ("1勝クラス", "3歳以上1勝クラス")
+    jump = parse_race(ra(f706="54", f615="F", f33="中山大障害" + "　" * 20))
+    assert (jump["surface"], jump["race_class"], jump["name"]) == ("障", "G1", "第71回中山大障害(JGI)")
+
+
+def test_old_condition_races_keep_their_name_but_get_a_class():
+    old = parse_race(ra(key="2018122206050811", f615=" ", f635="010", f33="　" * 30))
+    assert (old["race_class"], old["name"]) == ("2勝クラス", "3歳以上1000万下")
+
+
+def test_local_race_id_uses_the_date():
+    assert race_id(ra(key="2026122044180811")) == "202644122011"
+
+
+def test_entry():
+    e = parse_entry(se("2021105519", "03", "02"))
+    assert (e["race_id"], e["horse_id"], e["post_position"]) == (RID, "2021105519", 3)
+    assert (e["jockey_id"], e["trainer_id"], e["weight_carried"], e["age"], e["sex"]) == ("00660", "01073", 58.0, 5, "牡")
+    assert (e["horse_weight"], e["horse_weight_diff"], e["odds_win"], e["popularity"]) == (480, 4, 2.5, 1)
+    assert (e["finish_position"], e["finish_time"], e["margin"], e["agari_3f"], e["passing"]) == (2, 152.1, "1/2", 34.5, "1-2-3-4")
+
+
+def test_entry_before_the_race_and_scratched():
+    e = parse_entry(se("2021105519", "00", f325="       ", f339="0000", f343="   ", f352="00000000", f360="0000", f364="00", f391="000"))
+    blank = ("post_position", "horse_weight", "horse_weight_diff", "odds_win", "popularity", "finish_position",
+             "finish_time", "margin", "agari_3f", "passing")  # fmt: skip
+    assert all(e[c] is None for c in blank)
+    assert parse_entry(se("2021105519", "01", f325="999 999"))["horse_weight"] is None
+    assert parse_entry(se("2021105519", "01", f325="470    "))["horse_weight_diff"] == 0  # 初出走
+    assert parse_entry(se("2021105519", "01", f325="470-012"))["horse_weight_diff"] == -12
+
+
+def test_age_before_2001_is_converted():
+    assert parse_entry(se("1996105519", "01", key="2000122406050809"))["age"] == 4
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [("   ", None), (" 34", "3/4"), ("1  ", "1"), ("112", "1.1/2"), ("K  ", "クビ"), ("T  ", "大"), ("Z  ", "10")],
+)
+def test_margin(code, expected):
+    assert margin(code) == expected
+
+
+def test_payouts_include_ties_and_order():
+    rows = {(p["bet_type"], p["combo"]): (p["amount"], p["popularity"]) for p in parse_payouts(hr())}
+    assert rows == {
+        ("単勝", "3"): (250, 1), ("複勝", "3"): (110, 1), ("複勝", "5"): (180, 3),
+        ("馬単", "3→5"): (1230, 4), ("三連単", "3→5→1"): (9870, 21),
+    }  # fmt: skip
+
+
+def test_odds_skip_scratched_and_unsold():
+    assert parse_odds(o1()) == {
+        "単勝": {"1": [2.5, 0.0, 1]}, "複勝": {"1": [1.1, 1.5, 1]}, "枠連": {"1-2": [35.0, 0.0, 2]},
+    }  # fmt: skip
+
+
+def test_import_results(dbs):
+    engine, odds = dbs
+    import_kind(engine, odds, "RA", [ra()])
+    n = import_kind(engine, odds, "SE", [se("2021105519", "03", "01"), se("2021105520", "05", "02"), se("2021105521", "01", key="2026122006050812")])
+    assert n == 2  # レースの無い出走馬は入れない
+    import_kind(engine, odds, "HR", [hr()])
+    import_kind(engine, odds, "HR", [hr()])  # 2 回渡しても増えない
+    with session_scope(engine) as s:
+        race = s.get(Race, RID)
+        assert (race.payout_win, race.payout_place) == (250, '{"1": 110, "2": 180}')
+        assert len(s.scalars(select(Payout)).all()) == 5
+        assert s.scalars(select(Entry.finish_position).order_by(Entry.post_position)).all() == [1, 2]
+
+
+def test_live_records_do_not_erase_and_drop_withdrawn_horses(dbs):
+    engine, odds = dbs
+    import_live(engine, odds, [ra("1"), se("2021105519", "00", division="1"), se("2021105520", "00", division="1")])
+    counts = import_live(engine, odds, [ra("2", f888="000"), se("2021105519", "03", division="2")])
+    assert counts["removed"] == 1
+    with session_scope(engine) as s:
+        assert s.scalars(select(Entry.horse_id)).all() == ["2021105519"]
+        assert s.get(Race, RID).weather == "晴"  # 未発表の値では上書きしない
+
+
+def test_cancelled_day_is_removed_but_the_rescheduled_one_stays(dbs):
+    engine, odds = dbs
+    later = "2026122206050811"
+    import_kind(engine, odds, "RA", [ra(), ra("9"), ra(key=later)])
+    with session_scope(engine) as s:
+        assert s.scalars(select(Race.date)).all() == ["2026-12-22"]
+
+
+def test_overseas_races_are_not_imported(dbs):
+    engine, odds = dbs
+    assert import_kind(engine, odds, "RA", [ra("B", key="20261220A6000004")]) == 0
+
+
+def test_live_odds_never_replace_confirmed_ones(dbs):
+    engine, odds = dbs
+
+    def stored() -> tuple:
+        with odds_session_scope(odds) as s:
+            row = s.get(RaceOdds, (RID, "単勝"))
+            return row.is_confirmed, row.official_datetime, decompress_odds(row.data)["1"][0]
+
+    import_kind(engine, odds, "O1", [o1()])
+    assert stored() == (0, "2026-12-20 12:30:00", 2.5)
+    import_kind(engine, odds, "O1", [o1(win="0031", stamp="12201240")])
+    assert stored() == (0, "2026-12-20 12:40:00", 3.1)
+    import_kind(engine, odds, "O1", [o1("5", win="0028", stamp="00000000")])
+    import_kind(engine, odds, "O1", [o1(win="0099")])
+    assert stored() == (1, None, 2.8)
+
+
+def test_weights_and_track_conditions(dbs):
+    engine, odds = dbs
+    import_live(engine, odds, [ra("2", f888="000"), se("2021105519", "03", division="2", f325="       ")])
+    weights = rec("WH", "1", 847, {28: "12201430", 36: "03" + "　" * 18 + "486-002"})
+    first = rec("WE", "1", 42, {28: "12200600", 34: "1210"}, key="20261220060508")
+    second = rec("WE", "1", 42, {28: "12201200", 34: "3042"}, key="20261220060508")
+    import_announcements(engine, [second, weights, first])
+    with session_scope(engine) as s:
+        e = s.scalars(select(Entry)).one()
+        assert (e.horse_weight, e.horse_weight_diff) == (486, -2)
+        race = s.get(Race, RID)
+        assert (race.weather, race.track_condition) == ("曇", "不良")
+
+
+def test_build_uses_the_newest_file_and_can_be_repeated(tmp_path):
+    raw = make_raw_engine(tmp_path / "raw.db")
+    with odds_session_scope(raw) as s:
+        # 名前の順では後になるが、作成は先
+        save_file(s, "RACE", "RAVM2026129920261221000000.jvd", [ra(f698="2400")])
+        save_file(s, "RACE", "RASW2026122020261229000000.jvd", [ra()])
+        save_file(s, "RACE", "SEVM2026129920261221000000.jvd", [se("2021105519", "03", "01")])
+        save_file(s, "RACE", "HRVM2026129920261221000000.jvd", [hr()])
+        save_file(s, "RACE", "O1VM2026129920261221000000.jvd", [o1("5")])
+        save_file(s, "RACE", "RAVM2014129920150101000000.jvd", [ra(key="2014122006050811")])
+    out = tmp_path / "out"
+    kinds = (*build.ROW_KINDS, *build.ODDS_KINDS)
+    for _ in range(2):
+        build.migrate(out)
+        build.build(tmp_path / "raw.db", out, kinds, since=2015, workers=1)
+    con = sqlite3.connect(out / "keiba.db")
+    assert con.execute("SELECT race_id, distance, payout_win FROM races").fetchall() == [(RID, 2500, 250)]
+    assert con.execute("SELECT count(*) FROM payouts").fetchone() == (5,)
+    con.close()
+
+
+def test_update_applies_only_new_files_and_retries_after_a_failure(tmp_path, monkeypatch):
+    raw, out = tmp_path / "raw.db", tmp_path / "out"
+    monkeypatch.setattr("scraper.jvlink._DOWNLOADING_WAIT", 0)
+    monkeypatch.setattr(jravan_update, "SPECS", ("RACE",))
+    with odds_session_scope(make_raw_engine(raw)) as s:
+        save_file(s, "RACE", "RAVM2026129920261221000000.jvd", [ra(f698="2400")])
+        s.execute(text("UPDATE raw_files SET fetched_at = '2026-01-01T00:00:00+00:00'"))
+    com = StoredCom([("RASW2026122020261229000000.jvd", [ra()])])
+
+    def courses() -> list:
+        with sqlite3.connect(out / "keiba.db") as con:
+            return con.execute("SELECT race_id, distance FROM races").fetchall()
+
+    with monkeypatch.context() as m:
+        m.setattr(jravan_update, "build", lambda *a, **k: pytest.fail("途中で失敗"))
+        with pytest.raises(pytest.fail.Exception):
+            jravan_update.update(lambda: JVLink(com), raw, out)
+    assert not (out / "updated-at.txt").exists()
+    before = datetime.now(UTC) - timedelta(minutes=1)
+    (out / "updated-at.txt").write_text(before.isoformat(), encoding="utf-8")
+    assert jravan_update.update(lambda: JVLink(com), raw, out) == 0  # 前回取得した分は取得し直さない
+    assert courses() == [(RID, 2500)]  # 反映はする
+    first_day = com.opens[-1][1]
+    assert first_day == f"{date.today() - timedelta(days=7):%Y%m%d}000000"
+    assert datetime.fromisoformat((out / "updated-at.txt").read_text(encoding="utf-8")) > before
+
+
+def test_copy_user_data_keeps_existing_rows(tmp_path):
+    for name in ("old", "new"):
+        build.migrate(tmp_path / name)
+    old, new = tmp_path / "old/keiba.db", tmp_path / "new/keiba.db"
+    race = "INSERT INTO races (race_id, date, course, surface, distance) VALUES (?, '2026-12-20', '中山', '芝', 2500)"
+    bet = "INSERT INTO bet_records (id, created_at, race_id, bet_type, combo, stake, source) VALUES (?, '', ?, '単勝', '3', ?, 'manual')"
+    with sqlite3.connect(old) as con:
+        con.executemany(race, [(RID,), ("202606050812",)])
+        con.executemany(bet, [(1, RID, 100), (2, RID, 200), (3, "202606050812", 300)])
+    with sqlite3.connect(new) as con:
+        con.execute(race, (RID,))
+        con.execute(bet, (1, RID, 999))
+    assert build.copy_user_data(old, new)["bet_records"] == 1
+    rows = sqlite3.connect(new).execute("SELECT id, stake FROM bet_records ORDER BY id").fetchall()
+    assert rows == [(1, 999), (2, 200)]  # 新しい DB に無いレースの記録は写さない
+
+
+def test_extra_tables(tmp_path):
+    con = jravan_extra.connect(tmp_path / "extra.db")
+    slope = bytearray(b" " * 58 + b"\r\n")
+    slope[:58] = b"HC120261220" + b"1" + b"20261216" + b"0612" + b"2021105519" + b"0531138" + b"0393134" + b"0259131" + b"128"
+    assert jravan_extra.store(con, [bytes(slope)]) == 1
+    row = con.execute("SELECT horse_id, date, kind, t4, t3, t2, t1 FROM workouts").fetchone()
+    assert row == ("2021105519", "20261216", "坂路", 531, 393, 259, 128)
+    assert jravan_extra.store(con, [ra(f891="123109", f976="345"), ra(key="2026122006050812")]) == 2
+    assert con.execute("SELECT laps, last3f, track_code FROM race_details").fetchone() == ("123,109", 345, 17)
+    assert jravan_extra.store(con, [se("2021105519", "03", "01", f532="-001", f553="2")]) == 1
+    assert con.execute("SELECT time_diff, style, corner4 FROM entry_details").fetchone() == (-1, 2, 4)
+    mining = rec("DM", "7", 303, {28: "1500", 32: "03" + "23150" + "0050" + "0060"})
+    assert jravan_extra.store(con, [mining]) == 1
+    assert con.execute("SELECT no, time, error_plus, error_minus FROM mining_time").fetchone() == (3, 15150, 50, 60)
+    con.close()
+
+
+# ── 開催日の更新 ──────────────────────────────────────────────────────────────
+
+
+def _live_odds(division: str = "1") -> list[bytes]:
+    return [o1(division)]
+
+
+def test_raceday_updates_lineups_odds_and_settles(dbs, tmp_path):
+    engine, odds = dbs
+    lineup = [ra("2", f888="000"), se("2021105519", "03", division="2"), se("2021105520", "05", division="2")]
+    com = FakeCom({("0B15", "20261220"): lineup, (ALL_ODDS, race_key(RID, DAY)): _live_odds()})
+    store = make_jravan_engine(tmp_path / "jravan.db")
+    run = raceday.RaceDay(lambda: JVLink(com), engine, odds, store, [DAY])
+
+    def odds_calls() -> int:
+        return sum(spec == ALL_ODDS for spec, _ in com.calls)
+
+    assert run.tick(POST - timedelta(minutes=60))
+    assert run.tick(POST - timedelta(minutes=50))
+    assert odds_calls() == 1  # 発走 10 分前までは 20 分おき
+    assert run.tick(POST - timedelta(minutes=10))
+    assert run.tick(POST - timedelta(minutes=9))
+    assert odds_calls() == 3
+    with session_scope(engine) as s:
+        s.add(BetRecord(created_at="2026-12-20T15:00:00", race_id=RID, bet_type="単勝", combo="3", stake=100, source="manual"))
+    com.answers[ALL_ODDS, race_key(RID, DAY)] = _live_odds("4")
+    assert run.tick(POST + timedelta(minutes=2))
+    com.answers["0B15", "20261220"] = [ra(), se("2021105519", "03", "01"), se("2021105520", "05", "02"), hr()]
+    assert run.tick(POST + timedelta(minutes=20))
+    assert odds_calls() == 4  # 最終オッズのあとは取得しない
+    with session_scope(engine) as s:
+        assert s.scalars(select(BetRecord.payout)).one() == 250
+    assert not run.tick(POST + timedelta(minutes=61))
+
+
+def test_raceday_reads_odds_the_evening_before(dbs, tmp_path):
+    engine, odds = dbs
+    import_live(engine, odds, [ra("2", f888="000"), se("2021105519", "03", division="2")])
+    com = FakeCom({(ALL_ODDS, race_key(RID, DAY)): _live_odds()})
+    run = raceday.RaceDay(lambda: JVLink(com), engine, odds, make_jravan_engine(tmp_path / "jravan.db"), [DAY])
+    eve = datetime(2026, 12, 19, 17, 0)
+    run.refresh_odds(eve, [])
+    assert com.calls == []  # 前日発売の前
+    run.refresh_odds(eve.replace(hour=20), ["202606050812"])
+    assert com.calls == []  # 指定したレースだけ
+    run.refresh_odds(eve.replace(hour=20), [])
+    assert com.calls == [(ALL_ODDS, race_key(RID, DAY))]
+    with odds_session_scope(odds) as s:
+        assert s.scalars(select(RaceOdds.is_confirmed)).first() == 0
+
+
+def test_raceday_writes_only_changes(dbs, tmp_path, monkeypatch):
+    engine, odds = dbs
+    com = FakeCom({("0B15", "20261220"): [ra("2"), se("2021105519", "03", division="2")]})
+    run = raceday.RaceDay(lambda: JVLink(com), engine, odds, make_jravan_engine(tmp_path / "jravan.db"), [DAY])
+    calls = []
+    monkeypatch.setattr(raceday, "import_live", lambda *a: calls.append(len(a[2])) or import_live(*a))
+    run.refresh([DAY])
+    run.refresh([DAY])
+    com.answers["0B15", "20261220"] = [ra("2"), se("2021105519", "03", division="2", f297="00666")]
+    run.refresh([DAY])
+    com.answers["0B15", "20261220"] = [ra("2"), se("2021105519", "03", division="2")]  # 元に戻った
+    run.refresh([DAY])
+    assert calls == [2, 1, 1]
+    with session_scope(engine) as s:
+        assert s.scalars(select(Entry.jockey_id)).one() == "00660"
+
+
+def test_catch_up_fetches_missing_confirmed_odds(dbs, tmp_path):
+    engine, odds = dbs
+    com = FakeCom({
+        ("0B12", "20261220"): [ra(), se("2021105519", "03", "01"), hr()],
+        (ALL_ODDS, race_key(RID, DAY)): _live_odds("5"),
+    })  # fmt: skip
+    run = raceday.RaceDay(lambda: JVLink(com), engine, odds, make_jravan_engine(tmp_path / "jravan.db"), [DAY])
+    run.catch_up(date(2026, 12, 22))
+    with odds.connect() as con:
+        assert con.execute(text("SELECT count(*) FROM race_odds WHERE is_confirmed = 1")).scalar() == 3

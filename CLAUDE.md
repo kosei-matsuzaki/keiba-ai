@@ -1,6 +1,6 @@
 # KEIBA AI
 
-netkeiba のデータと予想モデル Edge (`backend/src/ai/edge`、LightGBM) で競馬を予想する個人研究用ツール。FastAPI (`backend/`) と React の管理画面 (`frontend/`)、外出先から見るための公開用サーバー (`cloud/`、Cloudflare Worker) からなる。概要は [README.md](README.md)、仕様と設計は [docs/README.md](docs/README.md) から辿る。
+JRA-VAN のデータと予想モデル Edge (`backend/src/ai/edge`、LightGBM) で競馬を予想する個人研究用ツール。FastAPI (`backend/`) と React の管理画面 (`frontend/`)、外出先から見るための公開用サーバー (`cloud/`、Cloudflare Worker) からなる。概要は [README.md](README.md)、仕様と設計は [docs/README.md](docs/README.md) から辿る。
 
 ## コマンド
 
@@ -38,7 +38,10 @@ cd cloud && pnpm test
 - スクレイピングのループでは `scraper/stop_flag.py` の `is_stopped()` を毎回見る。見ないと UI からも `KEIBA_SCRAPER_STOP=1` でも止められない
 - `race_id` や `horse_id` などの ID は文字列で扱う
 - `races` には地方の交流重賞も入っている。対象のレースを選ぶクエリには `is_central_race()` (`db/models/race.py`) を付ける。付けないと学習・評価・画面に地方が混ざり、エラーは出ない
-- JRA-VAN のデータは `data/jravan.db` に分けて保存し、`keiba.db`・`odds.db` に混ぜない。解約時に全データの削除が必要なため。無料体験中に取得してよいのは直近 1 年分までで、それより前の一括取得は行わない ([docs/jra-van-migration.md](docs/jra-van-migration.md))
+- 予想と画面が読むのは `data/jravan/` の DB で、`data/keiba.db`・`data/odds.db` は netkeiba から作った以前のもの (更新停止)。切り替えは `KEIBA_DB_DIR`。解約時に JRA-VAN の全データを削除するため、`data/jravan/`・`data/jravan.db`・`data/jravan_raw.db` 以外に JRA-VAN のデータを保存しない ([docs/jra-van-migration.md](docs/jra-van-migration.md))
+- netkeiba からの取得は 2026-12-25 に停止した。再開しない
+- JRA-VAN のデータを見てよいのは契約者本人だけ。公開用に閲覧用パスワードがある間は `jobs/publish.py` で送信しない
+- `jravan_raw.db` を取得中に長く読まない (集計など)。書き込みが待ちきれずに取得が止まる
 - `payouts.combo` は `1 - 10` のように空白が入り、買い目は `1-10` と書く。突き合わせるときは必ず `core.bet_types.normalize_combo` を通す。通さないと連系が全部外れになる
 
 ### モデル

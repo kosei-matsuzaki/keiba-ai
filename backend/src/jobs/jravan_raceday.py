@@ -1,0 +1,287 @@
+"""開催日の自動更新 (JRA-VAN)。出馬表・馬体重・馬場・オッズ・結果を取得し、予想に使うデータを最新にする。
+
+起動すると、直近 1 週間の結果と先の開催の出馬表を取り込み、当日は最終レースの結果が出るまで動き続ける。
+
+- 1 分おき: 出馬表の変更、馬体重、天候と馬場状態、結果
+- 発走 10 分前から最終オッズまで 1 分おき: 全券種のオッズ。それより前は 20 分おき
+- 前日の 18 時から 1 時間おき: 翌日のレースのオッズ (前日発売)
+
+予想は画面を開いた時点のオッズで計算するため、ここでは計算しない。受け取ったオッズは変換せずに
+``data/jravan.db`` にも保存し、締切直前の変動の検証に使う。
+
+書き込み先は ``data/jravan/`` の ``keiba.db`` と ``odds.db``。停止するには Ctrl-C を使う。
+``KEIBA_SCRAPER_STOP=1`` なら実行しない。
+
+CLI:
+    python -m jobs.jravan_raceday                               # 今日
+    python -m jobs.jravan_raceday --dates 2026-12-26,2026-12-27 # 指定した日が終わるまで動く
+    python -m jobs.jravan_raceday --once                        # 取り込みを 1 回だけ行う
+    python -m jobs.jravan_raceday --once --races 202606050811   # オッズは指定したレースだけにする
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import Engine, select, text
+
+from core.logging import configure_logging, get_logger
+from core.paths import db_path
+from core.power import keep_awake
+from db.jravan_db import make_jravan_engine, save_live
+from db.jravan_import import import_announcements, import_kind, import_live
+from db.jravan_records import kind, race_date
+from db.models.race import Race, is_central_race
+from db.odds_db import init_odds_db, make_odds_engine, odds_session_scope
+from db.session import make_engine, session_scope
+from jobs.fetch_jravan_odds import _Watchdog
+from jobs.record_jravan_odds import is_final, post_times, supervise
+from scraper import stop_flag
+from scraper.jvlink import ALL_ODDS, JVLink, JVLinkError, JVLinkUnavailable, race_key
+from services.bet_settlement import settle_all_pending
+
+log = get_logger(__name__)
+
+LINEUPS, WEIGHTS, CHANGES, RESULTS = "0B15", "0B11", "0B14", "0B12"
+_REFRESH = timedelta(minutes=1)
+_IDLE_REFRESH = timedelta(minutes=30)  # 開催の時間帯の外
+_NEAR = timedelta(minutes=10)
+_NEAR_INTERVAL = timedelta(minutes=1)
+_FAR_INTERVAL = timedelta(minutes=20)
+_EVE_INTERVAL = timedelta(hours=1)
+_EVE_HOUR = 18  # 前日発売のオッズを読み始める時刻
+_AFTER_LAST = timedelta(minutes=60)  # 最終レースの結果を待つ時間
+_ACTIVE_BEFORE = timedelta(hours=2)
+_PAST_DAYS = 7  # 速報の提供期間は 1 週間
+_AHEAD_DAYS = 3
+_POLL_SECONDS = 2.0
+_HANG_SECONDS = 60.0
+
+
+class RaceDay:
+    def __init__(
+        self, connect: Callable[[], JVLink], engine: Engine, odds_engine: Engine, store: Engine, dates: list[str]
+    ) -> None:
+        self._connect, self._engine, self._odds_engine, self._store = connect, engine, odds_engine, store
+        self.dates = dates
+        self._link: JVLink | None = None
+        self._refreshed = datetime.min
+        self._odds_at: dict[str, datetime] = {}
+        self._done: set[str] = set()
+        self._last: dict[tuple[str, str], set[bytes]] = {}  # 前回と同じレコードは書き込まない
+        self.posts: dict[str, datetime] = {}
+
+    def _fetch(self, dataspec: str, key: str) -> list[bytes]:
+        try:
+            with _Watchdog(_HANG_SECONDS):
+                self._link = self._link or self._connect()
+                return self._link.fetch(dataspec, key)
+        except JVLinkError as e:
+            log.warning("%s %s: %s。次の回に取得し直します", dataspec, key, e)
+            self._link = None
+            return []
+
+    def _changed(self, dataspec: str, day: str) -> list[bytes]:
+        """1 日分のうち前回から変わったレコード。
+
+        出走馬は、変わったレースの全頭をまとめて返す (取り消された馬の判定に使う)。
+        """
+        key = (dataspec, day.replace("-", ""))
+        records = self._fetch(*key)
+        if not records:
+            return []
+        before, self._last[key] = self._last.get(key, set()), set(records)
+        new = {r[:3] + r[11:27] for r in records if r not in before}
+        return [r for r in records if r[:3] + r[11:27] in new]
+
+    def refresh(self, dates: list[str]) -> None:
+        """出馬表、馬体重、馬場、結果。結果が出たレースは購入記録も確定する。"""
+        settled = False
+        for day in dates:
+            records = self._changed(LINEUPS, day)
+            if records:
+                counts = import_live(self._engine, self._odds_engine, records)
+                settled |= counts["HR"] > 0
+                log.info("%s 出馬表・結果: %s", day, dict(counts))
+            notes = self._changed(WEIGHTS, day) + self._changed(CHANGES, day)
+            if notes:
+                import_announcements(self._engine, notes)
+                log.info("%s 馬体重・馬場: %d 件", day, len(notes))
+        if settled:
+            self._settle()
+        self.posts = post_times(self._engine, self.dates)
+
+    def _settle(self) -> None:
+        with session_scope(self._engine) as s:
+            if n := settle_all_pending(s):
+                log.info("購入記録 %d 件を確定しました", n)
+
+    def catch_up(self, today: date) -> None:
+        """直近 1 週間の結果と確定オッズのうち、まだ無いものを取り込む。"""
+        for back in range(1, _PAST_DAYS + 1):
+            day = (today - timedelta(days=back)).isoformat()
+            records = self._changed(RESULTS, day)
+            if records:
+                log.info("%s 結果: %s", day, dict(import_live(self._engine, self._odds_engine, records)))
+        self._settle()
+        with session_scope(self._engine) as s:
+            races = s.execute(
+                select(Race.race_id, Race.date).where(
+                    is_central_race(), Race.payout_win.is_not(None),
+                    Race.date >= (today - timedelta(days=_PAST_DAYS)).isoformat(),
+                )
+            ).all()  # fmt: skip
+        with odds_session_scope(self._odds_engine) as s:
+            have = set(s.scalars(text("SELECT race_id FROM race_odds WHERE bet_type = '三連複' AND is_confirmed = 1")))
+        missing = [(r, d) for r, d in races if r not in have]
+        for race_id, day in missing:
+            self._import_odds(self._fetch(ALL_ODDS, race_key(race_id, day)))
+        if missing:
+            log.info("確定オッズ: %d レース", len(missing))
+
+    def _import_odds(self, records: list[bytes]) -> None:
+        for record in records:
+            import_kind(self._engine, self._odds_engine, kind(record), [record])
+
+    def _odds(self, race_id: str, now: datetime) -> None:
+        post = self.posts[race_id]
+        records = self._fetch(ALL_ODDS, race_key(race_id, post.date().isoformat()))
+        # 同じ race_id の別の日のレースではないことを確かめる (代替開催)
+        records = [r for r in records if race_date(r) == post.date().isoformat()]
+        if not records:
+            return
+        with odds_session_scope(self._store) as s:
+            save_live(s, race_id, post, now, records)
+        self._import_odds(records)
+        if is_final(records) and now > post:
+            self._done.add(race_id)
+        if post - now <= _NEAR:
+            log.info("%s 発走 %.1f 分前のオッズ", race_id, (post - now).total_seconds() / 60)
+
+    def active(self, now: datetime) -> bool:
+        return any(p - _ACTIVE_BEFORE <= now <= p + _AFTER_LAST for p in self.posts.values())
+
+    def tick(self, now: datetime) -> bool:
+        """時刻が来た取得を行う。対象の日がすべて終わっていれば False。"""
+        if now - self._refreshed >= (_REFRESH if self.active(now) else _IDLE_REFRESH):
+            self._refreshed = now
+            self.refresh([d for d in self.dates if d >= now.date().isoformat()])
+        last_day = max(self.dates)
+        if last_day < now.date().isoformat():
+            return False
+        left = [p for p in self.posts.values() if now <= p + _AFTER_LAST]
+        if not left and last_day == now.date().isoformat():
+            return False
+        for race_id, post in sorted(self.posts.items(), key=lambda x: x[1]):
+            interval = self._interval(post, now)
+            if race_id in self._done or interval is None:
+                continue
+            if now - self._odds_at.get(race_id, datetime.min) >= interval:
+                self._odds_at[race_id] = now
+                self._odds(race_id, now)
+        return True
+
+    @staticmethod
+    def _interval(post: datetime, now: datetime) -> timedelta | None:
+        """オッズを取得する間隔。発売中でなければ None。"""
+        if now > post + _NEAR:
+            return None
+        if post.date() == now.date():
+            return _NEAR_INTERVAL if post - now <= _NEAR else _FAR_INTERVAL
+        eve = post.date() - now.date() == timedelta(days=1) and now.hour >= _EVE_HOUR
+        return _EVE_INTERVAL if eve else None
+
+    def refresh_odds(self, now: datetime, race_ids: list[str]) -> None:
+        """発売中のレースのオッズを 1 回取得する。``race_ids`` があればそのレースだけ。"""
+        posts = post_times(self._engine, ahead(now.date())[:2])
+        self.posts |= posts
+        for race_id, post in posts.items():
+            if self._interval(post, now) is not None and (not race_ids or race_id in race_ids):
+                self._odds(race_id, now)
+
+
+def ahead(today: date) -> list[str]:
+    return [(today + timedelta(days=i)).isoformat() for i in range(_AHEAD_DAYS + 1)]
+
+
+def _warm() -> None:
+    from ai.edge.features import feature_table  # 動き続ける側のメモリを増やさない
+
+    feature_table(make_engine(db_path()))
+
+
+def warm_features() -> None:
+    """過去のレースから計算する特徴量を保存しておき、画面を開いたときに待たせない。
+
+    計算に約 3GB のメモリを使うため、別のプロセスで行って解放する。
+    """
+    try:
+        with ProcessPoolExecutor(1) as pool:
+            pool.submit(_warm).result()
+    except Exception as e:  # 失敗しても、画面を開いたときに計算される
+        log.warning("特徴量を先に計算できませんでした: %s", e)
+
+
+def work(dates: list[str], once: bool, race_ids: list[str] | None = None) -> int:
+    odds_engine = make_odds_engine()
+    init_odds_db(odds_engine)
+    runner = RaceDay(JVLink, make_engine(db_path()), odds_engine, make_jravan_engine(), dates)
+    try:
+        today = date.today()
+        runner.catch_up(today)
+        runner.refresh(sorted({*ahead(today), *dates}))
+        if once:
+            runner.refresh_odds(datetime.now(), race_ids or [])
+        if not race_ids:
+            warm_features()
+        if once:
+            return 0
+        while not stop_flag.is_stopped():
+            now = datetime.now()
+            if not runner.tick(now):
+                log.info("対象の開催は終わりました")
+                break
+            keep_awake(runner.active(now))
+            time.sleep(_POLL_SECONDS)
+    except JVLinkUnavailable as e:
+        log.error("%s", e)
+        return 1
+    finally:
+        keep_awake(False)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Keep race-day data up to date from JRA-VAN")
+    parser.add_argument("--dates", default=date.today().isoformat(), help="対象の日付 (カンマ区切り)")
+    parser.add_argument("--once", action="store_true", help="取り込みを 1 回だけ行って終わる")
+    parser.add_argument("--races", help="--once でオッズを取得する race_id (カンマ区切り)")
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    configure_logging()
+    if stop_flag.is_stopped():
+        return 0
+    dates = args.dates.split(",")
+    if args.once:
+        return work(dates, once=True, race_ids=args.races.split(",") if args.races else None)
+    if not args.worker:
+        log.info("対象 %s、書き込み先 %s、プロセス %d", args.dates, db_path(), os.getpid())
+        return supervise("jobs.jravan_raceday", ["--dates", args.dates])
+    threading.Thread(target=_exit_with_parent, daemon=True).start()
+    return work(dates, once=False)
+
+
+def _exit_with_parent() -> None:
+    sys.stdin.buffer.read()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -67,7 +67,7 @@
 │   │   │   ├── edge/            # 予想モデル Edge（特徴量、学習、検証、予測）
 │   │   │   └── core/ model/ training/ inference/ betting/ evaluation/   # 以前のモデル。CLI からのみ使用する
 │   │   ├── services/            # 購入記録の決済（bet_settlement）、集計（bet_analytics）、同期（cloud_sync）
-│   │   └── jobs/                # 取り込み、オッズの記録、開催日の自動更新（raceday）、公開用への送信（publish、publish_archive）、バックアップの CLI
+│   │   └── jobs/                # 取り込み、オッズの記録、開催日の自動更新（jravan_raceday、jravan_update）、公開用への送信（publish、publish_archive）、バックアップの CLI
 │   ├── tests/
 │   └── scripts/                 # 実験と診断（1 検証につき 1 ファイル）
 ├── frontend/
@@ -84,7 +84,9 @@
 │       └── __tests__/
 ├── cloud/                       # 公開用の画面のサーバ（Cloudflare Worker）。src/、migrations/、test/。main への push で公開される
 ├── data/                        # .gitignore 対象
-│   ├── keiba.db / odds.db
+│   ├── jravan/                  # JRA-VAN から作成した keiba.db / odds.db / extra.db と、特徴量のキャッシュ
+│   ├── jravan.db / jravan_raw.db    # JRA-VAN から受け取ったままのデータ
+│   ├── keiba.db / odds.db       # netkeiba から作成した以前のデータ
 │   ├── settings.json
 │   ├── raw/                     # HTML キャッシュ（data-pipeline.md「HTML キャッシュ戦略」）
 │   ├── cache/                   # 特徴量などの計算結果
@@ -411,7 +413,9 @@ CREATE TABLE race_odds_snapshots (
 | `KEIBA_API_PORT` | `8765` | API | `python -m main` で起動するときのポート。`uvicorn` で起動する場合は `--port` で指定する |
 | `KEIBA_CORS_EXTRA` | なし | API | 追加で許可するオリジン（カンマ区切り） |
 | `KEIBA_DATA_DIR` | リポジトリの `data/` | 全体 | データベース、モデル、設定の保存先。既定値は `.git` のある階層を基準とし、実行した場所には左右されない |
-| `KEIBA_ODDS_DB` | `<data>/odds.db` | 全体 | オッズ用データベースの場所 |
+| `KEIBA_DB_DIR` | `<data>/jravan`（無ければ `<data>`） | 全体 | `keiba.db`、`odds.db` とそのキャッシュの場所。netkeiba から作成した以前のデータベースを使用する場合に `data` を指定する |
+| `KEIBA_EDGE_SINCE` | `2015` | Edge | 特徴量と学習に使用する最も古い年。古い年を加えると、計算に使用するメモリが増える |
+| `KEIBA_ODDS_DB` | `<KEIBA_DB_DIR>/odds.db` | 全体 | オッズ用データベースの場所 |
 | `KEIBA_LOG_DIR` | なし | 全体 | 指定すると `<dir>/<name>-<日時>.log` にもログを出力する |
 | `KEIBA_USER_AGENT` | 研究用の文字列 | 取得 | User-Agent |
 | `KEIBA_RATE_MIN_SECONDS` / `KEIBA_RATE_MAX_SECONDS` | `3.0` / `6.0` | 取得 | リクエスト間隔の下限と上限（秒） |

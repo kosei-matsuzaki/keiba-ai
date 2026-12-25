@@ -25,7 +25,7 @@ from sqlalchemy import Engine, select
 import scraper  # noqa: F401  TLS の回避策を適用する (core/tls.py)
 from core.dates import today_jst
 from core.logging import configure_logging, get_logger
-from core.paths import data_dir, db_path
+from core.paths import data_dir, db_path, uses_jravan
 from db.models.entry import Entry
 from db.models.race import Race, is_central_race
 from db.session import make_engine, session_scope
@@ -167,6 +167,10 @@ def sync(client: httpx.Client, engine: Engine, snapshots: dict[str, dict], state
 
 def publish(*, dry_run: bool = False, archive: bool = False) -> dict[str, int] | None:
     """1 回分の同期。接続先が未設定なら何もせず None を返す。``archive`` は過去のレースの送信を始める。"""
+    if uses_jravan() and not dry_run:
+        # JRA-VAN のデータを閲覧できるのは契約者本人だけ (docs/jra-van-migration.md)
+        log.warning("JRA-VAN のデータは公開用の画面へ送りません")
+        return None
     conf = config()
     if conf is None and not dry_run:
         log.info("data/publish.json が無いため、公開用の画面には送りません")

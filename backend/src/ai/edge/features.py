@@ -17,7 +17,8 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Engine, text
 
-from ai.edge.market import cache_dir, market_table
+from ai.edge.market import cache_dir, first_year, market_table
+from core.dates import today_jst
 from core.logging import get_logger
 from core.tracks import CENTRAL_COURSES
 
@@ -44,8 +45,9 @@ SELECT e.race_id, e.post_position AS no, e.horse_id, e.jockey_id, e.trainer_id,
 FROM entries e
 JOIN races r USING (race_id)
 LEFT JOIN horses h USING (horse_id)
-WHERE e.post_position IS NOT NULL
+WHERE e.post_position IS NOT NULL AND r.date >= :since
 """
+_CHUNK = 200_000
 
 # (集計の単位, 列の接頭辞, 縮小の強さ)。件数が少ないうちは 0 (= 市場どおり) に寄せる。
 _GROUPS: list[tuple[list[str], str, int]] = [
@@ -109,6 +111,22 @@ def _recent_form(df: pd.DataFrame, key: str, days: int = 60, prior: int = 30) ->
     )
     roll["form"] = roll["sum"].fillna(0) / (roll["count"].fillna(0) + prior)
     return df[[key, "day"]].merge(roll[[key, "day", "form"]], how="left")["form"].to_numpy()
+
+
+def _share_strings(df: pd.DataFrame) -> pd.DataFrame:
+    """同じ文字列を 1 つの実体にまとめる。DB から読んだままだと、行ごとに別の実体がメモリを占める。"""
+    for c in df.columns:
+        if pd.api.types.is_string_dtype(df[c]):
+            codes, unique = pd.factorize(df[c])
+            # fill_value を省くと、欠損 (-1) が最後の値で埋まる
+            df[c] = unique.take(codes, allow_fill=True, fill_value=np.nan)
+    return df
+
+
+def _load_entries(con, since: str) -> pd.DataFrame:
+    chunks = pd.read_sql_query(text(_ENTRY_SQL), con, params={"since": since}, chunksize=_CHUNK)
+    parts = [_share_strings(c) for c in chunks]
+    return pd.concat(parts, ignore_index=True)
 
 
 def compute_features(entries: pd.DataFrame, market: pd.DataFrame) -> pd.DataFrame:
@@ -226,13 +244,18 @@ def feature_table(engine: Engine, market: pd.DataFrame | None = None) -> pd.Data
     学習では必ず ``market`` を渡し、オッズまで揃った表を使う。
     """
     with engine.connect() as con:
+        # 当日の結果は特徴量に使わない。開催中に結果が入るたびに作り直さないよう、判定からも除く
+        ran = "finish_position IS NOT NULL AND race_id NOT IN (SELECT race_id FROM races WHERE date >= :today)"
         sig = con.execute(
             text(
-                "SELECT count(*), count(finish_position), total(horse_weight * (finish_position IS NOT NULL)),"
+                f"SELECT count(*), total({ran}), total(horse_weight * ({ran})),"
                 " total(post_position), total(CAST(jockey_id AS INTEGER)),"
-                " count(jockey_id), (SELECT count(*) FROM races), (SELECT total(distance) FROM races),"
+                " count(jockey_id), (SELECT count(*) FROM races WHERE date >= :since),"
+                " (SELECT total(distance) FROM races WHERE date >= :since),"
                 " (SELECT max(date) FROM races), (SELECT count(sire) FROM horses) FROM entries"
-            )
+                " WHERE race_id IN (SELECT race_id FROM races WHERE date >= :since)"
+            ),
+            {"today": today_jst().isoformat(), "since": first_year()},
         ).one()
         entries_key = hashlib.sha256(f"{FEATURE_VERSION}|{tuple(sig)}".encode()).hexdigest()[:20]
         path = cache_dir() / "features.pkl"
@@ -247,8 +270,9 @@ def feature_table(engine: Engine, market: pd.DataFrame | None = None) -> pd.Data
             return table
         del table  # 作り直す間、古い表と新しい表の両方をメモリに置かない
         log.info("Building edge features")
-        entries = pd.read_sql_query(text(_ENTRY_SQL), con)
+        entries = _load_entries(con, first_year())
     table = compute_features(entries, market)
+    del entries
     tmp = path.with_suffix(".tmp")
     pd.to_pickle((key, table), tmp)
     tmp.replace(path)

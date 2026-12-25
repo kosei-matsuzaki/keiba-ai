@@ -26,6 +26,7 @@ def _insert_race(session: Session, race_id: str, race_date: str, n_horses: int =
         n_runners=n_horses,
         payout_win=None,
         payout_place=None,
+        post_time="2026-12-26T10:00:00+09:00",
     ))
     session.flush()
     for i in range(n_horses):
@@ -96,6 +97,7 @@ def test_race_detail_found(
     data = resp.json()
     assert data["race_id"] == "RACE001"
     assert len(data["entries"]) == 5
+    assert data["post_time"] == "2026-12-26T10:00:00+09:00"
 
 
 

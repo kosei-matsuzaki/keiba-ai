@@ -148,7 +148,7 @@ export function RaceDetail() {
           description={
             isRemote
               ? '枠順が決まると表示されます。'
-              : 'netkeiba から出走馬・騎手・オッズを取得します。'
+              : '出走馬・騎手・オッズを取得します。'
           }
         >
           {!isRemote && (

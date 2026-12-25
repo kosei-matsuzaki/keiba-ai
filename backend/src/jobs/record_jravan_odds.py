@@ -126,11 +126,11 @@ def work(dates: list[str]) -> int:
     return 0
 
 
-def supervise(argv: list[str]) -> int:
+def supervise(module: str, argv: list[str]) -> int:
     """子プロセスが異常終了したら起動し直す。親が終了すると、標準入力が閉じて子も終了する。"""
     while True:
         child = subprocess.Popen(
-            [sys.executable, "-m", "jobs.record_jravan_odds", "--worker", *argv], stdin=subprocess.PIPE
+            [sys.executable, "-m", module, "--worker", *argv], stdin=subprocess.PIPE
         )
         code = child.wait()
         if code == 0:
@@ -156,7 +156,7 @@ def main() -> int:
             return 0
         n = len(post_times(make_engine(db_path()), dates))
         log.info("対象 %d レース (%s)、プロセス %d", n, args.dates, os.getpid())
-        return supervise(["--dates", args.dates]) if n else 0
+        return supervise("jobs.record_jravan_odds", ["--dates", args.dates]) if n else 0
     threading.Thread(target=_exit_with_parent, daemon=True).start()
     return work(dates)
 

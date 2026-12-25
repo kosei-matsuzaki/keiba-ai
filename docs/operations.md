@@ -31,7 +31,7 @@
 
 ```bash
 cd backend
-uv sync --extra edge --extra nn   # edge: Edge の学習と予測、nn: 以前のモデルとテスト
+uv sync --extra edge --extra nn --extra jravan   # edge: Edge の学習と予測、nn: 以前のモデルとテスト、jravan: JV-Link の呼び出し
 uv run alembic upgrade head       # data/keiba.db を作成する
 
 cd ../frontend
@@ -81,30 +81,46 @@ pnpm dev
 
 ## 毎週の作業
 
-| 時期 | 作業 | 方法 |
-|---|---|---|
-| 出馬表の確定後 | 出馬表とオッズの取得 | Race 画面、または `keiba-ingest-shutuba` |
-| 開催日 | 発走前オッズの記録 | タスク スケジューラによる自動実行 |
-| 翌日以降 | 結果と確定オッズの取り込み | Race 画面、または `jobs.ingest_results` |
-| 新しい結果を学習に反映するとき | Edge の学習 | `ai.edge.train` |
-
-上の 3 つは、次の「開催日の自動更新」でまとめて自動にできる。
-
-取り込みは二つ同時に実行しない。取得間隔はプロセスごとに管理しているため、画面と CLI などの別のプロセスで同時に実行すると、間隔が守られなくなる。
+出馬表、オッズ、結果、調教などは、次の「開催日の自動更新」が JRA-VAN から取得する。手作業が必要なのは、Edge を再学習するときのみである。
 
 ### 開催日の自動更新
 
-`jobs.raceday` は、結果の取り込み、出馬表とオッズの更新、予想の計算、[公開用の画面](cloud.md)への送信を、開催日の間続けて行う。
-動く時刻と登録の手順は [cloud.md](cloud.md#開催日の動き) にある。公開用の画面を設置していない場合も、送信を省いて動作する。
+Windows のタスク スケジューラで、毎日 2 回実行する。
 
-```bash
-uv run python -m jobs.raceday --dry-run   # 当日の予定のみ表示する（レース一覧は 1 回取得する）
-uv run python -m jobs.raceday             # 当日の更新。最終レースまで動作し続ける
-uv run python -m jobs.raceday --prepare   # 翌日の出馬表のみ取り込んで終了する
+| 時刻 | タスク | 動作 |
+|---|---|---|
+| 7:30 | `keiba-raceday` | 前日までの結果と当日の出馬表を取り込む。当日のレースがあれば、最終レースの結果が出るまで動作し続ける |
+| 20:00 | `keiba-raceday-prepare` | 確定した成績や調教などを反映し、翌日以降の出馬表と、前日発売のオッズを取り込む |
+
+開催中は、出馬表の変更、馬体重、馬場、結果を 1 分おき、全券種のオッズを 20 分おき（発走 10 分前からは 1 分おき）に更新する。
+予想は、画面を開いた時点のオッズで計算する。
+
+```powershell
+.\scripts\raceday.ps1 -Register      # 登録する。解除は -Unregister
+schtasks /End /TN keiba-raceday       # 当日分を停止する
 ```
 
-停止は、手動で起動した場合は Ctrl-C、タスク スケジューラから起動した場合は `schtasks /End /TN keiba-raceday` で行う。
-動作している間は、PC が自動でスリープしないようにする。**この間に、ほかの取り込みを実行しない。**
+手動で実行する場合は、次のコマンドを使用する。
+
+```bash
+uv run python -m jobs.jravan_raceday           # 当日の更新。最終レースまで動作し続ける
+uv run python -m jobs.jravan_raceday --once    # 取り込みを 1 回のみ行う
+uv run python -m jobs.jravan_update            # 確定した成績、調教、新しい馬などを反映する
+```
+
+- 開催中は、PC が自動でスリープしないようにする
+- 画面の「レース情報を更新」「出馬表を更新」も、`--once` と同じ取り込みを行う
+- 実行ログは `data/logs/raceday-YYYYMMDD.log` に残る
+- 速報の提供期間は 1 週間である。それより長く停止していた場合は、`jobs.jravan_update` で過去の成績を補う
+
+---
+
+## 以前の取得方法（netkeiba）
+
+**2026-12-25 に停止した。** JRA-VAN のデータベースを使用している間は、この章のコマンドはエラーになる。
+以前のデータベースを使用する場合に限り、`KEIBA_DB_DIR` に `data` の場所を指定して実行する（[spec.md](spec.md#環境変数)）。
+
+取り込みは二つ同時に実行しない。取得間隔はプロセスごとに管理しているため、画面と CLI などの別のプロセスで同時に実行すると、間隔が守られなくなる。
 
 ### 出馬表とオッズの取得
 
