@@ -9,6 +9,17 @@ export function viewOf(r: EdgeRunner, bet: EdgeBet) {
     : { ai: r.p_top3, market: r.market_top3, odds: r.place_payout, ev: r.ev_place, pick: r.pick_place, paid: r.return_place };
 }
 
+/** 前進検証を始めた年。これより前のレースには、結果を学習する前の予想が無い。 */
+const FIRST_VALIDATED_YEAR = '2018';
+
+/** 結果を学習済みのモデルによる予想か。成績が実際より良く見えるので、画面で断る。 */
+export function knowsResult(race: EdgeRace): boolean {
+  return race.source === 'model' && race.race_id.slice(0, 4) < FIRST_VALIDATED_YEAR;
+}
+
+export const KNOWS_RESULT_NOTE =
+  '2017 年以前のレースは、結果を学習済みのモデルで予想しています。成績は実際より良く表示されるため、参考にできません。';
+
 export interface Pick {
   raceId: string;
   runner: EdgeRunner;

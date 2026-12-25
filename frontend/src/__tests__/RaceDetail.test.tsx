@@ -308,6 +308,18 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(screen.getByText('不的中')).toBeInTheDocument();
   });
 
+  it('結果を学習済みのモデルによる予想には、参考にならないことを示す', async () => {
+    const note = /結果を学習済みのモデルで予想しています/;
+    vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, source: 'model', race_id: '201606010101' });
+    const { unmount } = renderRaceDetail();
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    unmount();
+    vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
+    renderRaceDetail();
+    await screen.findByText('候補');
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
   it('単勝に切り替えると、単勝の予測とオッズになる', async () => {
     const user = userEvent.setup();
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);

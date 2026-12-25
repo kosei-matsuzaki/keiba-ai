@@ -15,7 +15,7 @@ import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { useRunShutuba } from '@/hooks/useRunShutuba';
 import { formatErrorMessage, isNotFoundError } from '@/lib/api';
 import { TrioList } from '@/components/TrioList';
-import { picksOf, viewOf } from '@/lib/edge';
+import { KNOWS_RESULT_NOTE, knowsResult, picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
 import { formatDayLabel, raceNumber, splitGrade } from '@/lib/races';
 import { clockOf } from '@/lib/raceTime';
@@ -197,6 +197,7 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
           このレースに購入候補はありません。複勝の期待値は、最も高い馬で {formatRatio(best)} です。
         </p>
       )}
+      {knowsResult(edge) && <p className="text-sm font-bold">{KNOWS_RESULT_NOTE}</p>}
       <p className="text-2xs text-muted-foreground">
         {edge.odds === 'confirmed'
           ? '確定オッズで計算しています。発走前のオッズで計算した場合は、購入候補が異なる可能性があります。'

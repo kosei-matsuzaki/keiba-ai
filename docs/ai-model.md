@@ -213,7 +213,8 @@ Edge の最大の課題である。期待値はオッズによって決まるた
 実際の回収率は、モデルの改良よりも、**確定オッズに近い時点で判断できるか**に左右される。
 
 発走前オッズの記録には [`jobs.capture_odds`](operations.md#発走前オッズの記録)、
-差の計測には `backend/scripts/odds_timing_gap.py` を使用する。
+差の計測には `backend/scripts/odds_timing_gap.py` を使用する。JRA-VAN の時系列オッズを取得した後は、
+`python -m ai.edge.timing` で購入候補の一致と回収率を比較する（[手順](jra-van-migration.md#比較の手順)）。
 
 ## 今後の課題
 

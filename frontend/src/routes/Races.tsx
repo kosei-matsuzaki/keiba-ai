@@ -16,7 +16,7 @@ import { useRacesByDate } from '@/hooks/useRacesByDate';
 import { useDataCoverage } from '@/hooks/useRacesCalendar';
 import { useThisWeekendRaces } from '@/hooks/useThisWeekendRaces';
 import { cn } from '@/lib/cn';
-import { picksOf, type Pick } from '@/lib/edge';
+import { KNOWS_RESULT_NOTE, knowsResult, picksOf, type Pick } from '@/lib/edge';
 import { formatDayLabel, groupByCourse, isGraded, raceNumber, splitGrade } from '@/lib/races';
 import type { CourseSection } from '@/lib/races';
 import { clockOf } from '@/lib/raceTime';
@@ -222,6 +222,9 @@ export function Races() {
                     ? 'この日のレースに、期待値が基準以上の馬はいません。'
                     : '単勝と複勝のオッズが揃っていないため、期待値を計算できません。'}
                 </p>
+              )}
+              {edge.data?.races.some(knowsResult) && (
+                <p className="text-sm font-bold">{KNOWS_RESULT_NOTE}</p>
               )}
             </section>
 
