@@ -104,12 +104,13 @@ URL をスマートフォンで開いてログインし、ブラウザのメニ�
 | 項目 | 値 |
 |---|---|
 | Production branch | `main` |
-| Root directory | `cloud` |
+| Path（Advanced settings） | `/cloud` |
 | Build command | `pnpm run ci` |
 | Deploy command | `pnpm wrangler deploy` |
 | Enable Preview Builds | 無効 |
 | Build watch paths（Include） | `cloud/*, frontend/*` |
 
+- Advanced settings の変数の欄は空欄にする。パスワードとトークンは `secret put` で登録したものを使用する
 - `pnpm run ci` は、Worker のテストと画面のビルドを行う。いずれかが失敗した場合は公開されず、公開中のバージョンが残る
 - **テーブルは自動では変更されない。** `cloud/migrations/` を追加した場合は、push の前に PC で `pnpm wrangler d1 migrations apply DB --remote` を実行する
 - 予想のデータは GitHub を経由せず、PC から直接送信する。送信する内容の形式を変更した場合は、`jobs.raceday` も再起動する
@@ -149,5 +150,5 @@ schtasks /Delete /TN keiba-capture-odds /F   # 以前の記録用タスクを登
 ## 送信する内容と上限
 
 - 今後 7 日の開催日と直近 4 開催日のレース、予想、出走馬の過去走、カレンダー、検証結果、購入記録の全件を送信する。学習済みモデルとデータベースは送信しない
-- 前回からの変更分のみを送信する。すべて送信した場合も約 4 MB で、D1 の無料枠（1 つのデータベースで 500 MB、1 日 10 万行の書き込み）に対して十分に小さい
+- 前回からの変更分のみを送信する。すべて送信した場合も約 6 MB で、D1 の無料枠（1 つのデータベースで 500 MB、1 日 10 万行の書き込み）に対して十分に小さい
 - 公開用の画面では、取り込みと設定は使用できない
