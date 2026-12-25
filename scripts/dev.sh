@@ -20,14 +20,16 @@ trap 'kill 0' EXIT
 # ため通る。素の環境でも OS ストアを使うだけなので影響はない。
 export UV_NATIVE_TLS="${UV_NATIVE_TLS:-1}"
 
-echo "[dev] Syncing backend dependencies (uv sync --extra nn --extra edge)..."
+echo "[dev] Syncing backend dependencies (uv sync --extra nn --extra edge --extra jravan)..."
 # --extra nn: 以前のモデル (Set Transformer) の CLI とテストが torch を使用する。
 #
 # --extra edge: 予想モデル Edge (ai/edge) の LightGBM。付けないと、入れてあっても消される。
 #
+# --extra jravan: JRA-VAN の JV-Link を呼び出す pywin32。Windows 以外では何も入らない。
+#
 # ネットワーク不通で sync に失敗しても、既存の .venv で dev サーバは動かせる。
 # ここで set -e により全体が止まると「起動すらできない」になるので警告に留める。
-if ! ( cd "$REPO_ROOT/backend" && uv sync --extra nn --extra edge ); then
+if ! ( cd "$REPO_ROOT/backend" && uv sync --extra nn --extra edge --extra jravan ); then
     echo "[dev] WARNING: uv sync に失敗しました。既存の .venv のまま続行します。"
 fi
 

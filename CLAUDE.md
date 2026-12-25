@@ -26,7 +26,7 @@ cd cloud && pnpm test
 - `ai` から `scraper` を呼ばない。`scraper` を呼ぶのは `api` と `jobs` だけ。`api/routers/` にロジックを置かない。依存の向きは [docs/design.md](docs/design.md) に従う
 - `data/` のパスは `core/paths.py` の `data_dir()` から組み立てる。`KEIBA_DATA_DIR` で場所が変わり、テストもこれで差し替えている
 - `backend/src/main.py` は wheel にコピーされる。router を足したら `cd backend && uv pip install -e . --no-deps --offline` で入れ直す。入れ直さないと pytest からは 404 のままになる
-- `lightgbm` は optional の `edge`、`torch` と `lightning` は `nn` に入っている。`uv sync` に `--extra` を付けないと、入れてあっても消される
+- `lightgbm` は optional の `edge`、`torch` と `lightning` は `nn`、`pywin32` は `jravan` に入っている。`uv sync` に `--extra` を付けないと、入れてあっても消される
 - 以前のモデル (Set Transformer) は画面と API から外した。学習済みモデル (`data/models/*-nn`) と CLI (`ai/` の `edge` 以外、`features/`) は残してある。消さない、画面に戻さない
 - API に認証は無い。uvicorn は `127.0.0.1` 以外にバインドしない。外から使うのは `cloud/` だけで、アイコンとログイン画面以外はすべてパスワードを確かめてから返す ([docs/cloud.md](docs/cloud.md))
 - 公開用の画面は `isRemote` (`frontend/src/lib/remote.ts`) で分ける。画面が新しい API を読むようにしたら、`jobs/publish.py` の送信対象にも足す。足さないと公開用だけ 404 になる。`races`・`edge`・`horses` の応答の形を変えたら `jobs/publish_archive.py` の `_FORMAT` を増やす。増やさないと、公開用の過去のレースだけ古い形のまま残る
@@ -38,6 +38,7 @@ cd cloud && pnpm test
 - スクレイピングのループでは `scraper/stop_flag.py` の `is_stopped()` を毎回見る。見ないと UI からも `KEIBA_SCRAPER_STOP=1` でも止められない
 - `race_id` や `horse_id` などの ID は文字列で扱う
 - `races` には地方の交流重賞も入っている。対象のレースを選ぶクエリには `is_central_race()` (`db/models/race.py`) を付ける。付けないと学習・評価・画面に地方が混ざり、エラーは出ない
+- JRA-VAN のデータは `data/jravan.db` に分けて保存し、`keiba.db`・`odds.db` に混ぜない。解約時に全データの削除が必要なため。無料体験中の一括取得 (`fetch_jravan_odds --all`) は、運営が規約の禁止行為と回答しているため行わない ([docs/jra-van-migration.md](docs/jra-van-migration.md))
 - `payouts.combo` は `1 - 10` のように空白が入り、買い目は `1-10` と書く。突き合わせるときは必ず `core.bet_types.normalize_combo` を通す。通さないと連系が全部外れになる
 
 ### モデル

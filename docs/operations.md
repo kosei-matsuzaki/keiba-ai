@@ -56,7 +56,7 @@ bash scripts/dev.sh
 
 | 手順 | 動作 |
 |---|---|
-| `uv sync --extra nn --extra edge` | 失敗しても警告を表示し、既存の `.venv` のまま続行する |
+| `uv sync --extra nn --extra edge --extra jravan` | 失敗しても警告を表示し、既存の `.venv` のまま続行する |
 | `alembic upgrade head` | 未適用のマイグレーションを適用する。失敗するとそこで停止する |
 | `pnpm install` | `pnpm-lock.yaml` が更新されたときのみ実行する |
 | uvicorn と Vite | 並列に起動する |
