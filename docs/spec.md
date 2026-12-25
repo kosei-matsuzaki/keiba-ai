@@ -11,7 +11,7 @@
 | 使用しているライブラリ、ファイルの場所 | [技術スタック](#技術スタック)、[ディレクトリ構成](#ディレクトリ構成) |
 | テーブルと列 | [DB スキーマ](#db-スキーマ) |
 | URL、引数、応答 | [API エンドポイント仕様](#api-エンドポイント仕様) |
-| 画面から変更できる値と既定値 | [設定](#設定) |
+| 取得間隔の変更方法と既定値 | [設定](#設定) |
 | 起動時に指定する値 | [環境変数](#環境変数) |
 | 画面のキャッシュの単位 | [フロントエンドのデータ取得](#フロントエンドのデータ取得) |
 | 必要なツール、ビルド | [開発環境とビルド](#開発環境とビルド) |
@@ -36,7 +36,7 @@
 | ビルド | Vite 5.x |
 | スタイル | Tailwind CSS 3.x、shadcn/ui 形式の部品（手書き）、Radix UI（dialog / select / label / slot / tabs）、lucide-react |
 | データ取得 / 状態 | TanStack Query v5、ky 1.x / Zustand 4.x |
-| フォーム / 通知 / グラフ | react-hook-form 7.x + zod 3.x / sonner 1.x / Recharts 2.x |
+| 通知 / グラフ | sonner 1.x / Recharts 2.x |
 | テスト / リンター | Vitest 2.x、Testing Library / ESLint 9（flat config） |
 
 - **`shadcn` の CLI は使用しない。** 部品は `src/components/ui/` に手書きで配置し、`components.json` は設定の記録としてのみ残す
@@ -67,7 +67,7 @@
 │   │   │   ├── edge/            # 予想モデル Edge（特徴量、学習、検証、予測）
 │   │   │   └── core/ model/ training/ inference/ betting/ evaluation/   # 以前のモデル。CLI からのみ使用する
 │   │   ├── services/            # 購入記録の決済（bet_settlement）、集計（bet_analytics）、同期（cloud_sync）
-│   │   └── jobs/                # 取り込み、オッズの記録、開催日の自動更新（raceday）、公開用への送信（publish）、バックアップの CLI
+│   │   └── jobs/                # 取り込み、オッズの記録、開催日の自動更新（raceday）、公開用への送信（publish、publish_archive）、バックアップの CLI
 │   ├── tests/
 │   └── scripts/                 # 実験と診断（1 検証につき 1 ファイル）
 ├── frontend/
@@ -75,7 +75,7 @@
 │       ├── router.tsx           # 画面の URL と、旧 URL の転送
 │       ├── globals.css          # デザイントークン
 │       ├── routes/              # 1 画面 1 ファイル
-│       │                        #   Buy / Races / RaceDetail / Ledger / Models / Settings / StyleGuide
+│       │                        #   Buy / Races / RaceDetail / Ledger / Models / StyleGuide
 │       ├── components/          # 部品。ui/ は基本部品
 │       ├── hooks/               # API の取得と更新
 │       ├── lib/                 # API クライアント、表示の整形、買い目の組み立て
@@ -389,16 +389,9 @@ CREATE TABLE race_odds_snapshots (
 ジョブの状態は `job_id`、`type`、`status`（`running` / `completed` / `failed`）、`started_at`、`finished_at`、`error`、`result` からなる。
 メモリ上にのみ保持し、API を再起動すると失われる。
 
-### 設定値の取得と更新
-
-| メソッド | パス | ステータス | 概要 |
-|---|---|---|---|
-| GET | `/api/settings` | 200 | 取得間隔の設定値 |
-| PUT | `/api/settings` | 200 / 422 | 送信した項目のみを更新する。3 秒未満の値と、下限を下回る上限は 422 |
-
 ## 設定
 
-`data/settings.json` に保存する（`core/settings_store.py`）。ファイルを削除すると、すべて既定値に戻る。
+`data/settings.json` を直接編集して変更する（`core/settings_store.py`）。画面と API からは変更できない。ファイルを削除すると、すべて既定値に戻る。
 
 | キー | 内容 | 既定値 |
 |---|---|---|
@@ -406,10 +399,10 @@ CREATE TABLE race_odds_snapshots (
 | `night_min_seconds` | 22 時〜翌 5 時の間隔の下限（秒） | 5.0 |
 
 - 値は、環境変数、`data/settings.json`、既定値の順に優先して使用する。変更は次の取り込みから反映される
+- 3 秒未満の値は、環境変数で指定した場合も含めて 3 秒として扱う
 - 廃止したキーがファイルに残っていても、読み込み時に無視する
-- 以前のモデルの CLI が使用する購入方法の設定も同じファイルから読み込むが、画面と API では扱わない
+- 以前のモデルの CLI が使用する購入方法の設定も同じファイルから読み込む
 - Edge の購入条件は設定に含まれず、`ai/edge/train.py` の `RULES` と、`ai/edge/trio.py` の `RULE`・`MAX_ODDS` で決まる
-- 項目を追加する場合は、`api/schemas.py` と `api/routers/settings.py` にも追加する
 
 ## 環境変数
 
@@ -455,7 +448,6 @@ CREATE TABLE race_odds_snapshots (
 | `['edge', 'report']` | `useEdgeReport` | `/api/edge/report` | 1 時間キャッシュ |
 | `['edge', 'simulation']` | `useEdgeSimulation` | `/api/edge/simulation` | 画面を再読み込みするまでキャッシュ |
 | `['bets', ...]` | `useBetList` / `useBetSummary` / `useBetBreakdown` / `useBetTimeseries` | `/api/bets*` | 1 分間キャッシュ。登録と削除で更新 |
-| `['settings']` | `useSettings` | `/api/settings` | 画面を開いたとき、保存後 |
 | `['scraper', 'status']` | `useScraperStatus` | `/api/scraper/status` | 30 秒ごと。取り込み中は 5 秒ごと |
 | `['job', jobId]` | `useJobStatus` | `/api/jobs/{job_id}` | 終了するまで 2 秒ごと |
 

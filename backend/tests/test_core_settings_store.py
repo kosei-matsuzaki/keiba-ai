@@ -90,32 +90,7 @@ class TestLegacyKellyMigration:
         assert SettingsStore(path).load()["race_budget"] == 5_000
 
 
-class TestSettingsStoreReadWrite:
-    def test_write_and_read_race_budget(self, tmp_path: Path) -> None:
-        path = tmp_path / "settings.json"
-        store = SettingsStore(path)
-        data = store.load()
-        data["race_budget"] = 20_000
-        store.save(data)
-
-        assert SettingsStore(path).load()["race_budget"] == 20_000
-
-    def test_partial_update_preserves_other_keys(self, tmp_path: Path) -> None:
-        path = tmp_path / "settings.json"
-        store = SettingsStore(path)
-
-        data = store.load()
-        data["race_budget"] = 8_000
-        store.save(data)
-
-        data2 = SettingsStore(path).load()
-        data2["win_min_odds"] = 1.5
-        SettingsStore(path).save(data2)
-
-        final = SettingsStore(path).load()
-        assert final["race_budget"] == 8_000
-        assert final["win_min_odds"] == 1.5
-
+class TestSettingsStoreRead:
     def test_corrupt_json_falls_back_to_defaults(self, tmp_path: Path) -> None:
         path = tmp_path / "settings.json"
         path.write_text("{ this is not json", encoding="utf-8")

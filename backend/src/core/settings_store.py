@@ -1,4 +1,4 @@
-"""User-facing settings persisted as JSON in the data directory."""
+"""data/settings.json の読み込み。変更するときはファイルを直接編集する。"""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def is_probability_model(model_path: str | None, settings: dict) -> bool:
 
 
 class SettingsStore:
-    """Load and persist user-editable settings as JSON."""
+    """Load user-editable settings from JSON."""
 
     def __init__(self, path: Path | None = None) -> None:
         self._path = path or (data_dir() / "settings.json")
@@ -112,13 +112,6 @@ class SettingsStore:
             return {k: v for k, v in merged.items() if k in _DEFAULTS}
         except (json.JSONDecodeError, OSError):
             return dict(_DEFAULTS)
-
-    def save(self, data: dict) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(data, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
 
 
 @dataclass(frozen=True)

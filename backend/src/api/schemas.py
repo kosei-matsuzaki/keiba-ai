@@ -156,23 +156,6 @@ class JobAccepted(BaseModel):
     started_at: str
 
 
-# ── Settings schemas ──────────────────────────────────────────────────────────
-
-MIN_RATE_SECONDS = 3.0  # netkeiba に負荷をかけないための下限
-
-
-class SettingsResponse(BaseModel):
-    rate_min_seconds: float
-    rate_max_seconds: float
-    night_min_seconds: float
-
-
-class SettingsUpdate(BaseModel):
-    rate_min_seconds: float | None = Field(default=None, ge=MIN_RATE_SECONDS)
-    rate_max_seconds: float | None = Field(default=None, ge=MIN_RATE_SECONDS)
-    night_min_seconds: float | None = Field(default=None, ge=MIN_RATE_SECONDS)
-
-
 # ── Scraper run request schema ────────────────────────────────────────────────
 
 class ScraperRunRequest(BaseModel):

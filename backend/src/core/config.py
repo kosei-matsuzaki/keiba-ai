@@ -1,4 +1,4 @@
-"""取得の設定。環境変数、設定画面で保存した値 (data/settings.json)、既定値の順に優先する。"""
+"""取得の設定。環境変数、data/settings.json、既定値の順に優先する。"""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from core.settings_store import SettingsStore
 
 _DEFAULT_UA = "Mozilla/5.0 (compatible; keiba-ai-research/0.1; personal research only)"
+_MIN_SECONDS = 3.0  # netkeiba に負荷をかけないための下限。これより短い指定は無視する
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,7 @@ def load_settings() -> Settings:
     saved = SettingsStore().load()
 
     def seconds(key: str) -> float:
-        return float(os.getenv(f"KEIBA_{key.upper()}") or saved[key])
+        return max(_MIN_SECONDS, float(os.getenv(f"KEIBA_{key.upper()}") or saved[key]))
 
     return Settings(
         user_agent=os.getenv("KEIBA_USER_AGENT") or _DEFAULT_UA,

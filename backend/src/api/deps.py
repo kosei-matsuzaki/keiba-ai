@@ -10,7 +10,6 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from api.jobs import JobRegistry
-from core.settings_store import SettingsStore
 from db.session import session_scope
 
 T = TypeVar("T")
@@ -53,10 +52,6 @@ def get_odds_session(
 
     with odds_session_scope(odds_engine) as s:
         yield s
-
-
-def get_settings_store(request: Request) -> SettingsStore:
-    return request.app.state.settings_store
 
 
 def get_job_registry(request: Request) -> JobRegistry:

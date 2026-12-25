@@ -86,7 +86,7 @@ def app_with_temp_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # そのモジュールは `from core.paths import data_dir` で**その時点の lambda を
     # 保持し続ける**。monkeypatch が元に戻すのは core.paths 側のみのため、以降の
     # テストはすべて 1 つ目のテストの tmp ディレクトリを参照する。
-    # 実際に「別のテストが PUT した設定が次のテストの GET で返る」問題が発生した。
+    # 実際に「別のテストが保存した設定を次のテストが読み込む」問題が発生した。
 
     from core.paths import db_path as _db_path
     from db.session import make_engine
@@ -103,14 +103,6 @@ def app_with_temp_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     importlib.reload(_main_mod)
 
     app = _main_mod.create_app()
-    # 設定ストアの参照先を**明示的に**この tmp_path 配下にする。
-    # create_app 内の SettingsStore() は data_dir() 経由で環境変数を読むため、
-    # 実際には隔離されている。ただし「呼び出し時に環境変数が設定されている」ことに
-    # 依存した暗黙の隔離で、フィクスチャの順序や import の時点が変わると成り立たない。
-    # 1 つのテストが書いた設定が次のテストに漏れると、原因の分かりにくい
-    # 失敗になる (実際に「EV 閾値が 1.1 のはずが 1.2」になる失敗が一度発生した)。
-    from core.settings_store import SettingsStore
-    app.state.settings_store = SettingsStore(data_dir / "settings.json")
     return app
 
 

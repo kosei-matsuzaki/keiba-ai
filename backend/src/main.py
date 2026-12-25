@@ -28,10 +28,8 @@ from api.routers import (
     jobs,
     races,
     scraper,
-    settings,
 )
 from core.paths import db_path
-from core.settings_store import SettingsStore
 from db.base import Base
 from db.odds_db import init_odds_db, make_odds_engine
 from db.session import make_engine
@@ -62,7 +60,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     odds_engine = make_odds_engine()
     init_odds_db(odds_engine)
     app.state.odds_engine = odds_engine
-    app.state.settings_store = SettingsStore()
     app.state.job_registry = JobRegistry()
     try:
         yield
@@ -98,7 +95,6 @@ def create_app() -> FastAPI:
     application.include_router(bets.router, prefix="/api")
     application.include_router(scraper.router, prefix="/api")
     application.include_router(jobs.router, prefix="/api")
-    application.include_router(settings.router, prefix="/api")
 
     return application
 
