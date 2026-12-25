@@ -22,7 +22,7 @@ class TemperatureScaler:
     **``fit`` (payback グリッド探索) と ``fit_calibration`` (NLL) は目的が違う。**
     払戻を最大化する T を選ぶと、T がグリッドの端 (0.1 / 10.0) に寄り、確率として
     使用できない値になる。実際、2026-08-23 時点の本番モデルは T_win=0.133 / T_place=10.0 で、
-    1 位の win_prob が 0.999999 (画面の表示は「単勝確率 100.0%」)、place_prob はほぼ一様という
+    1 位の win_prob が 0.999999 (画面の表示は「単勝確率 100.0%」)、place_prob は概ね一様という
     **互いに矛盾した確率**を返していた。表示する確率は ``fit_calibration``
     (勝ち馬の NLL 最小化。proper scoring rule) で決定すること。賭ける/賭けないの
     判定は温度ではなく買い方のルールで表現する (docs/archive/set-transformer.md「推奨ベットルール」)。
@@ -92,7 +92,7 @@ class TemperatureScaler:
 
         payback 最大化 (:meth:`fit`) と異なり、**確率を実際の勝率に合わせる**ための較正。
         単勝の softmax と複勝の PL に同じ T を使用するため、「単勝は 100% なのに
-        複勝はほぼ一様」という矛盾が構造的に起きない。
+        複勝は概ね一様」という矛盾が構造的に起きない。
 
         Args:
             scores_per_race: 1 レース 1 配列のスコア。

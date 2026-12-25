@@ -1,4 +1,4 @@
-// 買い方（流し / ボックス / フォーメーション）から馬券の組合せ（点）を展開する純粋関数群。
+// 購入方法（流し / ボックス / フォーメーション）から馬券の組合せ（点）を展開する純粋関数群。
 // 馬番(number)の配列で組合せを生成し、formatCombo で券種ごとの表記文字列にする。
 // 表記はバックエンド scraper/parsers/odds.py の _format_combo と一致させる:
 //   - 単勝/複勝:        "5"
@@ -94,7 +94,7 @@ export interface ComboGenInput {
 }
 
 /**
- * 買い方から馬番配列の組合せリストを展開する。入力が無効か不足している場合は [] を返す。
+ * 購入方法から馬番配列の組合せリストを展開する。入力が無効か不足している場合は [] を返す。
  * 重複は呼び出し側で formatCombo 後にまとめて除去する想定。
  */
 export function generateCombos(input: ComboGenInput): number[][] {
@@ -179,7 +179,7 @@ export function generateCombos(input: ComboGenInput): number[][] {
   }
 }
 
-/** 買い方を combo 文字列の配列（重複排除済み）に展開する。 */
+/** 購入方法を combo 文字列の配列（重複排除済み）に展開する。 */
 export function expandCombos(input: ComboGenInput): string[] {
   const seen = new Set<string>();
   const out: string[] = [];

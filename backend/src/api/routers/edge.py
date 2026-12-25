@@ -46,7 +46,7 @@ class EdgeRunner(BaseModel):
 
 
 class EdgeTrio(BaseModel):
-    """三連複の買い候補 (試験中)。"""
+    """三連複の購入候補 (試験中)。"""
 
     numbers: list[int]
     odds: float

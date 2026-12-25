@@ -196,7 +196,7 @@ def test_odds_feature_cols_standardized():
     )
     assert pp.odds_feature_cols == ["odds_win", "popularity"]
     out = pp.transform(train)
-    # 標準化後の平均はほぼ 0
+    # 標準化後の平均は概ね 0
     assert abs(float(out["odds_win"].mean())) < 1e-6
     assert abs(float(out["popularity"].mean())) < 1e-6
     # odds は categorical ではなく numeric として扱う

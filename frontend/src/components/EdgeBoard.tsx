@@ -40,7 +40,7 @@ interface EdgeBoardProps {
  * 位置の差で、どの馬がオッズのわりに評価されていないかを示す。
  *
  * 馬番が縦線より右にあれば、AI は市場より高く見ている。差が大きくても、オッズから引かれる
- * 控除率を超えなければ買い候補にはならないため、期待値を隣に並べる。
+ * 控除率を超えなければ購入候補にはならないため、期待値を隣に並べる。
  */
 export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
   const [bet, setBet] = useState<EdgeBet>('place');
@@ -191,7 +191,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                     </span>
                     {view?.pick && (
                       <span className="shrink-0 rounded-sm bg-primary px-1 text-2xs font-bold text-primary-foreground">
-                        買い
+                        候補
                       </span>
                     )}
                     <ChevronRight
@@ -365,7 +365,7 @@ function Legend() {
 function Reasons({ runner }: { runner: EdgeRunner }) {
   const shown = runner.reasons.filter((r) => Math.abs(r.effect) >= 0.03);
   if (shown.length === 0) {
-    return <p className="text-xs text-muted-foreground">AI の予測は、市場の予測とほぼ同じです。</p>;
+    return <p className="text-xs text-muted-foreground">AI の予測は、市場の予測と同程度です。</p>;
   }
   return (
     <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs">

@@ -63,7 +63,7 @@ function _CustomTooltip({ active, payload, label }: TooltipProps) {
 }
 
 function ProfitChartImpl({ points: raw, emptyMessage }: ProfitChartProps) {
-  // 買っていない日は点にしない (理由は visibleProfitPoints)。
+  // 購入していない日は点にしない (理由は visibleProfitPoints)。
   const points = visibleProfitPoints(raw);
   if (points.length === 0) {
     return (

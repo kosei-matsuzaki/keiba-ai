@@ -82,7 +82,7 @@ function CourseColumn({
                   </span>
                 </span>
                 {marks.size > 0 && (
-                  <span className="flex gap-1" aria-label="買い候補">
+                  <span className="flex gap-1" aria-label="購入候補">
                     {[...marks].map(([no, p]) => (
                       <Umaban key={no} n={no} runners={p.runners} size="sm" />
                     ))}
@@ -117,7 +117,7 @@ function WeekendNotice({ onJump }: { onJump: (date: string) => void }) {
   );
 }
 
-/** レース — 日を選び、その日の買い候補とレース一覧を見る画面。 */
+/** レース — 日を選び、その日の購入候補とレース一覧を見る画面。 */
 export function Races() {
   const [searchParams, setSearchParams] = useSearchParams();
   const weekend = useThisWeekendRaces();
@@ -183,10 +183,10 @@ export function Races() {
           <Skeleton className="h-96 w-full" />
         ) : isError ? (
           <EmptyState
-            message={isRemote ? 'この日のレースは見られません' : 'レースを読み込めませんでした'}
+            message={isRemote ? 'この日のレースは表示できません' : 'レースを読み込めませんでした'}
             description={
               isRemote
-                ? 'ここで見られるのは、直近4開催日と、出馬表を取り込んだこの先の開催日です。'
+                ? 'ここに表示できるのは、直近4開催日と、出馬表を取り込んだこの先の開催日です。'
                 : 'API が起動しているか確認してください。'
             }
           />
@@ -202,7 +202,7 @@ export function Races() {
         ) : (
           <>
             <section className="flex flex-col gap-3">
-              <SectionHeading aside={<PickResult picks={picks} />}>買い候補</SectionHeading>
+              <SectionHeading aside={<PickResult picks={picks} />}>購入候補</SectionHeading>
               {edge.isPending ? (
                 <Skeleton className="h-24 w-full" />
               ) : picks.length > 0 ? (

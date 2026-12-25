@@ -219,7 +219,7 @@ class TestFlatEvLoss:
     def test_no_bet_is_the_zero_loss_floor(self):
         """全馬の EV が閾値未満なら gate が閉じ、損益と損失はともに 0 に漸近する。
 
-        sigmoid gate は厳密には 0 にならないため、損失は完全な 0 ではなく「ほぼ 0」になる。
+        sigmoid gate は厳密には 0 にならないため、損失は完全な 0 ではなく「概ね 0」になる。
         「買わない」が損失 0 の基準になること (= -EV の相場では棄権が最適) を示す。
         """
         positions = torch.tensor([[1.0, 2.0, 3.0]])

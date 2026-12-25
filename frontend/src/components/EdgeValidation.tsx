@@ -41,7 +41,7 @@ export function EdgeValidation() {
       <div>
         <SectionHeading>Edge</SectionHeading>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Edge は、オッズに対して好走する確率が高い馬を選ぶ予想モデルです。オッズから各馬の確率を求め、過去走・騎手・血統などの情報を基に AI が補正します。補正後の確率とオッズから期待値を計算し、基準以上の馬を買い候補とします。
+          Edge は、オッズに対して好走する確率が高い馬を選ぶ予想モデルです。オッズから各馬の確率を求め、過去走・騎手・血統などの情報を基に AI が補正します。補正後の確率とオッズから期待値を計算し、基準以上の馬を購入候補とします。
         </p>
         <p className="mt-2 max-w-3xl text-sm">
           以下は、{data.first_year}年から {data.last_date} までの {formatCount(v.races)}{' '}
@@ -74,7 +74,7 @@ function TrioReport({ report }: { report: EdgeTrioReport }) {
       <p className="mt-1 text-sm text-muted-foreground">
         各馬の予測確率から 3 頭の組み合わせの的中確率を求め、オッズ {report.max_odds} 倍未満で期待値が {report.rule.toFixed(2)}{' '}
         以上の組を候補とします。この条件は {report.later_from - 1}年までの成績を基に決定しました。{report.later_from}
-        年以降の回収率は 95% 区間の下限が 100% を下回っているため、試験中の扱いとし、単勝・複勝の買い候補とは分けて表示しています。
+        年以降の回収率は 95% 区間の下限が 100% を下回っているため、試験中の扱いとし、単勝・複勝の購入候補とは分けて表示しています。
       </p>
       <Table aria-label="三連複の成績" className="mt-3">
         <TableHeader>
@@ -278,7 +278,7 @@ function Drift({ rows }: { rows: EdgeBetReport['drift'] }) {
       </button>
       {open && (
         <p className="mt-1 text-xs text-muted-foreground">
-          買い候補を選ぶ時点のオッズを馬ごとに無作為に変動させ、回収率を再計算した結果です。払戻は確定オッズで計算しています。実際のオッズの変動は特定の馬に偏る場合があります。どの行に近い成績になるかは、発走前のオッズを記録したうえで検証する必要があります。
+          購入候補を選ぶ時点のオッズを馬ごとに無作為に変動させ、回収率を再計算した結果です。払戻は確定オッズで計算しています。実際のオッズの変動は特定の馬に偏る場合があります。どの行に近い成績になるかは、発走前のオッズを記録したうえで検証する必要があります。
         </p>
       )}
     </div>

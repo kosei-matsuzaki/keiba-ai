@@ -12,7 +12,7 @@ interface PickListProps {
   race?: (raceId: string) => { label: string; to: string };
 }
 
-/** 買い候補の一覧。結果が確定していれば、的中と払戻も並べる。 */
+/** 購入候補の一覧。結果が確定していれば、的中と払戻も並べる。 */
 export function PickList({ picks, race }: PickListProps) {
   return (
     <ul className="divide-y divide-border rounded-sm bg-card">
@@ -57,7 +57,7 @@ export function PickList({ picks, race }: PickListProps) {
                 {p.paid > 0 ? (
                   <span className="text-primary">{formatCount(p.paid)}円</span>
                 ) : (
-                  <span className="font-normal text-muted-foreground">はずれ</span>
+                  <span className="font-normal text-muted-foreground">不的中</span>
                 )}
               </Cell>
             )}
@@ -85,7 +85,7 @@ function Cell({
   );
 }
 
-/** 1 点 100 円で買った場合の、確定済みの分の収支。 */
+/** 1 点 100 円で購入した場合の、確定済みの分の収支。 */
 export function PickResult({ picks }: { picks: Pick[] }) {
   const done = picks.filter((p) => p.paid != null);
   if (done.length === 0) return null;

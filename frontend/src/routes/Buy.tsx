@@ -32,7 +32,7 @@ import type { BetRecordOut, EdgeTrio, RaceSummary } from '@/types/api';
 
 /** 予想と購入記録は、開いている間も自動で読み直す。 */
 const LIVE = { refetchInterval: 60_000, refetchOnWindowFocus: true, staleTime: 0 } as const;
-/** これより古いオッズと更新は、買う前に確かめるよう知らせる。 */
+/** これより古いオッズと更新は、購入前に確認するよう知らせる。 */
 const OLD_MINUTES = 90;
 const SOON_MINUTES = 15;
 const IPAT = 'https://www.ipat.jra.go.jp/';
@@ -41,7 +41,7 @@ function raceLabel(race: RaceSummary): string {
   return `${race.course}${raceNumber(race.race_id) ?? ''}R`;
 }
 
-/** 買う — 当日の買い候補を発走順に並べ、買った馬券を記録する画面。 */
+/** 購入 — 当日の購入候補を発走順に並べ、購入した馬券を記録する画面。 */
 export function Buy() {
   const now = useNow();
   const owner = useIsOwner();
@@ -93,7 +93,7 @@ export function Buy() {
   if (upcoming.isPending) {
     return (
       <div className="flex flex-col gap-6 p-4 sm:p-6">
-        <PageHeader title="買う" />
+        <PageHeader title="購入" />
         <Skeleton className="h-96 w-full" />
       </div>
     );
@@ -101,17 +101,17 @@ export function Buy() {
   if (!date) {
     return (
       <div className="flex flex-col gap-6 p-4 sm:p-6">
-        <PageHeader title="買う" />
+        <PageHeader title="購入" />
         <EmptyState
           message={upcoming.isError ? 'レースを読み込めませんでした' : '7日先までの出馬表はまだありません'}
           description={
             upcoming.isError
-              ? '通信の状態を確認して、もう一度開いてください。'
-              : '出馬表を取り込むと、買い候補を発走の早い順に表示します。'
+              ? '通信の状態を確認して、再度開いてください。'
+              : '出馬表を取り込むと、購入候補を発走の早い順に表示します。'
           }
         >
           <Button asChild variant="outline">
-            <Link to="/race">過去のレースを見る</Link>
+            <Link to="/race">過去のレースを確認</Link>
           </Button>
         </EmptyState>
       </div>
@@ -149,7 +149,7 @@ export function Buy() {
 
   return (
     <div className="flex max-w-3xl flex-col gap-8 p-4 sm:p-6">
-      <PageHeader title={`${formatDayLabel(date)} の買い候補`} description={<Updated now={now} date={date} />}>
+      <PageHeader title={`${formatDayLabel(date)} の購入候補`} description={<Updated now={now} date={date} />}>
         {days.length > 1 &&
           days.map((d) => (
             <Button
@@ -186,7 +186,7 @@ export function Buy() {
         ) : (
           <p className="text-sm text-muted-foreground">
             {ready === 0
-              ? '単勝と複勝のオッズがまだ揃っていません。発売開始後に、買い候補をここに表示します。'
+              ? '単勝と複勝のオッズがまだ揃っていません。発売開始後に、購入候補をここに表示します。'
               : '発走前のレースに、期待値が基準以上の馬はいません。'}
           </p>
         )}
@@ -196,7 +196,7 @@ export function Buy() {
           </p>
         )}
         <p className="text-2xs text-muted-foreground">
-          オッズは締切まで変動します。過去の検証では、買い候補の決定後にオッズが 20% 程度変動すると、回収率は
+          オッズは締切まで変動します。過去の検証では、購入候補の決定後にオッズが 20% 程度変動すると、回収率は
           100% を下回りました。購入前に最新のオッズを確認してください。三連複は試験中です。検証では、回収率が
           100% を上回ると言えるだけの結果はまだ得られていません。
         </p>
@@ -229,7 +229,7 @@ function Updated({ now, date }: { now: number; date: string }) {
   const stopped = racing && minutes >= OLD_MINUTES;
   return (
     <span className={cn(stopped && 'text-warning')}>
-      {minutes < 1 ? 'たった今更新しました' : `${formatMinutes(minutes)}前に更新しました`}
+      {minutes < 1 ? '1分以内に更新しました' : `${formatMinutes(minutes)}前に更新しました`}
       {stopped && '。PC が起動しているか確認してください'}
     </span>
   );
@@ -436,7 +436,7 @@ function TrioRow({
   );
 }
 
-/** 買い候補 1 点。金額が決まっていれば、買ったと記録するボタンを付ける。 */
+/** 購入候補 1 点。金額が決まっていれば、購入を記録するボタンを付ける。 */
 function CandidateRow({
   bet,
   note,
@@ -452,7 +452,7 @@ function CandidateRow({
   note?: string;
   raceId: string;
   combo: string;
-  /** 読み上げ用の、買う対象の名前。 */
+  /** 読み上げ用の、購入する対象の名前。 */
   name: string;
   ev: number;
   stake: number | null;
@@ -489,13 +489,13 @@ function CandidateRow({
         <Button
           variant="outline"
           className="h-11 px-2"
-          aria-label={`${bet} ${name}を買ったと記録`}
+          aria-label={`${bet} ${name}の購入を記録`}
           disabled={create.isPending}
           onClick={() =>
             create.mutate({ race_id: raceId, bet_type: bet, combo, stake, source: 'recommendation' })
           }
         >
-          買った
+          記録
         </Button>
       )}
     </li>
@@ -536,7 +536,7 @@ function BetList({ bets, races }: { bets: BetRecordOut[]; races: RaceSummary[] }
                       (b.payout ?? 0) > 0 ? 'font-bold text-primary' : 'text-muted-foreground'
                     )}
                   >
-                    {(b.payout ?? 0) > 0 ? `払戻 ${formatCount(b.payout)}円` : 'はずれ'}
+                    {(b.payout ?? 0) > 0 ? `払戻 ${formatCount(b.payout)}円` : '不的中'}
                   </span>
                 )}
               </span>

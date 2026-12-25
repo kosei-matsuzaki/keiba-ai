@@ -145,7 +145,7 @@ class TrioModel:
 
 
 def trio_picks(model: TrioModel, odds: dict[str, dict], runners: pd.DataFrame) -> list[dict]:
-    """1 レースの買い候補。期待値の高い順。"""
+    """1 レースの購入候補。期待値の高い順。"""
     if len(runners) < 5:
         return []
     table = combo_table(odds, runners["no"].tolist())
@@ -251,7 +251,7 @@ def _train(years: list[int], runners: dict[int, pd.DataFrame], workers: int) -> 
 
 
 def _drifted_ev(model: TrioModel, table: pd.DataFrame, x: np.ndarray, race: np.ndarray, sigma: float) -> np.ndarray:
-    """買う時点のオッズが、組ごとに確定値から ``sigma`` ずれていた場合の期待値。"""
+    """購入時点のオッズが、組ごとに確定値から ``sigma`` ずれていた場合の期待値。"""
     shift = np.random.default_rng(len(table)).normal(0, sigma, len(table))
     x = x.copy()
     x[:, 0] -= shift
@@ -269,7 +269,7 @@ def _stats(q: pd.DataFrame) -> dict:
 
 
 def build(folder: Path, *, workers: int = 2) -> None:
-    """``folder`` の前進検証の予測から、係数・過去の買い候補・検証結果を作って保存する。"""
+    """``folder`` の前進検証の予測から、係数・過去の購入候補・検証結果を作って保存する。"""
     wf = pd.read_pickle(folder / "walkforward.pkl")
     wf = wf[wf["variant"] == "full"]
     dates = wf.drop_duplicates("race_id").set_index("race_id")["date"]

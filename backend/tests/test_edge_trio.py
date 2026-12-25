@@ -1,4 +1,4 @@
-"""三連複の買い候補 (ai/edge/trio) のテスト。"""
+"""三連複の購入候補 (ai/edge/trio) のテスト。"""
 
 from __future__ import annotations
 

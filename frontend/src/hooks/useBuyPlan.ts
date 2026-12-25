@@ -11,7 +11,7 @@ export interface BuyPlan {
 
 const DEFAULT: BuyPlan = { stake: 100, budget: 3_000 };
 
-/** 馬券は 100 円単位で買うため、100 円未満を切り捨てる。 */
+/** 馬券は 100 円単位で購入するため、100 円未満を切り捨てる。 */
 export function toStake(value: number, fallback: number): number {
   const n = Math.floor(value / 100) * 100;
   return n >= 100 && n <= 1_000_000 ? n : fallback;

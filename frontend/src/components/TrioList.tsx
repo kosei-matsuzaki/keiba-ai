@@ -13,7 +13,7 @@ export function TrioNumbers({ numbers, runners }: { numbers: number[]; runners: 
   );
 }
 
-/** 1 レース分の三連複の買い候補。 */
+/** 1 レース分の三連複の購入候補。 */
 export function TrioList({ trio, runners }: { trio: EdgeTrio[]; runners: number }) {
   return (
     <ul className="divide-y divide-border rounded-sm bg-card">
@@ -24,7 +24,7 @@ export function TrioList({ trio, runners }: { trio: EdgeTrio[]; runners: number 
           <Value label="オッズ" value={formatOdds(t.odds)} />
           <Value label="期待値" value={formatRatio(t.ev)} />
           {t.paid != null && (
-            <Value label="結果" value={t.paid > 0 ? `${formatCount(t.paid)}円` : 'はずれ'} />
+            <Value label="結果" value={t.paid > 0 ? `${formatCount(t.paid)}円` : '不的中'} />
           )}
         </li>
       ))}

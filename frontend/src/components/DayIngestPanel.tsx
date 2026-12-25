@@ -209,7 +209,7 @@ export function DayIngestPanel({ date, raceCount, hasResults }: DayIngestPanelPr
                 停止する
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setConfirmStop(false)}>
-                やめる
+                キャンセル
               </Button>
             </>
           ) : (

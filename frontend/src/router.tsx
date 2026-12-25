@@ -35,7 +35,7 @@ export const router = createBrowserRouter([
       // 最初に表示するのはレース画面。このアプリを開く目的は「その日のレースを見る」ことで、
       // モデルの成績を見るのは再学習したときだけなので、`/models` に分けている。
       // `/` に画面を割り当てず `/race` へ送るのは、**1 つの画面に URL を 2 つ持たせないため**。
-      // 公開用の画面は買うときに開くことが多いので、買う画面から始める。
+      // 公開用の画面は購入するときに開くことが多いので、購入画面から始める。
       { index: true, element: <Navigate to={isRemote ? '/buy' : '/race'} replace /> },
       { path: 'buy', element: <Buy /> },
       { path: 'race', element: <Races /> },

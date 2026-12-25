@@ -71,7 +71,7 @@ function getDateRange(preset: PeriodPreset, customFrom: string, customTo: string
 type BreakdownGroup = 'bet_type' | 'race_class' | 'month';
 
 /**
- * 内訳の切り口。**`source` は含めない。** 上の「全件 / 買い候補 / 手動」フィルタと
+ * 内訳の切り口。**`source` は含めない。** 上の「全件 / 購入候補 / 手動」フィルタと
  * 同じ軸であり、2 か所から操作できると、どちらが適用されているのか分からなくなる。
  */
 const BREAKDOWN_TABS: { value: BreakdownGroup; label: string }[] = [
@@ -164,11 +164,11 @@ function BreakdownTable({ rows }: { rows: BetBreakdownRow[] }) {
   );
 }
 
-// ── Detail table grouped by 買い方 ─────────────────────────────────────────────
+// ── Detail table grouped by 購入単位 ─────────────────────────────────────────────
 
 const PAGE_SIZE = 20;
 
-/** 1 つの買い方（同一バッチ）。一括登録時に共有する created_at でまとめた買い目の集まり。 */
+/** 1 つの購入単位（同一バッチ）。一括登録時に共有する created_at でまとめた買い目の集まり。 */
 interface BetGroup {
   key: string;
   ids: number[];
@@ -187,7 +187,7 @@ interface BetGroup {
 }
 
 /**
- * bet_records を買い方単位でまとめる。一括登録した点はバッチ内で同一の created_at を
+ * bet_records を購入単位単位でまとめる。一括登録した点はバッチ内で同一の created_at を
  * 共有するため、(created_at, race_id, bet_type, source, notes) をキーにグループ化する。
  * 単発登録はそれぞれ別グループ（1 点）になる。API は created_at の降順で返すため、その順序を保つ。
  */
@@ -247,7 +247,7 @@ function ProfitCell({ group }: { group: BetGroup }) {
 }
 
 /**
- * 購入記録の内訳表。行を開くと、同じ買い方に含まれる点をまとめて表示する。
+ * 購入記録の内訳表。行を開くと、同じ購入単位に含まれる点をまとめて表示する。
  */
 function DetailTable({ params }: { params: BetFilterParams }) {
   const [page, setPage] = useState(0);
@@ -257,7 +257,7 @@ function DetailTable({ params }: { params: BetFilterParams }) {
 
   function handleDeleteGroup(g: BetGroup) {
     const msg =
-      g.count > 1 ? `この買い方（${g.count}点）を削除しますか？` : 'この購入記録を削除しますか？';
+      g.count > 1 ? `この購入記録（${g.count}点）を削除しますか？` : 'この購入記録を削除しますか？';
     if (window.confirm(msg)) {
       deleteBets.mutate(g.ids);
     }
@@ -283,7 +283,7 @@ function DetailTable({ params }: { params: BetFilterParams }) {
     return (
       <EmptyState
         message="購入記録がありません"
-        description="「購入を記録」ボタン、または「買う」画面の買い候補から記録できます。"
+        description="「購入を記録」ボタン、または「購入」画面の購入候補から記録できます。"
       />
     );
 
@@ -348,7 +348,7 @@ function DetailTable({ params }: { params: BetFilterParams }) {
                     {g.notes ?? ''}
                   </TableCell>
                   <TableCell className="text-2xs text-muted-foreground">
-                    {g.source === 'recommendation' ? '買い候補' : '手動'}
+                    {g.source === 'recommendation' ? '購入候補' : '手動'}
                   </TableCell>
                   <TableCell className="text-right">
                     <Button
@@ -402,7 +402,7 @@ function DetailTable({ params }: { params: BetFilterParams }) {
       </Table>
       <div className="flex items-center justify-between text-sm text-muted-foreground">
         <span>
-          {groups.length} 件（買い方） / {items.length} 点
+          {groups.length} 件（購入単位） / {items.length} 点
         </span>
         {totalPages > 1 && (
           <div className="flex gap-2">
@@ -543,7 +543,7 @@ export function Ledger() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全件</SelectItem>
-            <SelectItem value="recommendation">買い候補のみ</SelectItem>
+            <SelectItem value="recommendation">購入候補のみ</SelectItem>
             <SelectItem value="manual">手動のみ</SelectItem>
           </SelectContent>
         </Select>

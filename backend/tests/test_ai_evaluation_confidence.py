@@ -25,7 +25,7 @@ def test_place_confidence_defaults_match_deployment():
 
     リテラルではなく settings の既定値そのものと比較する。旧実装は 0.30 を
     書き写しており、キーが place_min_hit_prob (3 着内率・0.60) に変わったあとも
-    テストごと旧尺度に固定されていた。3 着内率の 0.30 はほぼ全レースが満たす
+    テストごと旧尺度に固定されていた。3 着内率の 0.30 はほとんどのレースが満たす
     ため、既定のまま evaluate() を直接呼ぶと、気づかないうちにフィルタが無効になる。
     """
     sig = inspect.signature(backtest.evaluate)

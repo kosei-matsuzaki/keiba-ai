@@ -23,7 +23,7 @@ import { isRemote } from '@/lib/remote';
 import { toast } from '@/lib/toast';
 import type { EdgeRace, PayoutEntry } from '@/types/api';
 
-/** 1 レースの画面。買い候補、出馬表、払戻を上から並べる。 */
+/** 1 レースの画面。購入候補、出馬表、払戻を上から並べる。 */
 export function RaceDetail() {
   const { race_id = '' } = useParams<{ race_id: string }>();
   const [searchParams] = useSearchParams();
@@ -59,7 +59,7 @@ export function RaceDetail() {
             message={missing ? 'このレースは取り込まれていません' : 'レースを読み込めませんでした'}
             description={
               isRemote
-                ? 'ここで見られるのは、直近4開催日と、出馬表を取り込んだこの先の開催日です。'
+                ? 'ここに表示できるのは、直近4開催日と、出馬表を取り込んだこの先の開催日です。'
                 : missing
                   ? 'レース一覧で開催日を選ぶと、その日のレースを取り込めます。'
                   : 'API が起動しているか確認してください。'
@@ -171,14 +171,14 @@ export function RaceDetail() {
   );
 }
 
-/** 買い候補。無いときは、いちばん近い馬の期待値を示して「無い」ことが分かるようにする。 */
+/** 購入候補。無いときは、最も近い馬の期待値を示して「無い」ことが分かるようにする。 */
 function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolean }) {
   const picks = useMemo(() => (edge ? picksOf([edge]) : []), [edge]);
   if (isPending) return <Skeleton className="h-20 w-full" />;
   if (!edge) {
     return (
       <section className="flex flex-col gap-2">
-        <SectionHeading>買い候補</SectionHeading>
+        <SectionHeading>購入候補</SectionHeading>
         <p className="text-sm text-muted-foreground">
           単勝と複勝のオッズが揃っていないため、期待値を計算できません。
         </p>
@@ -189,17 +189,17 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
   const trio = edge.trio ?? [];
   return (
     <section className="flex flex-col gap-3">
-      <SectionHeading aside={<PickResult picks={picks} />}>買い候補</SectionHeading>
+      <SectionHeading aside={<PickResult picks={picks} />}>購入候補</SectionHeading>
       {picks.length > 0 ? (
         <PickList picks={picks} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          このレースに買い候補はありません。複勝の期待値は、最も高い馬で {formatRatio(best)} です。
+          このレースに購入候補はありません。複勝の期待値は、最も高い馬で {formatRatio(best)} です。
         </p>
       )}
       <p className="text-2xs text-muted-foreground">
         {edge.odds === 'confirmed'
-          ? '確定オッズで計算しています。発走前のオッズで計算した場合は、買い候補が異なる可能性があります。'
+          ? '確定オッズで計算しています。発走前のオッズで計算した場合は、購入候補が異なる可能性があります。'
           : `${edge.odds_at ? `${clockOf(edge.odds_at)} 時点` : '発走前'}のオッズで計算しています。過去の検証では、締切までにオッズが 20% 程度変動すると回収率が 100% を下回りました。`}
       </p>
       {trio.length > 0 && (

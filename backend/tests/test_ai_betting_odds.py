@@ -305,7 +305,7 @@ def test_compute_implied_combo_odds_fukusho_favorite_lower():
     assert fuku["1"] < fuku["4"]
     assert fuku["1"] < fuku["5"]
     # 控除率 0.20 込みで実際の JRA のオッズの範囲内 (1.0 倍以上が一般的)
-    # 単勝 1.5 倍の馬はほぼ確実に top-3 に入るため、複勝 < 1 になることもある
+    # 単勝 1.5 倍の馬は高い確率で top-3 に入るため、複勝 < 1 になることもある
     # （3 頭 / 5 頭以下のレースでは特に）。下限 0.5、上限 50 倍以内のチェック。
     for combo, val in fuku.items():
         assert 0 < val < 200, f"{combo}: {val}"

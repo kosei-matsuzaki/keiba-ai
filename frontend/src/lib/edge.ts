@@ -22,7 +22,7 @@ export interface Pick {
   paid: number | null;
 }
 
-/** 買い候補を期待値の高い順に並べる。 */
+/** 購入候補を期待値の高い順に並べる。 */
 export function picksOf(races: EdgeRace[]): Pick[] {
   return races
     .flatMap((race) =>

@@ -92,7 +92,7 @@ def _calibration_table(d: pd.DataFrame, p: np.ndarray, label: str) -> None:
 def _decisive_tests(dev, hold, xd, xh, cat_mask) -> None:
     """決定的な検証: **オッズ水準を超える情報があるか**。
 
-    A/B の見かけの効果は、ほぼオッズ項によるものだった (シャッフル対照が同等以上)。
+    A/B の見かけの効果は、大部分がオッズ項によるものだった (シャッフル対照が同等以上)。
     そこで、オッズを固定した条件で、多ファクターのスコアが勝敗を分離できるかを確認する。
     """
     print("\n=== 決定的な検証: オッズを超える情報はあるか ===")
@@ -195,7 +195,7 @@ def main() -> None:
     clf2.fit(xd, rng.permutation(y))
     _print_curve("", _coverage_curve(hold, clf2.predict_proba(xh)[:, 1] * hold.top1_odds.to_numpy(float),
                                      "win_return"))
-    print("  (目的変数をシャッフルすると p はほぼ定数になり、EV_cal = p × オッズ は「オッズ順」に退化する。")
+    print("  (目的変数をシャッフルすると p は概ね定数になり、EV_cal = p × オッズ は「オッズ順」に退化する。")
     print("   この結果が学習ありと同等以上なら、効果の要因は学習ではなくオッズ項である。)")
 
     _decisive_tests(dev, hold, xd, xh, cat_mask)

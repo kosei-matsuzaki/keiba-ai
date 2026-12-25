@@ -48,7 +48,7 @@ def _model(folder: str, variant: str) -> EdgeModel:
 
 @lru_cache(maxsize=1)
 def _trio(folder: str) -> dict | None:
-    """三連複の係数 (``model``) と、過去のレースの買い候補 (``past``)。"""
+    """三連複の係数 (``model``) と、過去のレースの購入候補 (``past``)。"""
     path = Path(folder) / trio.FILE
     return pickle.loads(path.read_bytes()) if path.exists() else None  # noqa: S301 — 自分で保存したファイル
 

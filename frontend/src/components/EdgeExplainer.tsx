@@ -74,22 +74,22 @@ function Flow({ report }: { report: EdgeReport }) {
     },
     {
       title: '市場の予測の算出',
-      body: 'オッズには、馬券を購入した人たちの評価が反映されています。このオッズを、各馬が1着になる確率と3着以内に入る確率に換算します。その際、券種間の評価の差と、人気薄の馬が実力以上に買われやすい傾向を補正します。',
+      body: 'オッズには、馬券を購入した人たちの評価が反映されています。このオッズを、各馬が1着になる確率と3着以内に入る確率に換算します。その際、券種間の評価の差と、人気薄の馬が実力以上に購入されやすい傾向を補正します。',
     },
     {
       title: 'AI による補正',
-      body: '過去の着順や走破時計、騎手、厩舎、血統、コース適性などを基に、市場の予測を馬ごとに補正します。過去走などの判断材料が少ない馬の確率は、市場の予測とほぼ同じになります。',
+      body: '過去の着順や走破時計、騎手、厩舎、血統、コース適性などを基に、市場の予測を馬ごとに補正します。過去走などの判断材料が少ない馬の確率は、市場の予測と同程度になります。',
     },
     {
       title: '期待値の計算',
       body: '補正後の確率に、的中した場合の払戻倍率を掛けて期待値を求めます。期待値 1.00 は、購入を続けた場合に収支が均衡する水準です。',
     },
     {
-      title: '買い候補の決定',
+      title: '購入候補の決定',
       body: (
         <>
           期待値が単勝で {report.rules.win.toFixed(2)} 以上、複勝で {report.rules.place.toFixed(2)}{' '}
-          以上の馬を、すべて買い候補とします。人気順や、AI の本命かどうかは条件に含みません。
+          以上の馬を、すべて購入候補とします。人気順や、AI の本命かどうかは条件に含みません。
         </>
       ),
       exit: `期待値が基準に満たない馬と、単勝オッズが ${maxOdds} 倍以上の馬は除外します。`,
@@ -97,7 +97,7 @@ function Flow({ report }: { report: EdgeReport }) {
   ];
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">買い候補を決定する流れ</h3>
+      <h3 className="text-base font-bold">購入候補を決定する流れ</h3>
       <ol className="mt-4">
         {steps.map((s, i) => (
           <li key={s.title} className="relative flex gap-4 pb-6 last:pb-0">
@@ -126,7 +126,7 @@ const VIEWS = [
   { label: '予測の対象', market: '1着になる確率と、3着以内に入る確率', ai: '市場の予測と同じ' },
   { label: '使用するデータ', market: 'オッズのみ', ai: '過去走・騎手・厩舎・血統・オッズなど122項目' },
   { label: '計算の起点', market: 'オッズ', ai: '市場の予測' },
-  { label: '計算の方法', market: '券種ごとのオッズの重みを、過去の着順に最も合う値に調整する', ai: '200本の決定木で、市場の予測を段階的に補正する' },
+  { label: '計算の方法', market: '券種ごとのオッズの重みを、過去の着順に最も適合する値に調整する', ai: '200本の決定木で、市場の予測を段階的に補正する' },
 ];
 
 function Views() {
@@ -164,7 +164,7 @@ function Views() {
   );
 }
 
-const verdict = (r: EdgeRunner) => (r.pick_win ? '買い' : '見送り');
+const verdict = (r: EdgeRunner) => (r.pick_win ? '候補' : '見送り');
 
 function Example({ report }: { report: EdgeReport }) {
   const { data } = useEdgeRace(EXAMPLE.raceId);
@@ -177,7 +177,7 @@ function Example({ report }: { report: EdgeReport }) {
         <Link to={`/race/${EXAMPLE.raceId}`} className="underline underline-offset-2 hover:text-foreground">
           {EXAMPLE.label}
         </Link>
-        の単勝の計算結果です。買い候補になるのは、勝つ確率が最も高い馬ではなく、オッズに対して勝つ確率が高い馬です。
+        の単勝の計算結果です。購入候補になるのは、勝つ確率が最も高い馬ではなく、オッズに対して勝つ確率が高い馬です。
       </p>
       <Table aria-label="単勝の計算の例" className="mt-3 break-keep">
         <TableHeader>
@@ -221,7 +221,7 @@ function Example({ report }: { report: EdgeReport }) {
         </TableBody>
       </Table>
       <p className="mt-2 text-xs text-muted-foreground">
-        期待値は、AI の予測にオッズを掛けた値です。{report.rules.win.toFixed(2)} 以上の馬を買い候補とします。
+        期待値は、AI の予測にオッズを掛けた値です。{report.rules.win.toFixed(2)} 以上の馬を購入候補とします。
       </p>
     </section>
   );
@@ -231,9 +231,9 @@ function Methods({ methods }: { methods: EdgeReport['methods'] }) {
   const max = Math.max(1.05, ...BETS.flatMap((b) => methods[b].map((m) => m.roi ?? 0)));
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">買い方ごとの回収率</h3>
+      <h3 className="text-base font-bold">購入方法ごとの回収率</h3>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        同じレースを対象に、買い方と使用するオッズを変えて回収率を比較しました。本命を毎レース購入する方法では、AI の予測を使用しても回収率は 100% を下回ります。購入する券種は、いずれも単勝または複勝です。全券種のオッズを使用すると、馬連や三連単に表れる評価も確率に反映できます。
+        同じレースを対象に、購入方法と使用するオッズを変えて回収率を比較しました。本命を毎レース購入する方法では、AI の予測を使用しても回収率は 100% を下回ります。購入する券種は、いずれも単勝または複勝です。全券種のオッズを使用すると、馬連や三連単に表れる評価も確率に反映できます。
       </p>
       <div className="mt-4 grid gap-x-10 gap-y-8 lg:grid-cols-2">
         {BETS.map((bet) => (
@@ -288,11 +288,11 @@ function Bands({ bands }: { bands: EdgeReport['bands'] }) {
   const maxOdds = Math.max(...bands.win.map((b) => b.high));
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">買い候補になりやすい馬</h3>
+      <h3 className="text-base font-bold">購入候補になりやすい馬</h3>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        買い候補の中心は中位人気の馬です。人気馬は多くの人が検討して購入するため、オッズが適正な水準に近く、買い候補になることは多くありません。
+        購入候補の中心は中位人気の馬です。人気馬は多くの人が検討して購入するため、オッズが適正な水準に近く、購入候補になることは多くありません。
       </p>
-      <Table aria-label="単勝オッズごとの買い候補と回収率" className="mt-3">
+      <Table aria-label="単勝オッズごとの購入候補と回収率" className="mt-3">
         <TableHeader>
           <TableRow>
             <TableHead className="pl-0">単勝オッズ</TableHead>
@@ -322,7 +322,7 @@ function Bands({ bands }: { bands: EdgeReport['bands'] }) {
         </TableBody>
       </Table>
       <p className="mt-2 max-w-3xl text-xs text-muted-foreground">
-        括弧内は、各オッズ帯の出走馬のうち買い候補になった割合です。オッズが高いほど的中数が少なく、回収率は偶然の影響を受けやすくなります。{maxOdds} 倍以上の馬は、確率のわずかな誤差で期待値が大きく変わるため、除外しています。
+        括弧内は、各オッズ帯の出走馬のうち購入候補になった割合です。オッズが高いほど的中数が少なく、回収率は偶然の影響を受けやすくなります。{maxOdds} 倍以上の馬は、確率のわずかな誤差で期待値が大きく変わるため、除外しています。
       </p>
     </section>
   );
@@ -351,14 +351,14 @@ function Cautions({ report }: { report: EdgeReport }) {
       <h3 className="text-base font-bold">検証結果を見るときの注意</h3>
       <ul className="mt-2 flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm">
         <li>
-          回収率は、締切後の確定オッズで買い候補を選んだ場合の値です。実際の購入では締切前のオッズで選ぶため、締切までのオッズの変動により、回収率はこの値より低くなります。
+          回収率は、締切後の確定オッズで購入候補を選んだ場合の値です。実際の購入では締切前のオッズで選ぶため、締切までのオッズの変動により、回収率はこの値より低くなります。
         </li>
         <li>期待値の基準は、同じ検証の結果を基に決定しました。そのため、今後の購入で得られる回収率より高い値になっている可能性があります。</li>
         <li>
           的中率は複勝で {formatPercent(place.chosen.hit_rate, 0)}、単勝で{' '}
           {formatPercent(win.chosen.hit_rate, 0)} です。不的中が長く続く期間もあります。
         </li>
-        <li>買い候補の対象は単勝と複勝です。三連複は試験中のため、別に表示しています。馬連・ワイド・馬単・三連単は、検証で回収率が 100% を下回ったため、対象に含めていません。</li>
+        <li>購入候補の対象は単勝と複勝です。三連複は試験中のため、別に表示しています。馬連・ワイド・馬単・三連単は、検証で回収率が 100% を下回ったため、対象に含めていません。</li>
       </ul>
     </section>
   );

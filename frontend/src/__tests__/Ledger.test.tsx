@@ -236,7 +236,7 @@ describe('Ledger', () => {
     // Radix Select は pointer イベントで動作するため、userEvent で操作する
     const selectTrigger = await screen.findByRole('combobox');
     await user.click(selectTrigger);
-    const option = await screen.findByRole('option', { name: '買い候補のみ' });
+    const option = await screen.findByRole('option', { name: '購入候補のみ' });
     await user.click(option);
 
     await waitFor(() => {

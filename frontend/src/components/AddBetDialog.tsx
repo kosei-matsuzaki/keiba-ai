@@ -132,7 +132,7 @@ function HorseChips({
 // ── メインダイアログ ──────────────────────────────────────────────────────────
 
 /**
- * 実購入した馬券を「買い方（通常 / ボックス / ながし / フォーメーション）」で記録する。
+ * 実購入した馬券を「購入方法（通常 / ボックス / ながし / フォーメーション）」で記録する。
  * 登録済みのレースを選び、出走馬を馬番・馬名で選択し、組合せを展開して一括登録する。
  * 結果が取込済みなら登録と同時にサーバ側で自動確定する（source='manual'）。
  */
@@ -145,7 +145,7 @@ export function AddBetDialog() {
   const [perStake, setPerStake] = useState(100);
   const [notes, setNotes] = useState('');
 
-  // 買い方ごとの選択状態
+  // 購入方法ごとの選択状態
   const [single, setSingle] = useState<(number | null)[]>([]);
   const [boxSet, setBoxSet] = useState<number[]>([]);
   const [axisCount, setAxisCount] = useState(1);
@@ -183,13 +183,13 @@ export function AddBetDialog() {
     setCols([]);
   }
 
-  // 券種 / レースが変わったら買い方を初期化（k が変わるため）。
+  // 券種 / レースが変わったら購入方法を初期化（k が変わるため）。
   useEffect(() => {
     setMethod('box');
     clearSelections();
   }, [betType, raceId]);
 
-  // 買い方が変わったら選択をクリア。
+  // 購入方法が変わったら選択をクリア。
   useEffect(() => {
     clearSelections();
   }, [method]);
@@ -296,7 +296,7 @@ export function AddBetDialog() {
         <DialogHeader>
           <DialogTitle>購入を記録</DialogTitle>
           <DialogDescription>
-            買い方を選び、出走馬を馬番・馬名から選択します。結果が取込済みの場合は自動で確定します。
+            購入方法を選び、出走馬を馬番・馬名から選択します。結果が取込済みの場合は自動で確定します。
           </DialogDescription>
         </DialogHeader>
 
@@ -347,10 +347,10 @@ export function AddBetDialog() {
             </Select>
           </div>
 
-          {/* 買い方。**選択肢は横に並べる。** 一つの項目の中での選択であり、
+          {/* 購入方法。**選択肢は横に並べる。** 一つの項目の中での選択であり、
               縦に積むと 5 行を占めてしまう。 */}
           <div className="grid gap-2">
-            <Label>買い方</Label>
+            <Label>購入方法</Label>
             <div className="flex flex-wrap gap-1">
               {allowedMethods.map((m) => (
                 <Button

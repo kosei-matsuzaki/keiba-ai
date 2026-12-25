@@ -190,7 +190,7 @@ CREATE TABLE bet_records (
     source            TEXT NOT NULL,    -- 'recommendation' | 'manual'
     recommendation_id INTEGER,          -- 予約。外部キーではない
     settled_at        TEXT,             -- 確定した日時。NULL は未確定
-    payout            INTEGER,          -- 払戻 (円)。外れは 0
+    payout            INTEGER,          -- 払戻 (円)。不的中は 0
     profit            INTEGER,          -- payout - stake
     notes             TEXT,
     conditions_json   TEXT,             -- 登録時に運用していた Edge のフォルダ名。記録がない行は NULL
@@ -336,8 +336,8 @@ CREATE TABLE race_odds_snapshots (
 | `variant` | `full`: 全券種のオッズを使用 / `win_place`: 単勝と複勝のみを使用 |
 | `odds` | `confirmed`: 確定オッズ / `live`: 発走前のオッズ |
 | `odds_at` | 発走前のオッズの時点（日本時間）。確定オッズの場合は `null` |
-| `runners[]` | 馬番、馬名、着順、払戻（`return_*`）、オッズ、市場の予測（`market_*`）、AI の予測（`p_*`）、払戻の見込み、期待値（`ev_*`）、買い候補か（`pick_*`）、理由（`reasons`、最大 4 件） |
-| `trio[]` | 三連複の買い候補（試験中）。馬番の組（`numbers`）、オッズ、的中確率（`p`）、期待値（`ev`）、払戻（`paid`）。全券種のオッズが揃っていないレースでは空 |
+| `runners[]` | 馬番、馬名、着順、払戻（`return_*`）、オッズ、市場の予測（`market_*`）、AI の予測（`p_*`）、払戻の見込み、期待値（`ev_*`）、購入候補か（`pick_*`）、理由（`reasons`、最大 4 件） |
+| `trio[]` | 三連複の購入候補（試験中）。馬番の組（`numbers`）、オッズ、的中確率（`p`）、期待値（`ev`）、払戻（`paid`）。全券種のオッズが揃っていないレースでは空 |
 
 ### 購入記録
 
@@ -406,7 +406,7 @@ CREATE TABLE race_odds_snapshots (
 
 - 値は、環境変数、`data/settings.json`、既定値の順に優先して使用する。変更は次の取り込みから反映される
 - 廃止したキーがファイルに残っていても、読み込み時に無視する
-- 以前のモデルの CLI が使用する買い方の設定も同じファイルから読み込むが、画面と API では扱わない
+- 以前のモデルの CLI が使用する購入方法の設定も同じファイルから読み込むが、画面と API では扱わない
 - Edge の購入条件は設定に含まれず、`ai/edge/train.py` の `RULES` と、`ai/edge/trio.py` の `RULE`・`MAX_ODDS` で決まる
 - 項目を追加する場合は、`api/schemas.py` と `api/routers/settings.py` にも追加する
 
@@ -449,7 +449,7 @@ CREATE TABLE race_odds_snapshots (
 | `['races', raceId]` | `useRaceDetail` | `/api/races/{race_id}` | 画面を開いたとき |
 | `['horse-history', horseId, before, limit]` | `HorsePastRuns` | `/api/horses/{horse_id}/history` | 行を開いたとき。5 分間キャッシュ |
 | `['edge', 'day', date]` / `['edge', 'race', raceId]` | `useEdgeDay` / `useEdgeRace` | `/api/edge/days/{date}` / `/api/edge/races/{race_id}` | 画面を開いたとき |
-| `['races', 'upcoming']` | `Buy` | `/api/races/upcoming` | 画面を開いたとき。「買う」画面では、その日のレースと予測も 1 分ごとに再取得する |
+| `['races', 'upcoming']` | `Buy` | `/api/races/upcoming` | 画面を開いたとき。「購入」画面では、その日のレースと予測も 1 分ごとに再取得する |
 | `['health']` | `useHealth` | `/api/health` | 公開用のみ。1 分ごと |
 | `['edge', 'report']` | `useEdgeReport` | `/api/edge/report` | 1 時間キャッシュ |
 | `['bets', ...]` | `useBetList` / `useBetSummary` / `useBetBreakdown` / `useBetTimeseries` | `/api/bets*` | 1 分間キャッシュ。登録と削除で更新 |

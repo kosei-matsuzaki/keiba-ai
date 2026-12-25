@@ -68,7 +68,7 @@ async def _fetch_race_list_sub_html(
     if not robots_cache.is_allowed(url):
         raise DiscoveryError("robots.txt disallows race_list_sub URL")
     if is_stopped():
-        raise DiscoveryError("取り込みを停止しています。再開してからもう一度お試しください。")
+        raise DiscoveryError("取り込みを停止しています。再開してから再度お試しください。")
     await AsyncRateLimiter(settings).acquire()
 
     try:

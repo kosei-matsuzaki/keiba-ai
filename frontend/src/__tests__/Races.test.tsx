@@ -153,10 +153,10 @@ describe('Races', () => {
     await screen.findByText('日本ダービー');
     // 1 レースに十数秒かかるため、一覧では実行せず、ボタンも表示しない。
     expect(screen.queryByRole('button', { name: /AI 予想/ })).not.toBeInTheDocument();
-    expect(screen.queryByText('買い')).not.toBeInTheDocument();
+    expect(screen.queryByText('候補')).not.toBeInTheDocument();
   });
 
-  it('その日の買い候補を先頭に並べ、確定済みなら回収率を示す', async () => {
+  it('その日の購入候補を先頭に並べ、確定済みなら回収率を示す', async () => {
     vi.mocked(fetchEdgeDay).mockResolvedValue({
       date: WEEKEND_DATE,
       races: [

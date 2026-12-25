@@ -61,7 +61,7 @@ export function HorsePastRuns({ horseId, before, limit = 5 }: HorsePastRunsProps
     return <p className="py-2 text-xs text-muted-foreground">過去走を読み込み中…</p>;
   }
   if (query.isError) {
-    return <p className="py-2 text-xs text-destructive">{isRemote ? '終わったレースの過去走は、PC の画面で見られます' : '過去走を取得できませんでした'}</p>;
+    return <p className="py-2 text-xs text-destructive">{isRemote ? '確定したレースの過去走は、PC の画面で確認できます' : '過去走を取得できませんでした'}</p>;
   }
   if (query.data.runs.length === 0) {
     return (

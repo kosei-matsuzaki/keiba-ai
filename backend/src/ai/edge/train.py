@@ -4,7 +4,7 @@ Usage:
     python -m ai.edge.train                  # 前進検証 + 運用モデルの学習 (約 15 分)
     python -m ai.edge.train --skip-validation
 
-前進検証は、ある年を「その年より前のデータだけ」で学習したモデルで予測する。買い方の基準
+前進検証は、ある年を「その年より前のデータだけ」で学習したモデルで予測する。購入方法の基準
 (``RULES``) は全期間で固定し、年ごとに選び直さない。結果は ``report.json`` に、馬ごとの
 予測は ``walkforward.pkl`` に保存する (過去のレースを画面で見るときも、この予測を使う)。
 """
@@ -35,9 +35,9 @@ from db.session import make_engine
 log = get_logger(__name__)
 
 FIRST_TEST_YEAR = 2018
-# 単勝 60 倍以上は的中が少なく、期待値の誤差が大きいので買わない
+# 単勝 60 倍以上は的中が少なく、期待値の誤差が大きいため購入しない
 MAX_WIN_ODDS = 60.0
-# 券種ごとの、買う期待値の下限。検証の全期間で共通
+# 券種ごとの、購入する期待値の下限。検証の全期間で共通
 RULES = {"win": 1.10, "place": 1.05}
 _LEVELS = [0.90, 0.95, 1.00, 1.05, 1.10, 1.15]
 _DRIFTS = [0.0, 0.05, 0.10, 0.20]
@@ -57,7 +57,7 @@ def picks(df: pd.DataFrame, bet: str, level: float | None = None) -> pd.Series:
 
 
 def _drifted(df: pd.DataFrame, sigma: float, rng: np.random.Generator) -> pd.DataFrame:
-    """買う時点のオッズが確定値から ``sigma`` ずれていた場合の入力を作る。
+    """購入時点のオッズが確定値から ``sigma`` ずれていた場合の入力を作る。
 
     馬ごと・券種ごとに独立な対数正規のずれを仮定する。実際の締切直前の動きは特定の馬に偏るので、
     あくまで「どのくらい弱いか」を見るための目安である。
@@ -109,14 +109,14 @@ def _result(q: pd.DataFrame, bet: str) -> dict:
 
 
 def _methods(full: pd.DataFrame, win_place: pd.DataFrame, bet: str) -> list[dict]:
-    """買い方と材料を 1 つずつ変えた成績。画面の解説で、何が効いたかを示すために使う。"""
+    """購入方法と材料を 1 つずつ変えた成績。画面の解説で、何が効いたかを示すために使う。"""
     p, market = ("p_win", "market_win") if bet == "win" else ("p_top3", "market_top3")
     price = full["win_odds" if bet == "win" else "place_payout"]
     by_market = full[picks(full.assign(**{f"ev_{bet}": full[market] * price}), bet)]
     race = full.groupby("race_id")
     chosen = {
-        "favorite": full.loc[race["win_odds"].idxmin()],  # 1 番人気を毎レース買う
-        "top_pick": full.loc[race[p].idxmax()],  # AI の本命を毎レース買う
+        "favorite": full.loc[race["win_odds"].idxmin()],  # 1 番人気を毎レース購入する
+        "top_pick": full.loc[race[p].idxmax()],  # AI の本命を毎レース購入する
         "market_only": by_market,  # 市場の予測だけで期待値を計算して選ぶ
         "win_place": win_place[picks(win_place, bet)],  # 単勝・複勝のオッズだけを使う型
         "full": full[picks(full, bet)],  # 採用している方法
@@ -125,7 +125,7 @@ def _methods(full: pd.DataFrame, win_place: pd.DataFrame, bet: str) -> list[dict
 
 
 def _bands(df: pd.DataFrame, bet: str) -> list[dict]:
-    """単勝オッズの帯ごとの、出走馬の数と買った馬の成績。"""
+    """単勝オッズの帯ごとの、出走馬の数と購入した馬の成績。"""
     chosen = df[picks(df, bet)]
     out = []
     for low, high in pairwise(_BANDS):

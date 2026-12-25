@@ -251,9 +251,9 @@ backtest が未実行の場合に限り、学習時の指標に fallback する�
 
 | API のキー | backtest（優先） | 学習時 fallback | 一致するか |
 |---|---|---|---|
-| `top1_hit` | 予想1位が1着 | `test_tansho_hit` | ほぼ同義 |
+| `top1_hit` | 予想1位が1着 | `test_tansho_hit` | 概ね同義 |
 | `place_hit` | **上位3頭のうち1頭以上**が3着以内 | `test_fukusho_hit`（予想1位が3着以内）| **別物**（実測 0.885 vs 0.503）|
-| `payback_win` | 予想1位に1点定額（`--win-bet-rule top1` が既定）| `test_tansho_roi`（top-1 に賭け続ける）| ほぼ同義（差はオッズ下限とレース集合）|
+| `payback_win` | 予想1位に1点定額（`--win-bet-rule top1` が既定）| `test_tansho_roi`（top-1 に賭け続ける）| 概ね同義（差はオッズ下限とレース集合）|
 
 フロントエンドのヒントは backtest 側の定義で記載しているため、fallback 中の値とは定義が一致しない。正確な値が必要な場合は、`--persist` を付けて backtest を実行すること。
 

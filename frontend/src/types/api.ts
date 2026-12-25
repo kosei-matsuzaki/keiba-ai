@@ -327,7 +327,7 @@ export interface EdgeRunner {
   post_position: number;
   horse_name: string | null;
   finish_position: number | null;
-  /** 100 円あたりの払戻。外れは 0、結果が未確定なら null。 */
+  /** 100 円あたりの払戻。不的中は 0、結果が未確定なら null。 */
   return_win: number | null;
   return_place: number | null;
   win_odds: number;
@@ -358,7 +358,7 @@ export interface EdgeRace {
   /** 発走前のオッズの時点 (日本時間)。確定オッズなら null。 */
   odds_at?: string | null;
   runners: EdgeRunner[];
-  /** 三連複の買い候補 (試験中)。期待値の高い順。 */
+  /** 三連複の購入候補 (試験中)。期待値の高い順。 */
   trio?: EdgeTrio[];
 }
 
@@ -367,7 +367,7 @@ export interface EdgeTrio {
   odds: number;
   p: number;
   ev: number;
-  /** 100 円あたりの払戻。外れは 0、結果が未確定なら null。 */
+  /** 100 円あたりの払戻。不的中は 0、結果が未確定なら null。 */
   paid: number | null;
 }
 
@@ -393,12 +393,12 @@ export interface EdgeBetReport {
   profit: { month: string; units: number }[];
 }
 
-/** 買い方と材料を 1 つずつ変えた成績。該当する買い目が無い方法は含まれない。 */
+/** 購入方法と材料を 1 つずつ変えた成績。該当する買い目が無い方法は含まれない。 */
 export interface EdgeMethod extends Omit<EdgeSummary, 'level'> {
   method: 'favorite' | 'top_pick' | 'market_only' | 'win_place' | 'full';
 }
 
-/** 単勝オッズの帯 (low 以上 high 未満) ごとの、出走馬の数と買い候補の成績。 */
+/** 単勝オッズの帯 (low 以上 high 未満) ごとの、出走馬の数と購入候補の成績。 */
 export interface EdgeBand extends Omit<EdgeSummary, 'level'> {
   low: number;
   high: number;

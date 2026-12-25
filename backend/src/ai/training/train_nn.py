@@ -463,7 +463,7 @@ def _fit_temperature_scaler_nn(
     scaler = TemperatureScaler()
     # payback グリッド探索 (scaler.fit) ではなく **NLL 較正**を使用する。
     # グリッド探索では T が探索範囲の端の値になり、win_prob は 1 位の馬が 0.999999 になる
-    # 一方で place_prob はほぼ一様という、互いに矛盾した確率が出力されていた
+    # 一方で place_prob は概ね一様という、互いに矛盾した確率が出力されていた
     # (実測 T_win=0.133 / T_place=10.0)。賭けるかどうかは温度ではなく買い方の
     # ルールで表現する (単勝はモデル 1 位を買う。backtest の --win-bet-rule top1 に対応)。
     T = scaler.fit_calibration(

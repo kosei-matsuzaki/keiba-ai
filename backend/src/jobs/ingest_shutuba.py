@@ -22,7 +22,7 @@ Usage:
 upsert ポリシー:
   - races: race row が存在しない場合のみ INSERT。
     既存 row (finish_position 確定済み) があっても race メタ情報 (surface/distance) を
-    shutuba で上書きする必要はほぼないため、INSERT OR IGNORE 相当とする。
+    shutuba で上書きする必要はほとんどないため、INSERT OR IGNORE 相当とする。
     ただし n_runners は最新値で更新する（除外馬が出た場合などに対応するため）。
   - entries: finish_position が NULL の entry は最新の odds_win/popularity で上書きする。
     finish_position が登録済みの entry は結果確定済みのため skip する。

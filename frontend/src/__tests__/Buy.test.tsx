@@ -88,7 +88,7 @@ afterEach(() => vi.useRealTimers());
 const section = async (name: string) =>
   within((await screen.findByRole('heading', { name })).closest('section')!);
 
-describe('買う画面', () => {
+describe('購入画面', () => {
   it('これから発走するレースを早い順に並べ、発走済みのレースは下に分ける', async () => {
     renderBuy();
     const open = await section('発走前のレース');
@@ -111,7 +111,7 @@ describe('買う画面', () => {
     await user.clear(stake);
     await user.type(stake, '550{Enter}');
     expect(stake).toHaveValue('500');
-    await user.click((await screen.findAllByRole('button', { name: /を買ったと記録/ }))[0]);
+    await user.click((await screen.findAllByRole('button', { name: /の購入を記録/ }))[0]);
     expect(createBet).toHaveBeenCalledWith({
       race_id: races[2].race_id, bet_type: '複勝', combo: '5', stake: 500, source: 'recommendation',
     });
@@ -136,7 +136,7 @@ describe('買う画面', () => {
     renderBuy();
     const open = await section('発走前のレース');
     expect(await open.findByText('試験中')).toBeInTheDocument();
-    await userEvent.click(open.getByRole('button', { name: '三連複 3-5-12を買ったと記録' }));
+    await userEvent.click(open.getByRole('button', { name: '三連複 3-5-12の購入を記録' }));
     expect(createBet).toHaveBeenCalledWith(
       expect.objectContaining({ race_id: races[2].race_id, bet_type: '三連複', combo: '3-5-12' })
     );
@@ -156,7 +156,7 @@ describe('買う画面', () => {
     renderBuy();
     expect(await screen.findByText('馬11')).toBeInTheDocument();
     expect(await screen.findByText(/2時間30分前に更新しました。PC が起動しているか/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /を買ったと記録/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /の購入を記録/ })).toBeNull();
     expect(screen.queryByText('購入した馬券')).toBeNull();
     expect(fetchBetList).not.toHaveBeenCalled();
   });

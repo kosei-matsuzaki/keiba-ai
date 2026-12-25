@@ -30,7 +30,7 @@ function open() {
   );
   const toggle = screen.getByRole('button', { name: 'Edge の仕組み' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.queryByText('買い候補を決定する流れ')).not.toBeInTheDocument();
+  expect(screen.queryByText('購入候補を決定する流れ')).not.toBeInTheDocument();
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
@@ -43,18 +43,18 @@ beforeEach(() => {
 });
 
 describe('EdgeExplainer', () => {
-  it('開くと、買う基準を検証結果の値で説明する', () => {
+  it('開くと、購入の基準を検証結果の値で説明する', () => {
     open();
     expect(screen.getByText(/単勝で 1\.10 以上、複勝で 1\.05/)).toBeInTheDocument();
     expect(screen.getByText(/単勝オッズが 60 倍以上の馬は除外します/)).toBeInTheDocument();
   });
 
-  it('例の表に、割安な馬の買いと本命の見送りを並べる', async () => {
+  it('例の表に、割安な馬の候補と本命の見送りを並べる', async () => {
     open();
     const table = await screen.findByRole('table', { name: '単勝の計算の例' });
     const pick = within(table).getByText('割安な馬').closest('tr')!;
     expect(within(pick).getByText('1.43')).toBeInTheDocument();
-    expect(within(pick).getAllByText('買い')).not.toHaveLength(0);
+    expect(within(pick).getAllByText('候補')).not.toHaveLength(0);
     const top = within(table).getByText('本命の馬').closest('tr')!;
     expect(within(top).getAllByText('見送り')).not.toHaveLength(0);
   });
@@ -71,13 +71,13 @@ describe('EdgeExplainer', () => {
   it('例のレースを読めないときは、例だけを省く', async () => {
     vi.mocked(fetchEdgeRace).mockRejectedValue(new Error('404'));
     open();
-    expect(await screen.findByText('買い方ごとの回収率')).toBeInTheDocument();
+    expect(await screen.findByText('購入方法ごとの回収率')).toBeInTheDocument();
     expect(screen.queryByText('計算の例')).not.toBeInTheDocument();
   });
 
   it('候補の無いオッズ帯は回収率を出さない', () => {
     open();
-    const table = screen.getByRole('table', { name: '単勝オッズごとの買い候補と回収率' });
+    const table = screen.getByRole('table', { name: '単勝オッズごとの購入候補と回収率' });
     const row = within(table).getByText('5〜60倍').closest('tr')!;
     expect(within(row).getAllByText('—')).toHaveLength(2);
   });
