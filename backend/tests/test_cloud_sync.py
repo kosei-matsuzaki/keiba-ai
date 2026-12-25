@@ -95,6 +95,7 @@ def test_snapshot_paths_match_what_the_screen_requests(engine):
     assert {"races/by_date?date=2026-12-13", f"races/{RACE}", f"edge/races/{RACE}"} <= set(out)
     assert "races/calendar?from=2027-01-01&to=2027-01-31" in out
     assert "edge/report" not in out  # 取得できなかったもの
+    assert {"edge/report", "edge/simulation"} <= set(asked)  # モデル画面が読むもの
 
 
 def test_config_rejects_plain_http(tmp_path, monkeypatch):

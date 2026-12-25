@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date as date_type
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import Engine
 
@@ -80,6 +80,15 @@ def get_report() -> dict:
     if report is None:
         raise HTTPException(status_code=404, detail="Edge がまだ学習されていません")
     return report
+
+
+@router.get("/simulation")
+def get_simulation(engine: EngineDep) -> Response:
+    """検証結果を条件ごとに集計するためのデータ。集計は画面で行う (ai/edge/simulation.py)。"""
+    data = service.load_simulation(engine)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Edge がまだ学習されていません")
+    return Response(data, media_type="application/json")
 
 
 @router.get("/races/{race_id}", response_model=EdgeRace)

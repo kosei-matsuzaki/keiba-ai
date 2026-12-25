@@ -417,6 +417,36 @@ export interface EdgeTrioReport {
   drift: (Omit<EdgeSummary, 'level'> & { sigma: number })[];
 }
 
+export type SimulationBet = EdgeBet | 'trio';
+/** edge: 期待値で選んだ購入候補、top_pick: AI の本命、favorite: 1番人気。 */
+export type SimulationMethod = 'edge' | 'top_pick' | 'favorite';
+
+/** 検証結果を画面で集計するためのデータ。列の意味は backend/src/ai/edge/simulation.py。 */
+export interface SimulationData {
+  rules: Partial<Record<SimulationBet, number>>;
+  min_level: number;
+  days: string[];
+  races_per_day: number[];
+  /** 1 レース 1 文字の区分の番号 (36 進)。分類できなければ `-`。 */
+  race_dims: Record<
+    'course' | 'class' | 'surface' | 'distance' | 'going' | 'field',
+    { labels: string[]; codes: string }
+  >;
+  bet_dims: { odds: string[]; rank: string[] };
+  rows: {
+    method: SimulationMethod;
+    bet: SimulationBet;
+    odds: string;
+    rank: string;
+    /** レースの番号。前の行からの差。 */
+    race: number[];
+    /** 100 円あたりの払戻 (10 円単位)。 */
+    pay: number[];
+    /** 期待値 (0.01 単位、切り捨て)。 */
+    level?: number[];
+  }[];
+}
+
 export interface EdgeReport {
   first_year: number;
   last_date: string;

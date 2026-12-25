@@ -86,7 +86,9 @@ def build_snapshots(fetch: Fetch, engine: Engine, today: datetime.date) -> dict[
         return body
 
     add("races/upcoming", days=AHEAD_DAYS)
-    for path in ("races/this_weekend", "races/coverage", "edge/report", f"edge/races/{EXAMPLE_RACE}"):
+    for path in (
+        "races/this_weekend", "races/coverage", "edge/report", "edge/simulation", f"edge/races/{EXAMPLE_RACE}",
+    ):
         add(path)
     for first, last in _month_ranges(today):
         add("races/calendar", **{"from": first, "to": last})

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { fetchEdgeDay, fetchEdgeRace, fetchEdgeReport } from '@/lib/api';
+import { fetchEdgeDay, fetchEdgeRace, fetchEdgeReport, fetchEdgeSimulation } from '@/lib/api';
+import { decodeSimulation } from '@/lib/simulation';
 
 /** 1 レースの Edge の予測。オッズが揃っていないレースは 404 になる。 */
 export function useEdgeRace(raceId: string) {
@@ -28,6 +29,16 @@ export function useEdgeReport() {
     queryKey: ['edge', 'report'],
     queryFn: fetchEdgeReport,
     staleTime: 60 * 60 * 1000,
+    retry: false,
+  });
+}
+
+/** シミュレーション用のデータ。再学習するまで変わらない。 */
+export function useEdgeSimulation() {
+  return useQuery({
+    queryKey: ['edge', 'simulation'],
+    queryFn: async () => decodeSimulation(await fetchEdgeSimulation()),
+    staleTime: Infinity,
     retry: false,
   });
 }

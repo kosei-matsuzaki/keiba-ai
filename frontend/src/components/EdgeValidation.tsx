@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 import { EdgeExplainer } from '@/components/EdgeExplainer';
+import { EdgeSimulation } from '@/components/EdgeSimulation';
 import { EmptyState } from '@/components/EmptyState';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -19,7 +19,6 @@ import { BET_LABEL } from '@/lib/edge';
 import { formatCount, formatPercent } from '@/lib/formatters';
 import type { EdgeBet, EdgeBetReport, EdgeTrioReport } from '@/types/api';
 
-const signed = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${formatCount(Math.abs(Math.round(x)))}`;
 const tone = (roi: number | null) =>
   roi == null ? '' : roi >= 1 ? 'text-primary' : 'text-destructive';
 
@@ -37,7 +36,7 @@ export function EdgeValidation() {
   }
   const v = data.variants.full;
   return (
-    <section className="flex flex-col gap-6">
+    <section className="flex flex-col gap-10">
       <div>
         <SectionHeading>Edge</SectionHeading>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
@@ -49,11 +48,15 @@ export function EdgeValidation() {
         </p>
         <EdgeExplainer report={data} />
       </div>
-      <div className="grid gap-x-10 gap-y-10 lg:grid-cols-2">
-        {(['place', 'win'] as const).map((bet) => (
-          <BetReport key={bet} bet={bet} report={v.bets[bet]} />
-        ))}
-      </div>
+      <EdgeSimulation />
+      <section>
+        <SectionHeading>オッズの変動による影響</SectionHeading>
+        <div className="mt-4 grid gap-x-10 gap-y-10 lg:grid-cols-2">
+          {(['place', 'win'] as const).map((bet) => (
+            <BetReport key={bet} bet={bet} report={v.bets[bet]} />
+          ))}
+        </div>
+      </section>
       {data.trio && <TrioReport report={data.trio} />}
     </section>
   );
@@ -129,111 +132,8 @@ function BetReport({ bet, report }: { bet: EdgeBet; report: EdgeBetReport }) {
           {formatPercent(chosen.hit_rate, 0)}
         </p>
       </div>
-      <Years years={report.years} />
-      <Profit points={report.profit} />
       <Drift rows={report.drift} />
     </section>
-  );
-}
-
-/** 年ごとの回収率。100% を基準線にして、上回った分を上へ、下回った分を下へ伸ばす。 */
-function Years({ years }: { years: EdgeBetReport['years'] }) {
-  const above = Math.max(0.02, ...years.map((y) => y.roi - 1));
-  const below = Math.max(0.02, ...years.map((y) => 1 - y.roi));
-  const scale = 96 / (above + below); // 1 あたりの高さ (px)
-  return (
-    <figure>
-      <figcaption className="mb-2 text-2xs text-muted-foreground">
-        年ごとの回収率（横線が 100%）
-      </figcaption>
-      <ol className="flex">
-        {years.map((y) => {
-          const up = y.roi >= 1;
-          const height = Math.abs(y.roi - 1) * scale;
-          return (
-            <li
-              key={y.year}
-              title={`${y.year}年 ${formatPercent(y.roi)}（${formatCount(y.bets)}点）`}
-              className="min-w-0 flex-1 text-center font-mono text-2xs tabular-nums hover:bg-card-elevated"
-            >
-              <div className={cn('font-bold', tone(y.roi))}>{Math.round(y.roi * 100)}</div>
-              <div className="flex items-end justify-center" style={{ height: above * scale }}>
-                {up && <span className="w-3/5 max-w-7 rounded-t-sm bg-primary" style={{ height }} />}
-              </div>
-              <div
-                className="flex items-start justify-center border-t border-foreground"
-                style={{ height: below * scale }}
-              >
-                {!up && (
-                  <span className="w-3/5 max-w-7 rounded-b-sm bg-destructive" style={{ height }} />
-                )}
-              </div>
-              <div className="text-muted-foreground">{y.year}</div>
-            </li>
-          );
-        })}
-      </ol>
-    </figure>
-  );
-}
-
-function ProfitTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: { payload: { month: string; units: number } }[];
-}) {
-  if (!active || !payload?.length) return null;
-  const { month, units } = payload[0].payload;
-  return (
-    <div className="rounded-sm border border-border bg-popover px-3 py-2 text-2xs">
-      <div className="text-muted-foreground">{month.replace('-', '年')}月まで</div>
-      <div className={cn('font-mono text-sm font-bold', units >= 0 ? 'text-primary' : 'text-destructive')}>
-        {signed(units * 100)}円
-      </div>
-    </div>
-  );
-}
-
-function Profit({ points }: { points: EdgeBetReport['profit'] }) {
-  const tick = { fontSize: 12, fill: 'hsl(var(--muted-foreground))', fontFamily: 'var(--font-mono)' };
-  return (
-    <figure>
-      <figcaption className="mb-2 text-2xs text-muted-foreground">
-        1点 100円で購入した場合の累計収支（円）
-      </figcaption>
-      <ResponsiveContainer width="100%" height={180}>
-        <LineChart data={points} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-          <XAxis
-            dataKey="month"
-            tick={tick}
-            axisLine={false}
-            tickLine={false}
-            ticks={points.map((p) => p.month).filter((m) => m.endsWith('-01'))}
-            tickFormatter={(m: string) => m.slice(0, 4)}
-            interval="preserveStartEnd"
-          />
-          <YAxis
-            tick={tick}
-            width={64}
-            axisLine={false}
-            tickLine={false}
-            tickFormatter={(u: number) => signed(u * 100)}
-          />
-          <ReferenceLine y={0} stroke="hsl(var(--foreground))" />
-          <Tooltip content={<ProfitTooltip />} />
-          <Line
-            dataKey="units"
-            stroke="hsl(var(--primary))"
-            strokeWidth={2}
-            dot={false}
-            isAnimationActive={false}
-          />
-        </LineChart>
-      </ResponsiveContainer>
-    </figure>
   );
 }
 

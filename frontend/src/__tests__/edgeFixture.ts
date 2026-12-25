@@ -1,4 +1,4 @@
-import type { EdgeBetReport, EdgeReport, EdgeRunner } from '../types/api';
+import type { EdgeBetReport, EdgeReport, EdgeRunner, SimulationData } from '../types/api';
 
 export function edgeRunner(over: Partial<EdgeRunner>): EdgeRunner {
   return {
@@ -56,4 +56,26 @@ export const edgeReport: EdgeReport = {
   methods: { win: methods, place: methods },
   bands: { win: bands, place: bands },
   variants: { full: variant, win_place: variant },
+};
+
+/** 3 日・3 レース。レース 0 と 1 が東京、2 が中山。レース 2 は馬場状態が分からない。 */
+export const simulationData: SimulationData = {
+  rules: { win: 1.1, place: 1.05 },
+  min_level: 1,
+  days: ['2024-12-01', '2024-12-08', '2025-01-05'],
+  races_per_day: [1, 1, 1],
+  race_dims: {
+    course: { labels: ['東京', '中山'], codes: '001' },
+    class: { labels: ['未勝利', 'G1'], codes: '001' },
+    surface: { labels: ['芝'], codes: '000' },
+    distance: { labels: ['1300m以下'], codes: '000' },
+    going: { labels: ['良'], codes: '00-' },
+    field: { labels: ['10頭以下'], codes: '000' },
+  },
+  bet_dims: { odds: ['5倍未満', '5〜10倍'], rank: ['1〜3番人気', '4〜6番人気'] },
+  rows: [
+    { method: 'edge', bet: 'place', race: [0, 1, 0, 1], pay: [24, 0, 11, 15], level: [106, 105, 102, 110], odds: '1101', rank: '1101' },
+    { method: 'edge', bet: 'win', race: [0, 1], pay: [0, 80], level: [109, 130], odds: '11', rank: '11' },
+    { method: 'favorite', bet: 'win', race: [0, 1, 1], pay: [18, 0, 0], odds: '000', rank: '000' },
+  ],
 };

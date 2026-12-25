@@ -327,6 +327,7 @@ CREATE TABLE race_odds_snapshots (
 | GET | `/api/edge/days/{date}` | 200 | その日の全レースの予測。オッズが揃っていないレースは含まない |
 | GET | `/api/edge/races/{race_id}` | 200 / 404 | 1 レースの予測。オッズが揃っていない場合は 404 |
 | GET | `/api/edge/report` | 200 / 404 | 前進検証の結果。未学習の場合は 404 |
+| GET | `/api/edge/simulation` | 200 / 404 | 前進検証の予測を画面で集計するためのデータ（約 1.5 MB）。列の意味は `ai/edge/simulation.py` にある |
 
 レースごとに次の値を返す。
 
@@ -452,6 +453,7 @@ CREATE TABLE race_odds_snapshots (
 | `['races', 'upcoming']` | `Buy` | `/api/races/upcoming` | 画面を開いたとき。「購入」画面では、その日のレースと予測も 1 分ごとに再取得する |
 | `['health']` | `useHealth` | `/api/health` | 公開用のみ。1 分ごと |
 | `['edge', 'report']` | `useEdgeReport` | `/api/edge/report` | 1 時間キャッシュ |
+| `['edge', 'simulation']` | `useEdgeSimulation` | `/api/edge/simulation` | 画面を再読み込みするまでキャッシュ |
 | `['bets', ...]` | `useBetList` / `useBetSummary` / `useBetBreakdown` / `useBetTimeseries` | `/api/bets*` | 1 分間キャッシュ。登録と削除で更新 |
 | `['settings']` | `useSettings` | `/api/settings` | 画面を開いたとき、保存後 |
 | `['scraper', 'status']` | `useScraperStatus` | `/api/scraper/status` | 30 秒ごと。取り込み中は 5 秒ごと |

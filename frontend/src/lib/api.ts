@@ -34,6 +34,7 @@ import type {
   ScraperRunResultsRequest,
   ScraperRunShutubaRequest,
   ScraperStatus,
+  SimulationData,
   SettingsResponse,
   SettingsUpdate,
   HorseHistoryResponse,
@@ -129,6 +130,12 @@ export function fetchEdgeDay(date: string): Promise<EdgeDay> {
 
 export function fetchEdgeReport(): Promise<EdgeReport> {
   return getClient().then((c) => c.get('edge/report').json<EdgeReport>());
+}
+
+export function fetchEdgeSimulation(): Promise<SimulationData> {
+  return getClient().then((c) =>
+    c.get('edge/simulation', { timeout: EDGE_TIMEOUT }).json<SimulationData>()
+  );
 }
 
 export function fetchScraperStatus(): Promise<ScraperStatus> {

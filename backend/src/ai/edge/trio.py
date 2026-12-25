@@ -16,7 +16,6 @@ import json
 import os
 import pickle
 import re
-import sqlite3
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -27,7 +26,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 from scipy.special import logit
-from sqlalchemy import select
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from ai.edge.market import cache_dir
@@ -36,6 +35,7 @@ from ai.edge.stats import interval
 from core.logging import configure_logging, get_logger
 from core.paths import db_path
 from db.odds_db import RaceOdds, decompress_odds, make_odds_engine, odds_session_scope
+from db.session import make_engine
 
 log = get_logger(__name__)
 
@@ -206,12 +206,11 @@ def _year_table(year: int, runners: pd.DataFrame, workers: int) -> pd.DataFrame:
     return table
 
 
-def _payouts(year: int) -> dict[tuple[str, int, int, int], float]:
-    con = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True)
-    rows = con.execute(
-        "SELECT race_id, combo, amount FROM payouts WHERE bet_type = '三連複' AND race_id LIKE ?", (f"{year}%",)
-    ).fetchall()
-    con.close()
+def payouts(engine: Engine, year: int) -> dict[tuple[str, int, int, int], float]:
+    """``{(race_id, 馬番 3 つ): 払戻倍率}``。"""
+    sql = "SELECT race_id, combo, amount FROM payouts WHERE bet_type = '三連複' AND race_id LIKE :y"
+    with engine.connect() as con:
+        rows = con.execute(text(sql), {"y": f"{year}%"}).all()
     return {(r, *sorted(int(x) for x in _NUM.findall(c))): amount / 100 for r, c, amount in rows}
 
 
@@ -220,7 +219,7 @@ def _dataset(
 ) -> tuple[pd.DataFrame, np.ndarray]:
     """(組ごとの表, 説明変数)。払戻の分からないレースは除く。"""
     table = _year_table(year, runners, workers)
-    paid = _payouts(year)
+    paid = payouts(make_engine(db_path()), year)
     ids = sorted({key[0] for key in paid} & set(table["race_id"].cat.categories))
     if sample is not None and sample < len(ids):
         ids = sorted(np.random.default_rng(year).choice(ids, sample, replace=False).tolist())

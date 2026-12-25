@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Engine, select
 
-from ai.edge import trio
+from ai.edge import simulation, trio
 from ai.edge.features import KEYS, feature_table, with_race_day_values
 from ai.edge.market import load_signals
 from ai.edge.model import EdgeModel, usable_variant
@@ -64,6 +64,19 @@ def load_report() -> dict | None:
     if folder is None:
         return None
     return _report(str(folder)) | {"trained_at": folder.name, "rules": RULES}
+
+
+@lru_cache(maxsize=1)
+def _simulation(folder: str, engine: Engine) -> bytes:
+    combos = _trio(folder)
+    data = simulation.build(engine, _walkforward(folder)[0], combos["past"] if combos else {})
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def load_simulation(engine: Engine) -> bytes | None:
+    """シミュレーション用のデータ (JSON)。まだ学習していなければ None。"""
+    folder = current_dir()
+    return None if folder is None else _simulation(str(folder), engine)
 
 
 def _runners(pred: pd.DataFrame) -> list[dict]:
