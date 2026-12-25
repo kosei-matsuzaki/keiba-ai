@@ -11,9 +11,11 @@ flowchart LR
     PC -->|予想を送信| CF["Cloudflare<br/>Worker + D1"]
     CF -->|購入記録を取得| PC
     CF <-->|パスワード| SP["スマートフォン"]
+    GH["GitHub<br/>main"] -->|画面と Worker を自動で公開| CF
 ```
 
 - 予想は PC で計算する。計算結果のみを Cloudflare に送信し、公開用の画面に表示する
+- 画面と Worker は、GitHub の main に push すると Cloudflare が自動でビルドして公開する。公開中のバージョンは main と一致する
 - **PC が停止している間も画面は閲覧できるが、予想は更新されない。** 開催日に 90 分以上更新がないときは、画面上部にその旨を表示する
 - 購入記録はスマートフォンでも PC でも追加・削除できる。次に PC が同期した時点で、両方に反映される
 - 払戻は、翌朝に PC が結果を取り込んだ後に表示される
@@ -57,12 +59,14 @@ SNS への掲載、会員の募集、料金の受け取りはできない。
 ## 設置
 
 Cloudflare のアカウント（無料）が必要である。コマンドは `cloud/` で実行する。
+以下は Windows の Git Bash で実行する場合の例で、PowerShell では 1 行目を `$env:NODE_OPTIONS = "--use-system-ca"` とする。
+**WSL では実行しない。** `node_modules` が Linux 用に置き換わり、Windows で動作しなくなるためである。
 
 ```bash
 export NODE_OPTIONS=--use-system-ca   # 通信を検査するウイルス対策ソフトがある PC で必要
 pnpm install
 pnpm wrangler login                   # ブラウザで許可する
-pnpm wrangler d1 create keiba-ai      # 表示された database_id を wrangler.jsonc の d1_databases に記入する
+pnpm wrangler d1 create keiba-ai      # 表示された database_id を wrangler.jsonc の d1_databases に記入し、コミットする
 ```
 
 PC と Cloudflare の間の認証に使用するトークンを生成し、パスワードとともに登録する。**いずれもリポジトリには保存しない。**
@@ -72,7 +76,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"  
 pnpm wrangler secret put SYNC_TOKEN        # 上で生成したトークン
 pnpm wrangler secret put ADMIN_PASSWORD    # 管理者用のパスワード
 pnpm wrangler secret put VIEW_PASSWORD     # 閲覧用のパスワード（必要な場合のみ）
-pnpm run deploy                            # 画面のビルド、テーブルの作成、公開
+pnpm run deploy                            # 画面のビルド、テーブルの作成、公開（初回のみ）
 ```
 
 `https://keiba-ai.<アカウント名>.workers.dev` の形式の URL が表示される。PC 側では、同じトークンと URL を `data/publish.json` に保存する。
@@ -88,6 +92,27 @@ uv run python -m jobs.publish             # 1 回送信する
 ```
 
 URL をスマートフォンで開いてログインし、ブラウザのメニューから「ホーム画面に追加」を選ぶと、ホーム画面のアイコンから開ける。
+
+### 自動公開の設定
+
+初回の公開が済んだ後、Cloudflare の管理画面で GitHub のリポジトリを接続する。以後は、main に push するたびに公開される。
+
+1. Workers & Pages で `keiba-ai` を選び、Settings → Builds → Connect を押す
+2. GitHub で許可するリポジトリは、このリポジトリのみにする（Only select repositories）
+3. 次の値を入力する
+
+| 項目 | 値 |
+|---|---|
+| Production branch | `main` |
+| Root directory | `cloud` |
+| Build command | `pnpm run ci` |
+| Deploy command | `pnpm wrangler deploy` |
+| Enable Preview Builds | 無効 |
+| Build watch paths（Include） | `cloud/*, frontend/*` |
+
+- `pnpm run ci` は、Worker のテストと画面のビルドを行う。いずれかが失敗した場合は公開されず、公開中のバージョンが残る
+- **テーブルは自動では変更されない。** `cloud/migrations/` を追加した場合は、push の前に PC で `pnpm wrangler d1 migrations apply DB --remote` を実行する
+- 予想のデータは GitHub を経由せず、PC から直接送信する。送信する内容の形式を変更した場合は、`jobs.raceday` も再起動する
 
 ### 自動更新の登録
 
@@ -106,7 +131,7 @@ schtasks /Delete /TN keiba-capture-odds /F   # 以前の記録用タスクを登
 
 | やりたいこと | 方法（`cloud/` で実行） |
 |---|---|
-| 画面や Worker の変更を反映する | `pnpm run deploy` |
+| 画面や Worker の変更を反映する | GitHub の main に push する。結果は Cloudflare の管理画面（`keiba-ai` の Deployments）で確認する |
 | パスワードを変更する | `pnpm wrangler secret put ADMIN_PASSWORD`（または `VIEW_PASSWORD`） |
 | テストを実行する | `pnpm test` |
 | PC 上で動作を確認する | `.dev.vars` に 3 つの値を記入し、`pnpm build`、`pnpm wrangler d1 migrations apply DB --local`、`pnpm dev` |

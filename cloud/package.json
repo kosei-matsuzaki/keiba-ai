@@ -2,8 +2,10 @@
   "name": "keiba-ai-cloud",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.33.2",
   "scripts": {
     "build": "pnpm -C ../frontend build:cloud",
+    "ci": "pnpm test && pnpm -C ../frontend install --frozen-lockfile && pnpm build",
     "dev": "wrangler dev",
     "deploy": "pnpm build && wrangler d1 migrations apply DB --remote && wrangler deploy",
     "test": "node --test test/*.test.js"

@@ -82,7 +82,7 @@
 │       ├── store/app.ts         # Zustand
 │       ├── types/api.ts         # API の応答の型
 │       └── __tests__/
-├── cloud/                       # 公開用の画面のサーバ（Cloudflare Worker）。src/、migrations/、test/
+├── cloud/                       # 公開用の画面のサーバ（Cloudflare Worker）。src/、migrations/、test/。main への push で公開される
 ├── data/                        # .gitignore 対象
 │   ├── keiba.db / odds.db
 │   ├── settings.json
