@@ -276,7 +276,8 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     race_id: '202406010101',
     source: 'walkforward' as const,
     variant: 'full' as const,
-    odds: 'confirmed' as const,
+    odds: 'fixed' as const,
+    minutes_before: 6,
     runners: [
       edgeRunner({ post_position: 1, horse_name: 'テスト馬A', p_top3: 0.4, market_top3: 0.5 }),
       edgeRunner({
@@ -286,26 +287,47 @@ describe('RaceDetail — 購入候補と出馬表', () => {
         market_top3: 0.5,
         ev_place: 1.12,
         pick_place: true,
+        return_win: 0,
         return_place: 0,
-        reasons: [
-          { label: '過去走', effect: 0.2 },
-          { label: '騎手', effect: -0.01 },
-        ],
+        factors: {
+          win: [{ label: '血統', effect: 0.004 }],
+          place: [
+            { label: '着順', effect: 0.12 },
+            { label: '騎手', effect: -0.01 },
+          ],
+        },
       }),
     ],
   };
   const board = () => within(screen.getByRole('table', { name: '出馬表' }));
 
+  const showPlace = async () => {
+    renderRaceDetail();
+    await userEvent.click(await screen.findByRole('button', { name: '3着以内（複勝）' }));
+  };
+
   it('AI の予測が高い順に並べ、購入候補に印を付ける', async () => {
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
-    renderRaceDetail();
-    await screen.findByText('候補');
+    await showPlace();
     const rows = board().getAllByRole('row').slice(1);
     expect(rows[0]).toHaveTextContent('テスト馬B');
     expect(rows[0]).toHaveTextContent('1.12');
     expect(within(rows[0]).getByRole('img')).toHaveAccessibleName('AI 60.0%、市場 50.0%');
-    expect(screen.getByText('過去走を市場より高く評価')).toBeInTheDocument();
+    expect(screen.getByText('着順を市場より高く評価')).toBeInTheDocument();
+    // その時点の単勝・複勝のオッズと、期待値の計算に使った倍率
+    expect(rows[0]).toHaveTextContent('5.0');
+    expect(rows[0]).toHaveTextContent('1.5〜2.1見込 1.8');
+    expect(screen.getByText(/オッズと人気は、発走の約 6 分前の値です/)).toBeInTheDocument();
     expect(screen.getByText('不的中')).toBeInTheDocument();
+    expect(screen.getByText(/発走の約 6 分前に発表された単勝・複勝のオッズで計算/)).toBeInTheDocument();
+    expect(screen.getByText(/1点中 0点的中/)).toBeInTheDocument();
+  });
+
+  it('発走前のオッズで選んだ候補でなければ、成績を計算しない', async () => {
+    vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, source: 'model', odds: 'live' });
+    renderRaceDetail();
+    expect(await screen.findByText(/発走前に選べた購入候補とは異なります/)).toBeInTheDocument();
+    expect(screen.queryByText(/1点中/)).not.toBeInTheDocument();
   });
 
   it('結果を学習済みのモデルによる予想には、参考にならないことを示す', async () => {
@@ -316,24 +338,36 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     unmount();
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
     renderRaceDetail();
-    await screen.findByText('候補');
+    await screen.findByText(/1点中 0点的中/);
     expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
-  it('単勝に切り替えると、単勝の予測とオッズになる', async () => {
+  it('最初は単勝の予測とオッズを表示する', async () => {
+    vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
+    renderRaceDetail();
+    expect(await screen.findByRole('button', { name: '1着（単勝）' })).toHaveAttribute('aria-pressed', 'true');
+    expect(board().getAllByRole('img')[0]).toHaveAccessibleName('AI 17.0%、市場 16.0%');
+    expect(board().queryByText('候補')).not.toBeInTheDocument();
+  });
+
+  it('予測の差の内訳は選択中の券種のもので、合計が差に一致する', async () => {
     const user = userEvent.setup();
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
     renderRaceDetail();
-    await user.click(await screen.findByRole('button', { name: '1着（単勝）' }));
-    expect(board().getAllByRole('img')[0]).toHaveAccessibleName('AI 17.0%、市場 16.0%');
-    expect(board().queryByText('候補')).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'テスト馬B' }));
+    // 1着は 16.0% → 17.0%。要因に示すのは 0.4 で、残りは「その他」
+    expect(board().getByText('差 +1.0 ポイント')).toBeInTheDocument();
+    const parts = () => board().getAllByRole('definition').map((x) => x.textContent);
+    expect(parts()).toEqual(['血統+0.4', 'その他+0.6']);
+    await user.click(screen.getByRole('button', { name: '3着以内（複勝）' }));
+    expect(board().getByText('差 +10.0 ポイント')).toBeInTheDocument();
+    expect(parts()).toEqual(['着順+12.0', '騎手−1.0', 'その他−1.0']);
   });
 
   it('馬番で並べ替えられる', async () => {
     const user = userEvent.setup();
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
-    renderRaceDetail();
-    await screen.findByText('候補');
+    await showPlace();
     await user.click(board().getByRole('button', { name: '番' }));
     expect(board().getAllByRole('row')[1]).toHaveTextContent('テスト馬A');
   });

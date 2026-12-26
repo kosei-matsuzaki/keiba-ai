@@ -33,24 +33,50 @@ _PARAMS = {
 }
 _ROUNDS = 200
 
-# 「市場からのズレ」の内訳を画面に出すときのまとまり。先に一致したものを使う。
+# 市場の予測から動かした分の内訳を、画面に出すときのまとまり。先に一致したものを使う。
 REASONS: list[tuple[str, tuple[str, ...]]] = [
-    ("騎手", ("jockey", "rel_jockey", "pair")),
+    ("券種間のオッズ", ("market:",)),
+    ("過去の人気", ("last_market", "last2_market", "avg_market", "rel_avg_market", "rel_last_market")),
+    ("前走の着順", ("last_finish", "last_beat")),
+    ("近走の着順", ("last2_finish", "avg_finish", "best_finish", "rel_avg_finish",
+                    "last2_beat", "avg_beat", "rel_avg_beat")),
+    ("走破時計", ("last_speed", "last2_speed", "avg_speed", "best_speed", "rel_avg_speed", "rel_best_speed",
+                  "rel_last_speed")),
+    ("上がり3ハロン", ("last_last3f", "last2_last3f", "avg_last3f", "best_last3f", "rel_avg_last3f")),
+    ("脚質・展開", ("last_early", "last2_early", "avg_early", "rel_avg_early", "last_late", "front_runners")),
+    ("枠順", ("draw",)),
+    ("競馬場の実績", ("horse_course",)),
+    ("距離の実績", ("horse_dist",)),
+    ("距離変更", ("d_distance", "last_distance")),
+    ("芝・ダートの実績", ("horse_surf",)),
+    ("芝・ダート替わり", ("surface_changed",)),
+    ("馬場状態", ("going", "sire_going")),
+    ("コースと距離", ("course", "surface", "distance")),
+    ("騎手のコース実績", ("jockey_course",)),
+    ("乗り替わり", ("jockey_changed",)),
+    ("騎手と厩舎の組み合わせ", ("pair",)),
+    ("騎手", ("jockey", "rel_jockey")),
+    ("厩舎のコース実績", ("trainer_course",)),
     ("厩舎", ("trainer", "rel_trainer")),
-    ("血統", ("sire", "dam")),
-    ("適性", ("horse_", "d_distance", "surface_changed", "last_distance", "distance", "surface", "going")),
-    ("時計", ("last_speed", "last2_speed", "avg_speed", "best_speed", "rel_avg_speed", "rel_best_speed",
-              "rel_last_speed", "last_last3f", "last2_last3f", "avg_last3f", "best_last3f", "rel_avg_last3f")),
-    ("着順", ("last_finish", "last2_finish", "avg_finish", "best_finish", "rel_avg_finish", "last_beat",
-              "last2_beat", "avg_beat", "rel_avg_beat")),
-    ("展開・枠", ("draw", "last_early", "last2_early", "avg_early", "rel_avg_early", "last_late",
-                  "front_runners")),
-    ("状態", ("days_since", "body", "last_body", "carried", "rel_carried", "last_carried", "d_carried",
-              "starts", "age", "sex")),
-    ("格", ("class_rank", "last_class", "d_class")),
-    ("オッズ", ("market:", "last_market", "last2_market", "avg_market", "rel_avg_market", "rel_last_market")),
+    ("父の産駒の距離実績", ("sire_dist",)),
+    ("父の産駒", ("sire",)),
+    ("母の産駒", ("dam",)),
+    ("馬体重", ("body", "last_body")),
+    ("斤量", ("carried", "rel_carried", "last_carried", "d_carried")),
+    ("出走間隔", ("days_since",)),
+    ("年齢・性別", ("age", "sex")),
+    ("出走回数", ("starts",)),
+    ("クラス", ("class_rank", "last_class", "d_class")),
+    ("頭数", ("field", "last_field")),
+    ("時期・レース番号", ("month", "race_no")),
 ]
-_OTHER_REASON = "その他"
+# 馬自身の過去走から作るまとまり。初出走の馬には値が無く、「無いこと」による分だけが付く
+_FROM_PAST_RUNS = {
+    "過去の人気", "前走の着順", "近走の着順", "走破時計", "上がり3ハロン", "脚質・展開", "競馬場の実績", "距離の実績",
+    "距離変更", "芝・ダートの実績", "芝・ダート替わり", "乗り替わり", "出走間隔", "出走回数",
+}
+_NO_PAST_RUNS = "過去走なし"
+OTHER_REASON = "その他"
 
 
 def reason_of(feature: str) -> str:
@@ -58,7 +84,7 @@ def reason_of(feature: str) -> str:
     for label, prefixes in REASONS:
         if feature.startswith(prefixes):
             return label
-    return _OTHER_REASON
+    return OTHER_REASON
 
 
 def softmax_by(score: np.ndarray, group: np.ndarray) -> np.ndarray:
@@ -68,6 +94,31 @@ def softmax_by(score: np.ndarray, group: np.ndarray) -> np.ndarray:
     np.maximum.at(top, group, score)
     e = np.exp(score - top[group])
     return e / np.bincount(group, e, n)[group]
+
+
+# 市場の予測 (0) から AI の予測 (1) までを積分するときの点と重み (ガウス・ルジャンドル)
+_NODES, _WEIGHTS = np.polynomial.legendre.leggauss(6)
+_NODES, _WEIGHTS = (_NODES + 1) / 2, _WEIGHTS / 2
+
+
+def _split_win(base: np.ndarray, parts: np.ndarray, adj: np.ndarray, group: np.ndarray) -> np.ndarray:
+    """1 着の確率の変化を、要因ごとの分に分ける。行の合計は確率の差に一致する。
+
+    確率はレース内で合計 1 になるため、ある馬の要因は「出走馬の平均よりどれだけ大きいか」で働く。
+    """
+    out = np.zeros_like(parts)
+    n = int(group.max()) + 1
+    for t, w in zip(_NODES, _WEIGHTS, strict=True):
+        p = softmax_by(base + t * adj, group)
+        mean = np.column_stack([np.bincount(group, p * c, n) for c in parts.T])
+        out += w * p[:, None] * (parts - mean[group])
+    return out
+
+
+def _split_top3(base: np.ndarray, parts: np.ndarray, adj: np.ndarray) -> np.ndarray:
+    """3 着内の確率の変化を、要因ごとの分に分ける。"""
+    p = expit(base[:, None] + _NODES * adj[:, None])
+    return parts * (p * (1 - p) @ _WEIGHTS)[:, None]
 
 
 def _codes(df: pd.DataFrame) -> np.ndarray:
@@ -133,7 +184,7 @@ class EdgeModel:
         """``_tree_inputs`` の列順に対応する、内訳のまとまりの名前。"""
         cols = VARIANTS[self.variant]
         n_market = len(cols) + sum(c in cols for c in _GAPS)
-        return [reason_of(f) for f in self.features] + [reason_of("market:")] * n_market + [_OTHER_REASON]
+        return [reason_of(f) for f in self.features] + [reason_of("market:")] * n_market + ["頭数"]
 
     # ── 学習 ────────────────────────────────────────────────────────────────
     @classmethod
@@ -190,8 +241,8 @@ class EdgeModel:
     def predict(self, df: pd.DataFrame, *, explain: bool = False) -> pd.DataFrame:
         """馬ごとの確率と期待値。``df`` にはレースの全出走馬を渡す (レース内で正規化するため)。
 
-        ``explain`` なら、3 着内の見積もりを市場からどちらへ動かしたかの内訳を、``why_<まとまり>``
-        の列に足す (対数オッズの差。正なら市場より高く見ている)。
+        ``explain`` なら、市場の予測から動かした分の内訳を ``why_win_<まとまり>``・``why_place_<まとまり>``
+        の列に足す。単位は確率で、券種ごとの合計は AI の予測と市場の予測の差に一致する。
         """
         z = (self._market_inputs(df, self.variant) - self.mean) / self.std
         inputs = self._tree_inputs(df, self.variant, self.features)
@@ -213,10 +264,21 @@ class EdgeModel:
         out["ev_win"] = out["p_win"] * out["win_odds"]
         out["ev_place"] = out["p_top3"] * out["place_payout"]
         if explain:
-            contrib = np.mean([m.predict(inputs, pred_contrib=True)[:, :-1] for m in top3_trees], axis=0)
-            labels = np.array(self._reason_labels())
-            for label in dict.fromkeys(labels):
-                out[f"why_{label}"] = contrib[:, labels == label].sum(axis=1).astype("float32")
+            # 最後の列は全馬に共通の分。特徴量には割り当てられないので「その他」に入れる
+            labels = np.array([*self._reason_labels(), OTHER_REASON])
+            names = list(dict.fromkeys(labels))
+            for bet, trees in (("win", win_trees), ("place", top3_trees)):
+                contrib = np.mean([m.predict(inputs, pred_contrib=True) for m in trees], axis=0)
+                parts = np.column_stack([contrib[:, labels == name].sum(axis=1) for name in names])
+                if "starts" in df:
+                    first = (df["starts"] == 0).to_numpy()[:, None] & np.isin(names, list(_FROM_PAST_RUNS))
+                    parts = np.column_stack([np.where(first, 0, parts), np.where(first, parts, 0).sum(axis=1)])
+                split = (
+                    _split_win(win_base, parts, win_adj, group) if bet == "win"
+                    else _split_top3(top3_base, parts, top3_adj)
+                )
+                for name, values in zip([*names, _NO_PAST_RUNS], split.T, strict=False):
+                    out[f"why_{bet}_{name}"] = values.astype("float32")
         return out
 
     def save(self, path: Path) -> None:

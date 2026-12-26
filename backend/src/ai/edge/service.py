@@ -2,6 +2,9 @@
 
 過去のレースには、そのレースより前の年だけで学習した前進検証の予測を返す。運用モデルは全期間で
 学習しているので、過去のレースに当てると答えを見た予測になり、実力より良く見えてしまう。
+
+購入候補は、判断する時点 (発走の約 6 分前) のオッズで選んだものに固定する。終わったレースを確定オッズで
+計算すると、購入できなかった候補の成績になる (``ai/edge/prerace.py``)。
 """
 
 from __future__ import annotations
@@ -9,17 +12,19 @@ from __future__ import annotations
 import json
 import pickle
 import threading
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
 
-from ai.edge import simulation, trio
+from ai.edge import prerace, simulation, trio
 from ai.edge.features import KEYS, feature_table, with_race_day_values
 from ai.edge.market import load_signals
-from ai.edge.model import EdgeModel, usable_variant
+from ai.edge.model import OTHER_REASON, EdgeModel, usable_variant
 from ai.edge.train import RULES, current_dir, picks
 from core.bet_types import normalize_combo
 from db.models.entry import Entry
@@ -30,15 +35,19 @@ from db.odds_db import RaceOdds, odds_session_scope
 from db.session import session_scope
 
 _WHY = "why_"
+_MAX_FACTORS = 10  # 券種ごとに画面へ返す要因の数。残りは画面で「その他」にまとめる
+_MIN_FACTOR = 0.0005  # 0.1 ポイントに満たない要因は返さない
 _lock = threading.Lock()
 
 
 @lru_cache(maxsize=1)
-def _walkforward(folder: str) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
-    """(前進検証の予測, レースごとの行番号)。常駐するので、レースごとの表には分けずに持つ。"""
-    df = pd.read_pickle(Path(folder) / "walkforward.pkl")
-    df = df[df["variant"] == "full"].reset_index(drop=True)
-    return df, df.groupby("race_id").indices
+def _walkforward(folder: str) -> tuple[pd.DataFrame, dict[str, np.ndarray], set[str]]:
+    """(発走前のオッズでの前進検証の予測, レースごとの行番号, 発走前のオッズが無いレース)。
+
+    常駐するので、レースごとの表には分けずに持つ。
+    """
+    saved = pd.read_pickle(Path(folder) / prerace.PRED_FILE)
+    return saved["pred"], saved["pred"].groupby("race_id").indices, saved["missing"]
 
 
 @lru_cache(maxsize=4)
@@ -48,19 +57,31 @@ def _model(folder: str, variant: str) -> EdgeModel:
 
 @lru_cache(maxsize=1)
 def _trio(folder: str) -> dict | None:
-    """三連複の係数 (``model``) と、過去のレースの購入候補 (``past``)。"""
+    """三連複の係数 (``model``) と、過去のレースの購入候補 (``past``)。
+
+    ``past`` は確定オッズで選んだものなので、画面には出さない。三連複の過去の推移は提供されていない。
+    """
     path = Path(folder) / trio.FILE
     return pickle.loads(path.read_bytes()) if path.exists() else None  # noqa: S301 — 自分で保存したファイル
 
 
 @lru_cache(maxsize=1)
 def _report(folder: str) -> dict:
-    return json.loads((Path(folder) / "report.json").read_text(encoding="utf-8"))
+    confirmed, fixed = (
+        json.loads((Path(folder) / f).read_text(encoding="utf-8")) for f in ("report.json", prerace.REPORT_FILE)
+    )
+    return {k: confirmed[k] for k in ("trio", "trained_races") if k in confirmed} | fixed
+
+
+def _folder() -> Path | None:
+    """運用モデルの場所。過去のレースの予測がまだ無ければ None。"""
+    folder = current_dir()
+    return folder if folder and (folder / prerace.PRED_FILE).exists() else None
 
 
 def load_report() -> dict | None:
-    """前進検証の結果。まだ学習していなければ None。"""
-    folder = current_dir()
+    """発走前のオッズで購入候補を選んだ前進検証の結果。まだ学習していなければ None。"""
+    folder = _folder()
     if folder is None:
         return None
     return _report(str(folder)) | {"trained_at": folder.name, "rules": RULES}
@@ -68,26 +89,32 @@ def load_report() -> dict | None:
 
 @lru_cache(maxsize=1)
 def _simulation(folder: str, engine: Engine) -> bytes:
-    combos = _trio(folder)
-    data = simulation.build(engine, _walkforward(folder)[0], combos["past"] if combos else {})
+    data = simulation.build(engine, _walkforward(folder)[0])
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 def load_simulation(engine: Engine) -> bytes | None:
     """シミュレーション用のデータ (JSON)。まだ学習していなければ None。"""
-    folder = current_dir()
+    folder = _folder()
     return None if folder is None else _simulation(str(folder), engine)
 
 
 def _runners(pred: pd.DataFrame) -> list[dict]:
-    why = [c for c in pred.columns if c.startswith(_WHY)]
+    why = {bet: [c for c in pred.columns if c.startswith(f"{_WHY}{bet}_")] for bet in RULES}
     pred = pred.assign(pick_win=picks(pred, "win"), pick_place=picks(pred, "place")).sort_values("no")
     out = []
     for row in pred.to_dict("records"):
-        reasons = sorted(
-            ({"label": c.removeprefix(_WHY), "effect": round(float(row[c]), 3)} for c in why if pd.notna(row[c])),
-            key=lambda r: -abs(r["effect"]),
-        )
+        factors = {
+            bet: sorted(
+                (
+                    {"label": label, "effect": round(float(row[c]), 4)}
+                    for c in columns
+                    if (label := c.removeprefix(f"{_WHY}{bet}_")) != OTHER_REASON and abs(row[c]) >= _MIN_FACTOR
+                ),
+                key=lambda r: -abs(r["effect"]),
+            )[:_MAX_FACTORS]
+            for bet, columns in why.items()
+        }
         out.append(
             {
                 "post_position": int(row["no"]),
@@ -98,7 +125,7 @@ def _runners(pred: pd.DataFrame) -> list[dict]:
                 },
                 "pick_win": bool(row["pick_win"]),
                 "pick_place": bool(row["pick_place"]),
-                "reasons": reasons[:4],
+                "factors": factors,
             }
         )
     return out
@@ -142,43 +169,56 @@ def predict_races(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> d
 
 
 def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[str, dict]:
-    folder = current_dir()
+    folder = _folder()
     if folder is None:
         return {}
-    walkforward, rows_of = _walkforward(str(folder))
+    walkforward, rows_of, missing = _walkforward(str(folder))
     combos = _trio(str(folder))
-    past = combos["past"] if combos else {}
     result = {
         r: {
-            "source": "walkforward", "variant": "full", "odds": "confirmed",
-            "runners": _runners(walkforward.iloc[rows_of[r]]),
-            "trio": [dict(c) for c in past.get(r, [])],
+            "source": "walkforward", "variant": prerace.VARIANT, "odds": "fixed",
+            "minutes_before": round(float(walkforward["minutes"].iloc[rows_of[r][0]])),
+            "runners": _runners(walkforward.iloc[rows_of[r]]), "trio": [],
         }
         for r in race_ids
         if r in rows_of
     }
+    left = [r for r in race_ids if r not in result and r not in missing]
+    decided = prerace.fixed_odds(left)
+    fixed_engine, posts = decided or (None, {})
     groups: dict[str, list[pd.DataFrame]] = {}
     state: dict[str, str] = {}
-    taken: dict[str, str | None] = {}  # 発走前のオッズの時点
+    taken: dict[str, dict] = {}  # 発走前のオッズの時点
     pools: dict[str, dict] = {}  # 三連複の計算に使うオッズ
+
+    def read(s: Session, race_id: str, name: str, *, confirmed: bool) -> bool:
+        """予測に使うオッズを集める。揃っていなければ False。"""
+        signals = load_signals(s, race_id, confirmed=confirmed)
+        variant = usable_variant(signals)
+        if variant is None:
+            return False
+        groups.setdefault(variant, []).append(signals)
+        state[race_id] = name
+        odds = trio.load_odds(s, race_id, confirmed=confirmed) if combos and variant == "full" else None
+        if odds is not None:
+            pools[race_id] = odds
+        if not confirmed:
+            at = s.scalar(
+                select(RaceOdds.official_datetime).where(RaceOdds.race_id == race_id, RaceOdds.bet_type == "単勝")
+            )
+            taken[race_id] = {"odds_at": at}
+            if at and race_id in posts:
+                minutes = (posts[race_id] - datetime.fromisoformat(at)).total_seconds() / 60
+                taken[race_id]["minutes_before"] = round(minutes)
+        return True
+
+    if fixed_engine is not None:
+        with odds_session_scope(fixed_engine) as s:
+            left = [r for r in left if r not in posts or not read(s, r, "fixed", confirmed=False)]
+        fixed_engine.dispose()
     with odds_session_scope(odds_engine) as s:
-        for race_id in (r for r in race_ids if r not in result):
-            for confirmed in (True, False):
-                signals = load_signals(s, race_id, confirmed=confirmed)
-                variant = usable_variant(signals)
-                if variant is not None:
-                    groups.setdefault(variant, []).append(signals)
-                    state[race_id] = "confirmed" if confirmed else "live"
-                    odds = trio.load_odds(s, race_id, confirmed=confirmed) if combos and variant == "full" else None
-                    if odds is not None:
-                        pools[race_id] = odds
-                    if not confirmed:
-                        taken[race_id] = s.scalar(
-                            select(RaceOdds.official_datetime).where(
-                                RaceOdds.race_id == race_id, RaceOdds.bet_type == "単勝"
-                            )
-                        )
-                    break
+        for race_id in left:
+            read(s, race_id, "confirmed", confirmed=True) or read(s, race_id, "live", confirmed=False)
     if not groups:
         return result
     with _lock:  # 特徴量の作り直しは 1〜2 分かかるため、同時に 2 本走らせない
@@ -191,7 +231,7 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
         for race_id, rows in pred.groupby("race_id"):
             result[race_id] = {
                 "source": "model", "variant": variant, "odds": state[race_id],
-                "odds_at": taken.get(race_id), "runners": _runners(rows),
+                **taken.get(race_id, {}), "runners": _runners(rows),
                 "trio": trio.trio_picks(combos["model"], pools[race_id], rows) if race_id in pools else [],
             }
     return result

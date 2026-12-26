@@ -55,11 +55,11 @@ _MAX_STALE = 15  # 指定した時点より、これ以上前の値しか無い�
 _SNAP = ["snap_win", "snap_low", "snap_high"]
 
 
-def snapshots(store: Engine, offsets: tuple[int, ...] = OFFSETS) -> pd.DataFrame:
+def snapshots(store: Engine, offsets: tuple[int, ...] = OFFSETS, since: str = "") -> pd.DataFrame:
     """発走 N 分前の時点で取得できた最新のオッズ。1 行が (レース, 馬番, offset)。"""
     rows = []
     with odds_session_scope(store) as s:
-        for race_id, post, records in iter_series(s, _WIN_PLACE):
+        for race_id, post, records in iter_series(s, _WIN_PLACE, since):
             timed = [(at, r) for r in records if (at := announced_at(r, post)) is not None]
             for offset in offsets:
                 limit = post - timedelta(minutes=offset)
@@ -96,12 +96,12 @@ def at_snapshot(df: pd.DataFrame, snap: pd.DataFrame) -> pd.DataFrame:
     return out.drop(columns=_SNAP)
 
 
-_KEEP = ["date", "year", "pay_win", "pay_place"]
+_KEEP = ["date", "year", "pay_win", "pay_place", "win", "top3"]
 
 
-def _fold(args: tuple[str, str, int, str]) -> pd.DataFrame:
-    """``year`` を、それより前の年だけで学習したモデルで予測する。"""
-    path, snap_path, year, variant = args
+def _fold(args: tuple[str, str, int, str, int | None]) -> pd.DataFrame:
+    """``year`` を、それより前の年だけで学習したモデルで予測する。``explain`` の時点には理由も付ける。"""
+    path, snap_path, year, variant, explain = args
     df, snap = pd.read_pickle(path), pd.read_pickle(snap_path)
     test = df[(df["year"] == year) & df["race_id"].isin(snap["race_id"])].reset_index(drop=True)
     df = df[df["year"] < year].reset_index(drop=True)
@@ -114,11 +114,25 @@ def _fold(args: tuple[str, str, int, str]) -> pd.DataFrame:
     parts = []
     for offset, x in inputs.items():
         x = x[x["race_id"].isin(common)].reset_index(drop=True)
-        pred = model.predict(x)
+        pred = model.predict(x, explain=offset == explain)
         pred[_KEEP] = x[_KEEP]
         pred["offset"], pred["variant"] = offset, variant
         parts.append(pred)
     return pd.concat(parts, ignore_index=True)
+
+
+def compare_years(
+    table: Path, snap: Path, years: list[int], variants: tuple[str, ...], explain: int | None = None
+) -> pd.DataFrame:
+    """``years`` の各年を、保存した表 (``table``・``snap``) から時点ごとに予測する。"""
+    jobs = [(str(table), str(snap), y, v, explain) for v in variants for y in years]
+    parts = []
+    # 1 年ごとにプロセスを作り直し、LightGBM が使ったメモリを確実に返す
+    with ProcessPoolExecutor(1, max_tasks_per_child=1) as ex:
+        for job, part in zip(jobs, ex.map(_fold, jobs), strict=True):
+            log.info("Compared %s %d", job[3], job[2])
+            parts.append(part)
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 
 
 def _spread(final: pd.Series, before: pd.Series) -> dict:
@@ -170,18 +184,12 @@ def run(engine: Engine, store: Engine, offsets: tuple[int, ...], variants: tuple
     minutes = snap.drop_duplicates(["race_id", "offset"]).groupby("offset")["minutes"].mean()
     del df, snap
     try:
-        jobs = [(str(table), str(snap_path), int(y), v) for v in variants for y in years]
-        parts = []
-        with ProcessPoolExecutor(1, max_tasks_per_child=1) as ex:
-            for job, part in zip(jobs, ex.map(_fold, jobs), strict=True):
-                log.info("Compared %s %d", job[3], job[2])
-                parts.append(part)
+        pred = compare_years(table, snap_path, [int(y) for y in years], variants)
     finally:
         table.unlink()
         snap_path.unlink()
-    if not parts:
+    if pred.empty:
         return None
-    pred = pd.concat(parts, ignore_index=True)
     return {
         "years": [int(y) for y in years],
         "minutes_before_post": {int(k): round(float(x), 1) for k, x in minutes.items()},

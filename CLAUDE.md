@@ -48,6 +48,7 @@ cd cloud && pnpm test
 
 - 特徴量は、対象レースの日付より前の情報だけで作る (`Race.date < 対象日`)。馬・騎手・調教師の ID は特徴量に入れない
 - 過去のレースには、そのレースより前の年だけで学習した検証時の予測を返す (`ai/edge/service.py`)。運用モデルで予測すると、結果を学習した状態の値になり、成績が良く見える
+- 画面の購入候補と成績は、発走の約 6 分前のオッズで固定した値だけを使う (`ai/edge/prerace.py`)。開いた時点の最新のオッズで選び直すと、締切後のオッズで選んだ、実際には買えない候補の成績になる
 - `python -m ai.edge.train` は、終わると `data/models/edge/current.txt` を新しいモデルに書き換える。運用モデルを替えるかどうかは、前進検証の結果をユーザーに見せて決めてもらう
 - 購入条件は `ai/edge/train.py` の `RULES` と `ai/edge/trio.py` の `RULE`・`MAX_ODDS` にある。同じ検証期間を見て調整し直すと、回収率が見かけだけ上がる
 - 以前のモデルの CLI を触る前に [docs/archive/set-transformer.md](docs/archive/set-transformer.md) を読む。`predict_race` 系に `session=` を渡さない、特徴量を変える環境変数に `KEIBA_DISABLE_FRAME_CACHE=1` を付けない、backtest で `--start` を省く、のいずれもエラーにならず値だけが狂う

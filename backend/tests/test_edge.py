@@ -171,8 +171,23 @@ def test_model_beats_market_when_features_carry_information(table, variant, tmp_
     assert -np.log(pred.loc[won, "p_win"]).mean() < -np.log(pred.loc[won, "market_win"]).mean() - 0.02
     assert pred.groupby("race_id")["p_win"].sum().to_numpy() == pytest.approx(1.0)
     # ズレの主因は、情報を持つ騎手の特徴量に割り当てられる
-    why = pred.filter(like="why_").abs().mean()
-    assert why.idxmax() == "why_騎手"
+    for bet, change in (("win", pred["p_win"] - pred["market_win"]), ("place", pred["p_top3"] - pred["market_top3"])):
+        why = pred.filter(like=f"why_{bet}_")
+        assert why.abs().mean().idxmax() == f"why_{bet}_騎手"
+        # 内訳の合計は、AI の予測と市場の予測の差に一致する
+        assert why.sum(axis=1).to_numpy() == pytest.approx(change.to_numpy(), abs=1e-4)
+
+
+def test_first_time_starters_show_missing_runs_instead_of_past_results(table):
+    pytest.importorskip("lightgbm")
+    rng = np.random.default_rng(3)
+    first = rng.random(len(table)) < 0.2
+    df = table.assign(starts=np.where(first, 0, 5), last_finish_pct=np.where(first, np.nan, rng.random(len(table))))
+    pred = EdgeModel.fit(df, "win_place", seeds=1, threads=2).predict(df, explain=True)
+    assert (pred.loc[first, "why_place_前走の着順"] == 0).all()
+    assert (pred.loc[~first, "why_place_過去走なし"] == 0).all()
+    change = pred["p_top3"] - pred["market_top3"]
+    assert pred.filter(like="why_place_").sum(axis=1).to_numpy() == pytest.approx(change.to_numpy(), abs=1e-5)
 
 
 def test_picks_respect_level_and_odds_cap():

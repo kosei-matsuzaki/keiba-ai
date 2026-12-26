@@ -1,3 +1,5 @@
+import { formatOdds } from '@/lib/formatters';
+import { clockOf } from '@/lib/raceTime';
 import type { EdgeBet, EdgeRace, EdgeRunner } from '@/types/api';
 
 export const BET_LABEL: Record<EdgeBet, string> = { win: '単勝', place: '複勝' };
@@ -8,6 +10,28 @@ export function viewOf(r: EdgeRunner, bet: EdgeBet) {
     ? { ai: r.p_win, market: r.market_win, odds: r.win_odds, ev: r.ev_win, pick: r.pick_win, paid: r.return_win }
     : { ai: r.p_top3, market: r.market_top3, odds: r.place_payout, ev: r.ev_place, pick: r.pick_place, paid: r.return_place };
 }
+
+/** 表示する順。 */
+export const BET_ORDER = ['win', 'place'] as const satisfies readonly EdgeBet[];
+
+const points = (x: number) => Math.round(x * 1000);
+
+/**
+ * 市場の予測から AI の予測までの差の内訳。単位は 0.1 ポイント。
+ * 示さない要因は「その他」にまとめ、合計を差に一致させる。
+ */
+export function factorsOf(r: EdgeRunner, bet: EdgeBet) {
+  const { ai, market } = viewOf(r, bet);
+  const total = points(ai) - points(market);
+  const shown = (r.factors?.[bet] ?? [])
+    .map((f) => ({ label: f.label, value: points(f.effect) }))
+    .filter((f) => f.value !== 0);
+  const rest = total - shown.reduce((sum, f) => sum + f.value, 0);
+  return { total, items: rest === 0 ? shown : [...shown, { label: 'その他', value: rest }] };
+}
+
+/** 複勝のオッズ。発表は「下限〜上限」の幅で行われる。 */
+export const placeRange = (r: EdgeRunner) => `${formatOdds(r.place_low)}〜${formatOdds(r.place_high)}`;
 
 /** 前進検証を始めた年。これより前のレースには、結果を学習する前の予想が無い。 */
 const FIRST_VALIDATED_YEAR = '2018';
@@ -20,6 +44,26 @@ export function knowsResult(race: EdgeRace): boolean {
 export const KNOWS_RESULT_NOTE =
   '2017 年以前のレースは、結果を学習済みのモデルで予想しています。成績は実際より良く表示されるため、参考にできません。';
 
+/** 判断する時点。これより前の購入候補は暫定で、オッズの変動により入れ替わる。 */
+export const DECIDE_MINUTES = 6;
+
+/** 計算に使用したオッズの説明。 */
+export function oddsNote(race: EdgeRace): string {
+  const at = clockOf(race.odds_at ?? null);
+  if (race.odds === 'fixed') {
+    const when = `発走の約 ${race.minutes_before ?? DECIDE_MINUTES} 分前`;
+    return race.source === 'walkforward'
+      ? `${when}に発表された単勝・複勝のオッズで計算しています。購入候補も、このオッズで選んだものです。`
+      : `${when}${at ? `（${at}）` : ''}に発表されたオッズで計算しています。発走 ${DECIDE_MINUTES} 分前以降のオッズの変動は、購入候補に反映しません。`;
+  }
+  if (race.odds === 'confirmed') {
+    return '発走前のオッズの記録が無いため、確定オッズで計算しています。発走前に選べた購入候補とは異なります。';
+  }
+  return race.runners.some((r) => r.return_win != null)
+    ? '発走前のオッズの記録が無いため、最後に取得したオッズで計算しています。発走前に選べた購入候補とは異なります。'
+    : `${at ? `${at} 時点` : '発走前'}のオッズで計算した暫定の結果です。購入候補は、発走 ${DECIDE_MINUTES} 分前のオッズで確定します。`;
+}
+
 export interface Pick {
   raceId: string;
   runner: EdgeRunner;
@@ -31,22 +75,24 @@ export interface Pick {
   odds: number;
   ev: number;
   paid: number | null;
+  /** 判断する時点のオッズで固定した候補か。成績は、固定した候補だけで計算する。 */
+  fixed: boolean;
 }
 
-/** 購入候補を期待値の高い順に並べる。 */
+/** 購入候補を、単勝、複勝の順に並べる。同じ券種の中は期待値の高い順。 */
 export function picksOf(races: EdgeRace[]): Pick[] {
   return races
     .flatMap((race) =>
       race.runners.flatMap((runner) =>
-        (['place', 'win'] as const).flatMap((bet) => {
+        BET_ORDER.flatMap((bet) => {
           const { pick, ...v } = viewOf(runner, bet);
           return pick
-            ? [{ raceId: race.race_id, runner, runners: race.runners.length, bet, ...v }]
+            ? [{ raceId: race.race_id, runner, runners: race.runners.length, bet, fixed: race.odds === 'fixed', ...v }]
             : [];
         })
       )
     )
-    .sort((a, b) => b.ev - a.ev);
+    .sort((a, b) => BET_ORDER.indexOf(a.bet) - BET_ORDER.indexOf(b.bet) || b.ev - a.ev);
 }
 
 const SCALES = [0.08, 0.12, 0.2, 0.28, 0.4, 0.48, 0.6, 0.8, 1];

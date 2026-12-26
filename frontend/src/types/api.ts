@@ -334,8 +334,11 @@ export interface EdgeRunner {
   ev_place: number;
   pick_win: boolean;
   pick_place: boolean;
-  /** 市場の予測からどちらへ動かしたか。正なら高く、負なら低く見ている。 */
-  reasons: { label: string; effect: number }[];
+  /**
+   * AI の予測と市場の予測の差のうち、影響の大きい要因。effect の単位は確率。
+   * 公開用の過去のレースは、送り直すまで以前の形のままで、この項目が無い。
+   */
+  factors?: Record<EdgeBet, { label: string; effect: number }[]>;
 }
 
 export interface EdgeRace {
@@ -343,9 +346,12 @@ export interface EdgeRace {
   /** walkforward = そのレースより前の年だけで学習した予測 */
   source: 'walkforward' | 'model';
   variant: 'full' | 'win_place';
-  odds: 'confirmed' | 'live';
+  /** fixed = 発走の約 6 分前のオッズで固定した予測、live = 発走前の最新のオッズ */
+  odds: 'fixed' | 'live' | 'confirmed';
   /** 発走前のオッズの時点 (日本時間)。確定オッズなら null。 */
   odds_at?: string | null;
+  /** fixed のとき、オッズが発表されたのは発走の何分前か。 */
+  minutes_before?: number | null;
   runners: EdgeRunner[];
   /** 三連複の購入候補 (試験中)。期待値の高い順。 */
   trio?: EdgeTrio[];
@@ -378,7 +384,8 @@ export interface EdgeBetReport {
   chosen: EdgeSummary;
   levels: EdgeSummary[];
   years: { year: number; bets: number; roi: number }[];
-  drift: (EdgeSummary & { sigma: number })[];
+  /** 同じレースを、判断する時点だけ変えて選んだ場合の成績。早い順で、0 は確定オッズ。 */
+  timing: (EdgeSummary & { minutes: number })[];
   profit: { month: string; units: number }[];
 }
 
@@ -406,7 +413,7 @@ export interface EdgeTrioReport {
   drift: (Omit<EdgeSummary, 'level'> & { sigma: number })[];
 }
 
-export type SimulationBet = EdgeBet | 'trio';
+export type SimulationBet = EdgeBet;
 /** edge: 期待値で選んだ購入候補、top_pick: AI の本命、favorite: 1番人気。 */
 export type SimulationMethod = 'edge' | 'top_pick' | 'favorite';
 
@@ -445,7 +452,11 @@ export interface EdgeReport {
   methods: Record<EdgeBet, EdgeMethod[]>;
   bands: Record<EdgeBet, EdgeBand[]>;
   trio?: EdgeTrioReport;
-  variants: Record<
+  /** 成績を示す型。過去の推移が提供されている単勝・複勝のオッズだけを使う。 */
+  main: 'full' | 'win_place';
+  /** 購入候補を選んだオッズは、発走の約何分前の値か。 */
+  minutes: number;
+  variants: Partial<Record<
     'full' | 'win_place',
     {
       races: number;
@@ -457,5 +468,5 @@ export interface EdgeReport {
         top3_model: number;
       };
     }
-  >;
+  >>;
 }

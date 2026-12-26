@@ -16,7 +16,7 @@ import { useRacesByDate } from '@/hooks/useRacesByDate';
 import { useDataCoverage } from '@/hooks/useRacesCalendar';
 import { useThisWeekendRaces } from '@/hooks/useThisWeekendRaces';
 import { cn } from '@/lib/cn';
-import { KNOWS_RESULT_NOTE, knowsResult, picksOf, type Pick } from '@/lib/edge';
+import { DECIDE_MINUTES, KNOWS_RESULT_NOTE, knowsResult, picksOf, type Pick } from '@/lib/edge';
 import { formatDayLabel, groupByCourse, isGraded, raceNumber, splitGrade } from '@/lib/races';
 import type { CourseSection } from '@/lib/races';
 import { clockOf } from '@/lib/raceTime';
@@ -221,6 +221,13 @@ export function Races() {
                   {(edge.data?.races.length ?? 0) > 0
                     ? 'この日のレースに、期待値が基準以上の馬はいません。'
                     : '単勝と複勝のオッズが揃っていないため、期待値を計算できません。'}
+                </p>
+              )}
+              {edge.data?.races.some((r) => r.odds === 'fixed') && (
+                <p className="text-2xs text-muted-foreground">
+                  購入候補は、発走の約 {DECIDE_MINUTES} 分前のオッズで選んだものです。
+                  {edge.data.races.some((r) => r.odds === 'live') &&
+                    'それより前のレースの候補は暫定で、オッズの変動により入れ替わります。'}
                 </p>
               )}
               {edge.data?.races.some(knowsResult) && (

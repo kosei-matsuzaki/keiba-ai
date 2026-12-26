@@ -19,7 +19,7 @@ export function edgeRunner(over: Partial<EdgeRunner>): EdgeRunner {
     ev_place: 0.81,
     pick_win: false,
     pick_place: false,
-    reasons: [],
+    factors: { win: [], place: [] },
     ...over,
   };
 }
@@ -30,10 +30,10 @@ const bet = (rule: number): EdgeBetReport => ({
   chosen: { level: rule, ...summary },
   levels: [],
   years: [{ year: 2025, bets: 100, roi: 1.1 }],
-  drift: [
-    { sigma: 0, level: rule, ...summary },
-    { sigma: 0.05, level: rule, ...summary, bets: 200, roi: 1.02 },
-    { sigma: 0.1, level: rule, ...summary, bets: 400, roi: 0.95 },
+  timing: [
+    { minutes: 11, level: rule, ...summary, bets: 400, roi: 0.95 },
+    { minutes: 6, level: rule, ...summary, bets: 200, roi: 1.02 },
+    { minutes: 0, level: rule, ...summary },
   ],
   profit: [{ month: '2025-01', units: 3 }],
 });
@@ -44,7 +44,7 @@ const variant = {
 };
 const methods: EdgeReport['methods']['win'] = [
   { method: 'top_pick', ...summary, roi: 0.86 },
-  { method: 'full', ...summary },
+  { method: 'win_place', ...summary },
 ];
 const bands = [
   { low: 0, high: 5, runners: 1000, ...summary, bets: 12 },
@@ -59,7 +59,9 @@ export const edgeReport: EdgeReport = {
   rules: { win: 1.1, place: 1.05 },
   methods: { win: methods, place: methods },
   bands: { win: bands, place: bands },
-  variants: { full: variant, win_place: variant },
+  main: 'win_place',
+  minutes: 6,
+  variants: { win_place: variant },
 };
 
 /** 3 日・3 レース。レース 0 と 1 が東京、2 が中山。レース 2 は馬場状態が分からない。 */

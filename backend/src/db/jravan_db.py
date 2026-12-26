@@ -10,6 +10,7 @@ import gzip
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import batched
 from pathlib import Path
 
 from sqlalchemy import Engine, Integer, LargeBinary, String, select
@@ -96,13 +97,20 @@ def saved_races(session: Session, dataspec: str) -> set[str]:
     return set(session.scalars(select(OddsSeries.race_id).where(OddsSeries.dataspec == dataspec)))
 
 
-def iter_series(session: Session, dataspec: str) -> Iterator[tuple[str, datetime, list[bytes]]]:
-    stmt = select(OddsSeries).where(OddsSeries.dataspec == dataspec).order_by(OddsSeries.race_id)
-    for row in session.scalars(stmt.execution_options(yield_per=200)):
-        raw = gzip.decompress(row.data)
-        size = len(raw) // row.n_records if row.n_records else 1
-        records = [raw[i : i + size] for i in range(0, len(raw), size)]
-        yield row.race_id, datetime.fromisoformat(row.post_time), records
+def iter_series(session: Session, dataspec: str, since: str = "") -> Iterator[tuple[str, datetime, list[bytes]]]:
+    """``race_id`` が ``since`` 以降の時系列オッズ。読み取りを分け、書き込む側 (オッズの取得) を待たせない。"""
+    ids = session.scalars(
+        select(OddsSeries.race_id).where(OddsSeries.dataspec == dataspec, OddsSeries.race_id >= since)
+    ).all()
+    for chunk in batched(sorted(ids), 200):
+        stmt = select(OddsSeries.race_id, OddsSeries.post_time, OddsSeries.n_records, OddsSeries.data).where(
+            OddsSeries.dataspec == dataspec, OddsSeries.race_id.in_(chunk)
+        )
+        for race_id, post_time, n_records, data in sorted(session.execute(stmt).all()):
+            raw = gzip.decompress(data)
+            size = len(raw) // n_records if n_records else 1
+            records = [raw[i : i + size] for i in range(0, len(raw), size)]
+            yield race_id, datetime.fromisoformat(post_time), records
 
 
 # ── レコードの解析 (JV-Data 仕様書「オッズ1（単複枠）」) ───────────────────────

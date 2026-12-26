@@ -6,7 +6,8 @@ Usage:
 
 前進検証は、ある年を「その年より前のデータだけ」で学習したモデルで予測する。購入方法の基準
 (``RULES``) は全期間で固定し、年ごとに選び直さない。結果は ``report.json`` に、馬ごとの
-予測は ``walkforward.pkl`` に保存する (過去のレースを画面で見るときも、この予測を使う)。
+予測は ``walkforward.pkl`` に保存する。ここまでは確定オッズで計算した値で、モデルどうしの比較に使う。
+画面に表示するのは、発走前のオッズで計算し直した値である (``ai/edge/prerace.py``)。
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from ai.edge.model import VARIANTS, EdgeModel
 from ai.edge.stats import interval
 from core.logging import configure_logging, get_logger
 from core.paths import data_dir, db_path
+from db.jravan_db import make_jravan_engine
 from db.session import make_engine
 
 log = get_logger(__name__)
@@ -94,7 +96,7 @@ def _fold(args: tuple[str, int, str]) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)
 
 
-def _summary(df: pd.DataFrame, bet: str, level: float) -> dict:
+def summary(df: pd.DataFrame, bet: str, level: float) -> dict:
     return {"level": level, **_result(df[picks(df, bet, level)], bet)}
 
 
@@ -108,8 +110,11 @@ def _result(q: pd.DataFrame, bet: str) -> dict:
     }
 
 
-def _methods(full: pd.DataFrame, win_place: pd.DataFrame, bet: str) -> list[dict]:
-    """購入方法と材料を 1 つずつ変えた成績。画面の解説で、何が効いたかを示すために使う。"""
+def _methods(full: pd.DataFrame, win_place: pd.DataFrame | None, bet: str, main: str = "full") -> list[dict]:
+    """購入方法と材料を 1 つずつ変えた成績。画面の解説で、何が効いたかを示すために使う。
+
+    ``full`` は採用している方法の予測で、``main`` はその型。
+    """
     p, market = ("p_win", "market_win") if bet == "win" else ("p_top3", "market_top3")
     price = full["win_odds" if bet == "win" else "place_payout"]
     by_market = full[picks(full.assign(**{f"ev_{bet}": full[market] * price}), bet)]
@@ -118,8 +123,9 @@ def _methods(full: pd.DataFrame, win_place: pd.DataFrame, bet: str) -> list[dict
         "favorite": full.loc[race["win_odds"].idxmin()],  # 1 番人気を毎レース購入する
         "top_pick": full.loc[race[p].idxmax()],  # AI の本命を毎レース購入する
         "market_only": by_market,  # 市場の予測だけで期待値を計算して選ぶ
-        "win_place": win_place[picks(win_place, bet)],  # 単勝・複勝のオッズだけを使う型
-        "full": full[picks(full, bet)],  # 採用している方法
+        # 単勝・複勝のオッズだけを使う型
+        **({} if win_place is None else {"win_place": win_place[picks(win_place, bet)]}),
+        main: full[picks(full, bet)],  # 採用している方法
     }
     return [{"method": name, **_result(q, bet)} for name, q in chosen.items() if len(q)]
 
@@ -134,8 +140,8 @@ def _bands(df: pd.DataFrame, bet: str) -> list[dict]:
     return out
 
 
-def build_report(wf: pd.DataFrame) -> dict:
-    """画面に出す検証結果。数値はすべて前進検証 (学習に使っていない年) のもの。"""
+def build_report(wf: pd.DataFrame, main: str = "full") -> dict:
+    """検証結果。数値はすべて前進検証 (学習に使っていない年) のもの。``main`` は採用している型。"""
     report: dict = {"first_year": int(wf["year"].min()), "last_date": wf["date"].max(), "variants": {}}
     for variant, v in wf.groupby("variant"):
         base = v[v["drift"] == 0]
@@ -158,22 +164,23 @@ def build_report(wf: pd.DataFrame) -> dict:
             monthly = daily.groupby(daily.index.str[:7]).last()
             entry["bets"][bet] = {
                 "rule": rule,
-                "chosen": _summary(base, bet, rule),
-                "levels": [_summary(base, bet, x) for x in _LEVELS],
+                "chosen": summary(base, bet, rule),
+                "levels": [summary(base, bet, x) for x in _LEVELS],
                 "years": [
                     {"year": int(y), "bets": int(len(g)), "roi": round(float(g[pay].mean()), 4)}
                     for y, g in q.groupby("year")
                 ],
                 "drift": [
-                    {"sigma": float(s), **_summary(g, bet, rule)} for s, g in v.groupby("drift")
+                    {"sigma": float(s), **summary(g, bet, rule)} for s, g in v.groupby("drift")
                 ],
                 "profit": [{"month": m, "units": round(float(x), 1)} for m, x in monthly.items()],
             }
         report["variants"][variant] = entry
     base = {k: g.reset_index(drop=True) for k, g in wf[wf["drift"] == 0].groupby("variant")}
-    if "full" in base:
-        full = base["full"]
-        report["methods"] = {b: _methods(full, base.get("win_place", full.iloc[:0]), b) for b in RULES}
+    if main in base:
+        full = base[main]
+        other = base.get("win_place") if main == "full" else None
+        report["methods"] = {b: _methods(full, other, b, main) for b in RULES}
         report["bands"] = {b: _bands(full, b) for b in RULES}
     return report
 
@@ -214,7 +221,7 @@ def main() -> int:
     if args.skip_validation:
         if current is None:
             parser.error("--skip-validation には、前回の検証結果が必要です")
-        for name in ("report.json", "walkforward.pkl", trio.FILE):
+        for name in ("report.json", "walkforward.pkl", trio.FILE, "prerace.pkl", "prerace.json"):
             if (current / name).exists():
                 shutil.copy2(current / name, out / name)
     else:
@@ -230,6 +237,10 @@ def main() -> int:
             part.unlink()
         trio.build(out)
         df = pd.read_pickle(table)
+        # 画面に表示する成績は、発走前のオッズで選んだ場合の値
+        from ai.edge import prerace  # prerace は train を使うため、ここで読み込む
+
+        prerace.build(out, engine, make_jravan_engine(), df)
     for variant in VARIANTS:
         EdgeModel.fit(df, variant).save(out / f"{variant}.pkl")
     table.unlink()

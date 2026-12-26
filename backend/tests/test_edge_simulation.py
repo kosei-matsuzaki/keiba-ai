@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from ai.edge import simulation
 from core.paths import db_path
-from db.models.payout import Payout
 from db.models.race import Race
 from db.session import make_engine
 
@@ -23,8 +22,6 @@ def data(app_with_temp_db):
                    track_condition="良", name="有馬記念(G1)"))
         s.add(Race(race_id=B, date="2026-07-25", course="札幌", surface="ダ", distance=1000, race_class="未勝利",
                    track_condition="稍", name="3歳未勝利"))
-        s.flush()
-        s.add(Payout(race_id=A, bet_type="三連複", combo="3 - 5 - 12", amount=4210, popularity=1))
         s.commit()
     wf = pd.DataFrame(
         [
@@ -37,9 +34,7 @@ def data(app_with_temp_db):
         ],
         columns=["race_id", "no", "win_odds", "p_win", "p_top3", "ev_win", "ev_place", "pay_win", "pay_place"],
     ).astype({"ev_win": "float32", "ev_place": "float32"})
-    past = {A: [{"numbers": [3, 5, 12], "odds": 42.1, "p": 0.03, "ev": 1.263},
-                {"numbers": [1, 2, 3], "odds": 9.0, "p": 0.14, "ev": 1.26}]}
-    return simulation.build(engine, wf, past)
+    return simulation.build(engine, wf)
 
 
 def rows(data, method, bet):
@@ -72,12 +67,6 @@ def test_baselines_have_one_row_per_race(data):
     assert rows(data, "favorite", "place")["pay"] == [13, 11]
     assert rows(data, "top_pick", "win")["pay"] == [40, 0]
     assert "level" not in rows(data, "favorite", "win")
-
-
-def test_trio_rows_use_the_paid_amount(data):
-    trio = rows(data, "edge", "trio")
-    assert (trio["pay"], trio["level"], trio["rank"]) == ([421, 0], [126, 126], "--")
-    assert data["rules"]["trio"] == 1.2
 
 
 @pytest.mark.parametrize(

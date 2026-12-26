@@ -13,10 +13,9 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Engine, text
 
-from ai.edge import trio
 from ai.edge.train import MAX_WIN_ODDS, RULES
 
-# 画面で期待値の下限を下げられる範囲。三連複は採用中の条件を満たす候補しか保存していない
+# 画面で期待値の下限を下げられる範囲
 MIN_LEVEL = 1.0
 _CODES = np.array(list("0123456789abcdefghijklmnopqrstuvwxyz"))
 
@@ -92,20 +91,8 @@ def _rows(method: str, bet: str, df: pd.DataFrame) -> dict:
     return out | ({"level": _level(df["ev"])} if "ev" in df else {})
 
 
-def _trio_rows(engine: Engine, past: dict[str, list[dict]], race_no: pd.Series) -> pd.DataFrame:
-    years = sorted({r[:4] for r in past})
-    paid = {k: v for y in years for k, v in trio.payouts(engine, int(y)).items()}
-    return pd.DataFrame(
-        [
-            (race_no[r], c["odds"], 0, c["ev"], paid.get((r, *c["numbers"]), 0.0))
-            for r, combos in past.items() if r in race_no.index for c in combos
-        ],
-        columns=["race", "odds", "rank", "ev", "pay"],
-    ).sort_values("race", kind="stable")
-
-
-def build(engine: Engine, walkforward: pd.DataFrame, past: dict[str, list[dict]]) -> dict:
-    """``walkforward`` は採用している型の前進検証の予測、``past`` は三連複の過去の候補。"""
+def build(engine: Engine, walkforward: pd.DataFrame) -> dict:
+    """``walkforward`` は、発走前のオッズでの前進検証の予測。オッズと人気の区分も発走前の値で決める。"""
     df = walkforward[["race_id", "no", "win_odds", "p_win", "p_top3", "ev_win", "ev_place", "pay_win", "pay_place"]]
     races = _races(engine, df.groupby("race_id")["no"].size())
     race_no = pd.Series(races.index, index=races["race_id"])
@@ -121,13 +108,9 @@ def build(engine: Engine, walkforward: pd.DataFrame, past: dict[str, list[dict]]
         rows.append(_rows("edge", bet, view[(view["ev"] >= MIN_LEVEL) & (view["win_odds"] < MAX_WIN_ODDS)]))
         for method, chosen in (("top_pick", by_race[score].idxmax()), ("favorite", by_race["win_odds"].idxmin())):
             rows.append(_rows(method, bet, view.loc[chosen].drop(columns="ev")))
-    rules: dict[str, float] = dict(RULES)
-    if past:
-        rows.append(_rows("edge", "trio", _trio_rows(engine, past, race_no)))
-        rules["trio"] = trio.RULE
     days = races.groupby("date").size()
     return {
-        "rules": rules,
+        "rules": dict(RULES),
         "min_level": MIN_LEVEL,
         "days": days.index.tolist(),
         "races_per_day": days.tolist(),

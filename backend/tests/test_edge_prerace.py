@@ -1,0 +1,127 @@
+"""判断する時点のオッズで、購入候補を固定する。"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+import pandas as pd
+import pytest
+from sqlalchemy import select
+
+from ai.edge import prerace, service
+from ai.edge.train import build_report
+from db.jravan_db import make_jravan_engine, save_live
+from db.odds_db import RaceOdds, make_odds_engine, odds_session_scope
+
+RACE = "202606050701"
+POST = datetime(2026, 12, 26, 10, 0)
+
+
+def _record(at: datetime, odds: float) -> bytes:
+    """2 頭立ての単勝・複勝のレコード。オッズは同じ値にする。"""
+    r = bytearray(b" " * 960 + b"\r\n")
+    r[:11] = b"O1120261226"
+    r[11:27] = b"2026122606050701"
+    r[27:35] = f"{at:%m%d%H%M}".encode()
+    r[35:43] = b"02027777"
+    for i in range(2):
+        r[43 + 8 * i : 51 + 8 * i] = f"{i + 1:02d}{int(odds * 10):04d}{i + 1:02d}".encode()
+        r[267 + 12 * i : 279 + 12 * i] = f"{i + 1:02d}{int(odds * 10):04d}{int(odds * 10):04d}{i + 1:02d}".encode()
+    return bytes(r)
+
+
+def _save(minutes: float, odds: float, post: datetime = POST) -> None:
+    at = post - timedelta(minutes=minutes)
+    with odds_session_scope(make_jravan_engine()) as s:
+        save_live(s, RACE, post, at, [_record(at - timedelta(minutes=1), odds)])
+
+
+@pytest.fixture(autouse=True)
+def _folder(tmp_path):
+    (tmp_path / "data").mkdir()
+
+
+def _odds(now: datetime) -> str | None:
+    """固定に使ったオッズの発表時刻。"""
+    found = prerace.fixed_odds([RACE, "202606050702"], now)
+    if found is None:
+        return None
+    engine, posts = found
+    assert set(posts) == {RACE}
+    with odds_session_scope(engine) as s:
+        return s.scalar(select(RaceOdds.official_datetime).where(RaceOdds.bet_type == "単勝"))[11:16]
+
+
+def test_odds_are_fixed_six_minutes_before_the_start():
+    assert _odds(POST) is None  # 記録するファイルが無い
+    for minutes, odds in ((10, 3.0), (7, 4.0), (5.97, 5.0), (4.97, 5.5), (1, 6.0), (-2, 7.0)):
+        _save(minutes, odds)
+    # 発走後に見ても、6 分前に取得したオッズのまま。取得は予定の時刻から数秒遅れる
+    assert _odds(POST + timedelta(hours=3)) == "09:53"
+    assert _odds(POST - timedelta(minutes=5)) == "09:53"
+    assert _odds(POST - timedelta(minutes=7)) is None  # まだ最新のオッズを使う
+
+
+def test_a_postponed_race_uses_the_new_start_time():
+    _save(8, 3.0)
+    _save(7, 4.0, POST + timedelta(minutes=20))
+    assert _odds(POST + timedelta(hours=1)) == "10:12"
+
+
+def test_old_odds_are_not_used():
+    _save(40, 3.0)
+    assert _odds(POST + timedelta(hours=1)) is None
+
+
+def test_finished_race_keeps_the_candidates_chosen_before_the_start(in_memory_engine, tmp_path, monkeypatch):
+    engine, odds_engine = in_memory_engine, make_odds_engine(tmp_path / "odds.db")
+    from db.jravan_import import odds_rows, write_odds
+    from db.odds_db import init_odds_db
+
+    init_odds_db(odds_engine)
+    write_odds(odds_engine, odds_rows([_record(POST, 9.0)], "x"))  # 締切後のオッズ
+    _save(6, 4.0)
+    used = {}
+
+    class Model:
+        def predict(self, frame, *, explain):  # noqa: ANN001, ANN202
+            used[RACE] = float(frame["win_odds"].iloc[0])
+            return frame.assign(
+                market_win=0.5, market_top3=0.9, p_win=0.5, p_top3=0.9, place_payout=1.0,
+                ev_win=frame["win_odds"] * 0.5, ev_place=0.9,
+            )
+
+    empty = pd.DataFrame(columns=["race_id", "minutes"])
+    monkeypatch.setattr(service, "_folder", lambda: tmp_path)
+    monkeypatch.setattr(service, "_walkforward", lambda folder: (empty, {}, set()))
+    monkeypatch.setattr(service, "_trio", lambda folder: None)
+    monkeypatch.setattr(service, "_model", lambda folder, variant: Model())
+    monkeypatch.setattr(service, "feature_table", lambda engine: None)
+    monkeypatch.setattr(
+        service, "with_race_day_values", lambda engine, f, ids: pd.DataFrame({"race_id": [RACE] * 2, "no": [1, 2]})
+    )
+    race = service.predict_races(engine, odds_engine, [RACE])[RACE]
+    assert used[RACE] == 4.0
+    assert (race["odds"], race["minutes_before"]) == ("fixed", 7)
+    # 発走前のオッズを記録していなければ、最新のオッズで計算し、固定した候補とは区別する
+    monkeypatch.setattr(service.prerace, "fixed_odds", lambda ids: None)
+    assert service.predict_races(engine, odds_engine, [RACE])[RACE]["odds"] == "live"
+    assert used[RACE] == 9.0
+    # 発走前のオッズが無い過去のレースは、確定オッズの予測で埋めない
+    monkeypatch.setattr(service, "_walkforward", lambda folder: (empty, {}, {RACE}))
+    assert service.predict_races(engine, odds_engine, [RACE]) == {}
+
+
+def test_report_can_be_built_from_the_win_place_model():
+    base = pd.DataFrame({
+        "race_id": ["A"] * 2 + ["B"] * 2, "no": [1, 2] * 2, "date": ["2025-01-05"] * 2 + ["2025-02-02"] * 2,
+        "year": 2025, "win_odds": [2.0, 3.0] * 2, "ev_win": [1.0, 1.2] * 2, "ev_place": 1.0, "market_win": 0.5,
+        "p_win": [0.6, 0.4] * 2, "market_top3": 0.7, "p_top3": 0.7, "win": [0.0, 1.0] * 2, "top3": 1.0,
+        "variant": "win_place", "drift": 0.0, "place_payout": 1.1, "pay_win": [0.0, 3.0] * 2, "pay_place": 1.1,
+    })  # fmt: skip
+    report = build_report(base, main="win_place")
+    methods = {m["method"]: m for m in report["methods"]["win"]}
+    assert set(methods) == {"favorite", "top_pick", "win_place", "market_only"}
+    assert methods["win_place"]["roi"] == pytest.approx(3.0)
+    timing = prerace._timing(pd.concat([base.assign(offset=o) for o in (0, 5, 10)]), {5: 6.2, 10: 11.4}, "win")
+    assert [t["minutes"] for t in timing] == [11, 6, 0]

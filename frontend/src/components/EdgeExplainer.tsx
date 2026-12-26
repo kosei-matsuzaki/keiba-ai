@@ -13,11 +13,11 @@ import {
 } from '@/components/ui/table';
 import { useEdgeRace } from '@/hooks/useEdge';
 import { cn } from '@/lib/cn';
-import { BET_LABEL, exampleRunners } from '@/lib/edge';
+import { BET_LABEL, BET_ORDER, DECIDE_MINUTES, exampleRunners } from '@/lib/edge';
 import { formatCount, formatPercent } from '@/lib/formatters';
-import type { EdgeBand, EdgeBetReport, EdgeMethod, EdgeReport, EdgeRunner, EdgeTrioReport } from '@/types/api';
+import type { EdgeBand, EdgeMethod, EdgeReport, EdgeRunner, EdgeTrioReport } from '@/types/api';
 
-const BETS = ['place', 'win'] as const;
+const BETS = BET_ORDER;
 
 /** 計算の例に使うレース。値は API から取るので、再学習すると表の数字も変わる。 */
 const EXAMPLE = { raceId: '202609050407', label: '2026年12月13日 阪神7R' };
@@ -26,7 +26,7 @@ const METHOD_LABEL: Record<EdgeMethod['method'], string> = {
   favorite: '1番人気を毎レース購入',
   top_pick: 'AI の本命を毎レース購入',
   market_only: '市場の予測のみで期待値を計算',
-  win_place: 'AI の予測で期待値を計算（単勝・複勝のオッズを使用）',
+  win_place: 'AI の予測で期待値を計算',
   full: 'AI の予測で期待値を計算（全券種のオッズを使用）',
 };
 
@@ -56,8 +56,8 @@ export function EdgeExplainer({ report }: { report: EdgeReport }) {
             </div>
           </div>
           <Views />
-          <Methods methods={report.methods} />
-          <Drift report={report} />
+          <Methods report={report} />
+          <Timing report={report} />
           <Bands bands={report.bands} />
           {report.trio && <TrioReport report={report.trio} />}
         </div>
@@ -84,14 +84,15 @@ function Flow({ report }: { report: EdgeReport }) {
     },
     {
       title: '期待値の計算',
-      body: '補正後の確率に、的中した場合の払戻倍率を掛けて期待値を求めます。期待値 1.00 は、購入を続けた場合に収支が均衡する水準です。',
+      body: '補正後の確率に、的中した場合の払戻倍率を掛けて期待値を求めます。複勝のオッズは下限と上限の幅で発表されるため、過去の払戻の傾向を基に推定した倍率を使用します。期待値 1.00 は、購入を続けた場合に収支が均衡する水準です。',
     },
     {
       title: '購入候補の決定',
       body: (
         <>
           期待値が単勝で {report.rules.win.toFixed(2)} 以上、複勝で {report.rules.place.toFixed(2)}{' '}
-          以上の馬を、すべて購入候補とします。人気順や、AI の本命かどうかは条件に含みません。
+          以上の馬を、すべて購入候補とします。人気順や、AI の本命かどうかは条件に含みません。候補は発走 {DECIDE_MINUTES}{' '}
+          分前のオッズで確定し、その後の変動では入れ替えません。
         </>
       ),
       exit: `期待値が基準に満たない馬と、単勝オッズが ${maxOdds} 倍以上の馬は除外します。`,
@@ -229,13 +230,14 @@ function Example({ report }: { report: EdgeReport }) {
   );
 }
 
-function Methods({ methods }: { methods: EdgeReport['methods'] }) {
+function Methods({ report }: { report: EdgeReport }) {
+  const { methods, main } = report;
   const max = Math.max(1.05, ...BETS.flatMap((b) => methods[b].map((m) => m.roi ?? 0)));
   return (
     <section className="min-w-0">
       <h3 className="text-base font-bold">購入方法ごとの回収率</h3>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        同じレースを対象に、購入方法と使用するオッズを変えて回収率を比較しました。本命を毎レース購入する方法では、AI の予測を使用しても回収率は 100% を下回ります。購入する券種は、いずれも単勝または複勝です。全券種のオッズを使用すると、馬連や三連単に表れる評価も確率に反映できます。
+        同じレースを対象に、購入方法を変えて回収率を比較しました。購入する馬は、いずれも発走の約 {report.minutes} 分前のオッズで選んでいます。
       </p>
       <div className="mt-4 grid gap-x-10 gap-y-8 lg:grid-cols-2">
         {BETS.map((bet) => (
@@ -248,12 +250,12 @@ function Methods({ methods }: { methods: EdgeReport['methods'] }) {
               {methods[bet].map((m) => (
                 <RoiBar
                   key={m.method}
-                  label={`${METHOD_LABEL[m.method]}${m.method === 'full' ? '（採用）' : ''}`}
+                  label={`${METHOD_LABEL[m.method]}${m.method === main ? '（採用）' : ''}`}
                   roi={m.roi}
                   ci={m.ci}
                   max={max}
-                  tone={m.method === 'full' ? 'bg-primary' : 'bg-muted-foreground/40'}
-                  strong={m.method === 'full'}
+                  tone={m.method === main ? 'bg-primary' : 'bg-muted-foreground/40'}
+                  strong={m.method === main}
                 />
               ))}
             </ul>
@@ -307,18 +309,7 @@ function RoiBar({
   );
 }
 
-const amount = (sigma: number) => `±${Math.round(sigma * 100)}%`;
-
-/** 回収率が 100% を下回り始める変動の幅を、検証結果から 1 文にする。 */
-function driftLimit(rows: EdgeBetReport['drift']): string | null {
-  const first = rows.findIndex((r) => r.roi != null && r.roi < 1);
-  if (first === -1) return '検証した範囲では、変動しても回収率は 100% 以上です。';
-  if (first === 0) return null;
-  const before = rows[first - 1].sigma;
-  return before === 0
-    ? `${amount(rows[first].sigma)} 程度の変動で、回収率は 100% を下回ります。`
-    : `${amount(before)} 程度までは 100% 以上ですが、${amount(rows[first].sigma)} 程度になると下回ります。`;
-}
+const betsOf = (report: EdgeReport) => report.variants[report.main]!.bets;
 
 /** 計算の例。オッズだけが下がった場合に、期待値がどう変わるかを示す。 */
 const DRIFT_EXAMPLE = [
@@ -327,9 +318,9 @@ const DRIFT_EXAMPLE = [
 ];
 const DRIFT_EXAMPLE_P = 0.23;
 
-function Drift({ report }: { report: EdgeReport }) {
-  const bets = report.variants.full.bets;
-  const max = Math.max(1.05, ...BETS.flatMap((b) => bets[b].drift.map((d) => d.roi ?? 0)));
+function Timing({ report }: { report: EdgeReport }) {
+  const bets = betsOf(report);
+  const max = Math.max(1.05, ...BETS.flatMap((b) => bets[b].timing.map((d) => d.roi ?? 0)));
   return (
     <section className="min-w-0">
       <h3 className="text-base font-bold">オッズの変動による影響</h3>
@@ -362,7 +353,7 @@ function Drift({ report }: { report: EdgeReport }) {
         </TableBody>
       </Table>
 
-      <h4 className="mt-6 text-sm font-bold">変動の大きさと回収率</h4>
+      <h4 className="mt-6 text-sm font-bold">購入候補を選ぶ時点と回収率</h4>
       <div className="mt-3 grid gap-x-10 gap-y-8 lg:grid-cols-2">
         {BETS.map((bet) => (
           <figure key={bet} className="min-w-0">
@@ -370,32 +361,39 @@ function Drift({ report }: { report: EdgeReport }) {
               {BET_LABEL[bet]}
               <span className="ml-2 text-2xs font-normal text-muted-foreground">縦線が 100%</span>
             </figcaption>
-            <ul aria-label={`${BET_LABEL[bet]}のオッズの変動と回収率`} className="flex flex-col gap-3">
-              {bets[bet].drift.map((d) => (
-                <RoiBar
-                  key={d.sigma}
-                  label={d.sigma === 0 ? '変動なし' : `${amount(d.sigma)} 程度`}
-                  note={`${formatCount(d.bets)}点`}
-                  roi={d.roi}
-                  ci={d.ci}
-                  max={max}
-                  tone={(d.roi ?? 0) >= 1 ? 'bg-primary' : 'bg-destructive'}
-                />
-              ))}
+            <ul aria-label={`${BET_LABEL[bet]}の購入候補を選ぶ時点と回収率`} className="flex flex-col gap-3">
+              {bets[bet].timing.map((d) => {
+                const chosen = d.minutes === report.minutes;
+                return (
+                  <RoiBar
+                    key={d.minutes}
+                    label={
+                      d.minutes === 0
+                        ? '確定オッズ（購入には使用できない）'
+                        : `発走の約 ${d.minutes} 分前${chosen ? '（採用）' : ''}`
+                    }
+                    note={`${formatCount(d.bets)}点`}
+                    roi={d.roi}
+                    ci={d.ci}
+                    max={max}
+                    tone={chosen ? 'bg-primary' : 'bg-muted-foreground/40'}
+                    strong={chosen}
+                  />
+                );
+              })}
             </ul>
-            <p className="mt-3 text-sm">{driftLimit(bets[bet].drift)}</p>
           </figure>
         ))}
       </div>
       <ul className="mt-4 flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm">
         <li>
-          変動が大きいほど、判断した時点だけオッズが高かった馬も購入候補に含まれます。そのため、点数が増え、回収率は低くなります。
+          同じレースと同じモデルで、購入候補を選ぶオッズの時点のみを変えて比較しました。払戻は、いずれも確定した金額です。
         </li>
         <li>
-          締切に近いオッズで判断するほど、確定オッズとの差は小さくなります。購入画面には、計算に使用したオッズの時点を表示しています。
+          確定オッズは締切後に決まるため、購入の判断には使用できません。確定オッズで選んだ場合の回収率は、参考値です。
         </li>
         <li>
-          グラフは、判断に使用するオッズを馬ごとに無作為に変動させ、払戻を確定オッズで計算した結果です。直近 1 年の実際の記録では、発走の約 6 分前から確定までの変動は単勝で 24%、複勝で 19% 程度でした。この時点のオッズで購入候補を選ぶと、回収率は単勝 82%、複勝 88% です（馬単や三連複などのオッズは推定）。
+          直近 1 年の実際の記録では、発走の約 6 分前から確定までの変動は単勝で 24%、複勝で 19% 程度でした。
         </li>
       </ul>
     </section>
@@ -476,7 +474,7 @@ function TrioReport({ report }: { report: EdgeTrioReport }) {
       <h3 className="text-base font-bold">三連複（試験中）</h3>
       <p className="mt-1 text-sm text-muted-foreground">
         各馬の予測確率から 3 頭の組み合わせの的中確率を求め、オッズ {report.max_odds} 倍未満で期待値が {report.rule.toFixed(2)}{' '}
-        以上の組を候補とします。この条件は {report.later_from - 1}年までの成績を基に決定しました。{report.later_from}
+        以上の組を候補とします。三連複のオッズの過去の推移は提供されていないため、この表のみ、締切後の確定オッズで計算しています。発走前のオッズで選んだ場合の回収率は、この値より低くなる可能性があります。条件は {report.later_from - 1}年までの成績を基に決定しました。{report.later_from}
         年以降の回収率は 95% 区間の下限が 100% を下回っているため、試験中の扱いとし、単勝・複勝の購入候補とは分けて表示しています。
       </p>
       <Table aria-label="三連複の成績" className="mt-3">
@@ -512,18 +510,18 @@ function TrioReport({ report }: { report: EdgeTrioReport }) {
 }
 
 function Cautions({ report }: { report: EdgeReport }) {
-  const { win, place } = report.variants.full.bets;
+  const { win, place } = betsOf(report);
   return (
     <section className="min-w-0">
       <h3 className="text-base font-bold">検証結果を見るときの注意</h3>
       <ul className="mt-2 flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm">
         <li>
-          回収率は、締切後の確定オッズで購入候補を選んだ場合の値です。実際の購入では締切前のオッズで選ぶため、回収率はこの値より低くなります（→ オッズの変動による影響）。
+          オッズの過去の推移は、一部の券種でしか提供されていません。そのため、検証では単勝・複勝のオッズのみを使用しています。当日の予想では全券種のオッズを使用するため、購入候補が検証と同じ方法で選んだ場合とは異なることがあります。
         </li>
-        <li>期待値の基準は、同じ検証の結果を基に決定しました。そのため、今後の購入で得られる回収率より高い値になっている可能性があります。</li>
+        <li>期待値の基準は、同じ期間の確定オッズでの検証を基に決定しました。発走前のオッズに合わせた調整はしていません。</li>
         <li>
-          的中率は複勝で {formatPercent(place.chosen.hit_rate, 0)}、単勝で{' '}
-          {formatPercent(win.chosen.hit_rate, 0)} です。不的中が長く続く期間もあります。
+          的中率は単勝で {formatPercent(win.chosen.hit_rate, 0)}、複勝で{' '}
+          {formatPercent(place.chosen.hit_rate, 0)} です。不的中が長く続く期間もあります。
         </li>
         <li>購入候補の対象は単勝と複勝です。三連複は試験中のため、成績を分けて示しています。馬連・ワイド・馬単・三連単は、検証で回収率が 100% を下回ったため、対象に含めていません。</li>
       </ul>

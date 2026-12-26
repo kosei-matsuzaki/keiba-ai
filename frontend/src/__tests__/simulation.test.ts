@@ -9,7 +9,7 @@ const run = (q: Partial<Query> = {}, by: Parameters<typeof simulate>[2] = 'cours
 
 describe('simulate', () => {
   it('券種ごとの採用中の基準で選び、点数・払戻・収支を集計する', () => {
-    const { total } = run({ filters: { bet: [0] } });
+    const { total } = run({ filters: { bet: [1] } });
     // 複勝は期待値 1.05 以上の 3 点 (1.02 の 1 点を除く)。払戻は 2.4 倍と 0 と 1.5 倍
     expect(total).toMatchObject({ bets: 3, hits: 2, profit: 90 });
     expect(total.roi).toBeCloseTo(1.3);
@@ -17,19 +17,19 @@ describe('simulate', () => {
   });
 
   it('期待値の下限を変えると、すべての券種に同じ値を当てる', () => {
-    expect(run({ level: 100, filters: { bet: [0] } }).total.bets).toBe(4);
+    expect(run({ level: 100, filters: { bet: [1] } }).total.bets).toBe(4);
     expect(run({ level: 120 }).total.bets).toBe(1); // 単勝の 1.30 のみ
   });
 
   it('内訳は、その分類自身の絞り込みを除いて計算する', () => {
-    const r = run({ filters: { bet: [0], course: [1] } });
+    const r = run({ filters: { bet: [1], course: [1] } });
     expect(r.total.bets).toBe(1);
     expect(r.groups.map((g) => g.bets)).toEqual([2, 1]);
   });
 
   it('同じ分類の中はいずれか、分類の間はすべてに当てはまるものを残す', () => {
-    expect(run({ filters: { bet: [0], course: [0, 1] } }).total.bets).toBe(3);
-    expect(run({ filters: { bet: [0], course: [0], class: [1] } }).total.bets).toBe(0);
+    expect(run({ filters: { bet: [1], course: [0, 1] } }).total.bets).toBe(3);
+    expect(run({ filters: { bet: [1], course: [0], class: [1] } }).total.bets).toBe(0);
   });
 
   it('分類できないレースは、絞り込むと除き、内訳にも含めない', () => {
@@ -39,13 +39,13 @@ describe('simulate', () => {
   });
 
   it('的中が少ないうちは区間を出さない', () => {
-    const { total } = run({ filters: { bet: [0] } });
+    const { total } = run({ filters: { bet: [1] } });
     expect(total.hits).toBe(2);
     expect(total.ci).toBeNull();
   });
 
   it('月ごとの累計と、最大の下落・連続不的中を求める', () => {
-    const r = run({ filters: { bet: [0] } });
+    const r = run({ filters: { bet: [1] } });
     // 1 日目に +140 円、2 日目に −100 円、3 日目に +50 円
     expect(r.series).toEqual([
       { month: '2024-12', profit: 40 },
@@ -56,7 +56,7 @@ describe('simulate', () => {
   });
 
   it('年で絞り込むと、その年の月のみを返す', () => {
-    const r = run({ filters: { bet: [0], year: [1] } });
+    const r = run({ filters: { bet: [1], year: [1] } });
     expect(r.series).toEqual([{ month: '2025-01', profit: 50 }]);
   });
 

@@ -24,7 +24,7 @@ import {
   fetchUpcomingRaces,
 } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { BET_LABEL, picksOf, type Pick } from '@/lib/edge';
+import { BET_LABEL, DECIDE_MINUTES, picksOf, placeRange, type Pick } from '@/lib/edge';
 import { formatCount, formatOdds, formatRatio, formatYen } from '@/lib/formatters';
 import { clockOf, formatMinutes, minutesSince, timeOf } from '@/lib/raceTime';
 import { formatDayLabel, raceNumber, splitGrade } from '@/lib/races';
@@ -123,7 +123,7 @@ export function Buy() {
     picks.set(p.raceId, [...(picks.get(p.raceId) ?? []), p]);
   }
   const trios = new Map((edgeQuery.data?.races ?? []).map((r) => [r.race_id, r.trio ?? []]));
-  const oddsAt = new Map((edgeQuery.data?.races ?? []).map((r) => [r.race_id, r.odds_at ?? null]));
+  const edges = new Map((edgeQuery.data?.races ?? []).map((r) => [r.race_id, r]));
   const bets = betsQuery.data?.items ?? [];
   const spent = bets.reduce((sum, b) => sum + b.stake, 0);
 
@@ -132,6 +132,7 @@ export function Buy() {
   const open = withPicks.filter((r) => !started(r));
   const closed = withPicks.filter(started);
   const ready = edgeQuery.data?.races.length ?? 0;
+  const waiting = races.filter((r) => !started(r) && !edges.has(r.race_id)).length;
   const loading = racesQuery.isPending || edgeQuery.isPending;
 
   const row = (race: RaceSummary) => (
@@ -140,7 +141,8 @@ export function Buy() {
       race={race}
       picks={picks.get(race.race_id) ?? []}
       trio={trios.get(race.race_id) ?? []}
-      oddsAt={oddsAt.get(race.race_id) ?? null}
+      oddsAt={edges.get(race.race_id)?.odds_at ?? null}
+      fixed={edges.get(race.race_id)?.odds === 'fixed'}
       bets={bets.filter((b) => b.race_id === race.race_id)}
       stake={owner ? plan.stake : null}
       now={now}
@@ -190,13 +192,13 @@ export function Buy() {
               : '発走前のレースに、期待値が基準以上の馬はいません。'}
           </p>
         )}
-        {!loading && ready < races.length && ready > 0 && (
+        {!loading && waiting > 0 && ready > 0 && (
           <p className="text-2xs text-muted-foreground">
-            {races.length} レースのうち {ready} レースを計算済みです。残りのレースは、オッズが揃った時点で計算します。
+            発走前のレースのうち {waiting} レースは、オッズが揃った時点で計算します。
           </p>
         )}
         <p className="text-2xs text-muted-foreground">
-          オッズは締切まで変動します。直近 1 年の検証では、発走の約 6 分前のオッズで購入候補を選ぶと、回収率は単勝
+          購入候補は、発走 {DECIDE_MINUTES} 分前のオッズで確定します。それまでの候補は暫定で、オッズの変動により入れ替わります。直近 1 年の検証では、発走の約 6 分前のオッズで購入候補を選ぶと、回収率は単勝
           82%、複勝 88% でした（一部の券種のオッズは推定）。購入しても利益が出るとは言えません。三連複も試験中です。検証では、回収率が
           100% を上回ると言えるだけの結果はまだ得られていません。
         </p>
@@ -308,6 +310,7 @@ function RaceRow({
   picks,
   trio,
   oddsAt,
+  fixed,
   bets,
   stake,
   now,
@@ -316,6 +319,8 @@ function RaceRow({
   picks: Pick[];
   trio: EdgeTrio[];
   oddsAt: string | null;
+  /** 判断する時点のオッズで固定した候補か。 */
+  fixed: boolean;
   bets: BetRecordOut[];
   /** 1 点の金額。記録できない人には null を渡し、ボタンを出さない。 */
   stake: number | null;
@@ -375,7 +380,9 @@ function RaceRow({
             minutesSince(oddsAt, now) >= OLD_MINUTES ? 'text-warning' : 'text-muted-foreground'
           )}
         >
-          {clockOf(oddsAt)} 時点のオッズで計算
+          {fixed
+            ? `${clockOf(oddsAt)} 時点のオッズで確定した候補`
+            : `${clockOf(oddsAt)} 時点のオッズで計算した暫定の候補（発走 ${DECIDE_MINUTES} 分前に確定）`}
         </p>
       )}
     </li>
@@ -398,7 +405,7 @@ function PickRow({ pick, stake, bought }: { pick: Pick; stake: number | null; bo
       <div className="min-w-0">
         <div className="truncate text-sm font-bold">{runner.horse_name}</div>
         <div className="truncate text-2xs text-muted-foreground">
-          {pick.bet === 'place' ? '払戻見込' : 'オッズ'} {formatOdds(pick.odds)}倍
+          オッズ {pick.bet === 'place' ? placeRange(runner) : formatOdds(pick.odds)}倍
         </div>
       </div>
     </CandidateRow>

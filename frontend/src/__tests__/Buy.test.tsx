@@ -99,8 +99,8 @@ describe('購入画面', () => {
 
   it('古いオッズで計算した候補を、警告の色にする', async () => {
     renderBuy();
-    expect(await screen.findByText('08:05 時点のオッズで計算')).toHaveClass('text-warning');
-    expect(screen.getByText('15:05 時点のオッズで計算')).not.toHaveClass('text-warning');
+    expect(await screen.findByText(/^08:05 時点のオッズで計算した暫定の候補/)).toHaveClass('text-warning');
+    expect(screen.getByText(/^15:05 時点のオッズで計算した暫定の候補/)).not.toHaveClass('text-warning');
   });
 
   it('設定した金額で記録する', async () => {
@@ -124,6 +124,16 @@ describe('購入画面', () => {
     expect(screen.getByText('2,700 円')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '中山11R 複勝 5 の記録を削除' }));
     expect(deleteBets).toHaveBeenCalledWith([7]);
+  });
+
+  it('発走 6 分前のオッズで選んだ候補は、確定した候補と示す', async () => {
+    vi.mocked(fetchEdgeDay).mockResolvedValue({
+      date: '2026-12-26', races: [{ ...picksFor(races[2].race_id, '2026-12-26 15:33:00'), odds: 'fixed', minutes_before: 7 }],
+    });
+    renderBuy();
+    expect(await screen.findByText('15:33 時点のオッズで確定した候補')).toBeInTheDocument();
+    // 発走済みのレースは、計算を待つ数に含めない
+    expect(screen.getByText(/^発走前のレースのうち 1 レースは/)).toBeInTheDocument();
   });
 
   it('三連複は試験中と示し、馬番の組で記録する', async () => {

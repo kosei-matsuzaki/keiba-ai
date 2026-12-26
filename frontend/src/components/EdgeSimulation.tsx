@@ -82,7 +82,7 @@ export function EdgeSimulation() {
     <section>
       <SectionHeading>シミュレーション</SectionHeading>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        検証期間に、選んだ条件で 1点 100円ずつ購入した場合の成績です。条件を変えると、グラフと数値がすぐに変わります。
+        検証期間に、選んだ条件で 1点 100円ずつ購入した場合の成績です。購入する馬は発走の約 6 分前のオッズで選び、払戻は確定した金額で計算しています。オッズと人気の区分も、発走前の値です。
       </p>
       {isPending ? (
         <Skeleton className="mt-4 h-[560px] w-full" />
@@ -236,7 +236,6 @@ function Basics({
   const { method, level, filters } = query;
   const used = BETS.filter((b, i) => sim.rules[b] && (!filters.bet?.length || filters.bet.includes(i)));
   const rules = used.map((b) => Math.round((sim.rules[b] ?? 0) * 100));
-  const trioOff = method !== 'edge';
   return (
     <div className="flex flex-col gap-4 rounded-sm bg-card p-4">
       <Choices label="券種">
@@ -245,11 +244,9 @@ function Basics({
             <Chip
               key={bet}
               on={filters.bet?.includes(i)}
-              disabled={bet === 'trio' && trioOff}
               onClick={() => toggle('bet', i)}
             >
               {BET_NAME[bet]}
-              {bet === 'trio' && <span className="ml-1 text-2xs text-warning">試験中</span>}
             </Chip>
           )
         )}
@@ -260,12 +257,7 @@ function Basics({
             key={m.value}
             on={method === m.value}
             onClick={() =>
-              setQuery((q) => ({
-                ...q,
-                method: m.value,
-                // 三連複には、期待値で選んだ候補しか無い
-                filters: m.value === 'edge' ? q.filters : { ...q.filters, bet: q.filters.bet?.filter((b) => BETS[b] !== 'trio') },
-              }))
+              setQuery((q) => ({ ...q, method: m.value }))
             }
           >
             {m.label}
@@ -304,11 +296,6 @@ function Basics({
             </button>
           )}
         </p>
-        {level !== null && used.includes('trio') && level < (sim.rules.trio ?? 0) * 100 && (
-          <p className="mt-1 text-2xs text-warning">
-            三連複は、期待値 {sim.rules.trio?.toFixed(2)} 以上の候補のみを集計しています。
-          </p>
-        )}
       </div>
     </div>
   );
@@ -667,8 +654,6 @@ function Breakdown({
         {metric === 'roi' && '縦線は 100%、横の細い線は 95% 区間です。'}
         {clipped && 'グラフの範囲を超える棒は、端までの表示です。'}
         {few && `的中が ${FEW_HITS}点未満の区分は、参考値として薄く表示しています。`}
-        {by === 'rank' && '三連複は、人気ごとの集計には含みません。'}
-        {by === 'odds' && '単勝・複勝は単勝オッズ、三連複は三連複のオッズで分けています。'}
       </p>
     </section>
   );

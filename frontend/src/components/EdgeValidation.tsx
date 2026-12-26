@@ -10,7 +10,7 @@ import { formatCount } from '@/lib/formatters';
 export function EdgeValidation() {
   const { data, isPending, isError } = useEdgeReport();
   if (isPending) return <Skeleton className="h-80 w-full" />;
-  if (isError) {
+  if (isError || !data.main) {
     return (
       <EmptyState
         message="Edge はまだ学習されていません"
@@ -18,7 +18,7 @@ export function EdgeValidation() {
       />
     );
   }
-  const v = data.variants.full;
+  const v = data.variants[data.main]!;
   return (
     <section className="flex flex-col gap-10">
       <div>
@@ -28,7 +28,7 @@ export function EdgeValidation() {
         </p>
         <p className="mt-2 max-w-3xl text-sm">
           以下は、{data.first_year}年から {data.last_date} までの {formatCount(v.races)}{' '}
-          レースでの検証結果です。各年のレースは、前年までのデータのみで学習したモデルで予測しています。回収率は締切後の確定オッズで計算しているため、締切前のオッズで判断する実際の購入では、この値より低くなります。オッズの変動による影響と、試験中の三連複の成績は「Edge の仕組み」に示しています。
+          レースでの検証結果です。各年のレースは、前年までのデータのみで学習したモデルで予測しています。購入候補は発走の約 {data.minutes} 分前のオッズで選び、回収率は確定した払戻で計算しています。確定オッズで選んだ場合との違いと、試験中の三連複の成績は「Edge の仕組み」に示しています。
         </p>
         <EdgeExplainer report={data} />
       </div>

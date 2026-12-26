@@ -163,7 +163,8 @@ describe('Races', () => {
           race_id: '209906010101',
           source: 'walkforward',
           variant: 'full',
-          odds: 'confirmed',
+          odds: 'fixed',
+          minutes_before: 6,
           runners: [
             edgeRunner({ post_position: 6, horse_name: '割安な馬', pick_place: true, return_place: 240 }),
             edgeRunner({ post_position: 7, horse_name: '候補外の馬' }),
@@ -175,6 +176,7 @@ describe('Races', () => {
     expect(await screen.findByText('割安な馬')).toBeInTheDocument();
     expect(screen.queryByText('候補外の馬')).not.toBeInTheDocument();
     expect(screen.getByText('240%')).toBeInTheDocument();
+    expect(screen.getByText(/発走の約 6 分前のオッズで選んだもの/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '東京1R 日本ダービー' })).toHaveAttribute(
       'href',
       `/race/209906010101?date=${WEEKEND_DATE}`

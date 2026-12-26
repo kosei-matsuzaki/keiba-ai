@@ -15,7 +15,7 @@ import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { useRunShutuba } from '@/hooks/useRunShutuba';
 import { formatErrorMessage, isNotFoundError } from '@/lib/api';
 import { TrioList } from '@/components/TrioList';
-import { KNOWS_RESULT_NOTE, knowsResult, picksOf, viewOf } from '@/lib/edge';
+import { KNOWS_RESULT_NOTE, knowsResult, oddsNote, picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
 import { formatDayLabel, raceNumber, splitGrade } from '@/lib/races';
 import { clockOf } from '@/lib/raceTime';
@@ -185,7 +185,7 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
       </section>
     );
   }
-  const best = Math.max(...edge.runners.map((r) => viewOf(r, 'place').ev));
+  const best = Math.max(...edge.runners.map((r) => viewOf(r, 'win').ev));
   const trio = edge.trio ?? [];
   return (
     <section className="flex flex-col gap-3">
@@ -194,14 +194,12 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
         <PickList picks={picks} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          このレースに購入候補はありません。複勝の期待値は、最も高い馬で {formatRatio(best)} です。
+          このレースに購入候補はありません。単勝の期待値は、最も高い馬で {formatRatio(best)} です。
         </p>
       )}
       {knowsResult(edge) && <p className="text-sm font-bold">{KNOWS_RESULT_NOTE}</p>}
       <p className="text-2xs text-muted-foreground">
-        {edge.odds === 'confirmed'
-          ? '確定オッズで計算しています。発走前のオッズで計算した場合は、購入候補が異なる可能性があります。'
-          : `${edge.odds_at ? `${clockOf(edge.odds_at)} 時点` : '発走前'}のオッズで計算しています。直近 1 年の検証では、発走の約 6 分前のオッズで購入候補を選ぶと、回収率は 100% を上回りませんでした。`}
+        {oddsNote(edge)}
       </p>
       {trio.length > 0 && (
         <div className="mt-2 flex flex-col gap-2">

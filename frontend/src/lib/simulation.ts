@@ -9,8 +9,8 @@ export const DIM_LABEL: Record<Dim, string> = {
   year: '年', bet: '券種', course: '競馬場', class: 'クラス', surface: '芝・ダート', distance: '距離',
   going: '馬場状態', field: '頭数', rank: '単勝人気', odds: 'オッズ', month: '月',
 };
-export const BETS: SimulationBet[] = ['place', 'win', 'trio'];
-export const BET_NAME: Record<SimulationBet, string> = { place: '複勝', win: '単勝', trio: '三連複' };
+export const BETS: SimulationBet[] = ['win', 'place'];
+export const BET_NAME: Record<SimulationBet, string> = { win: '単勝', place: '複勝' };
 
 /** 的中がこれより少ない区分は、回収率が偶然に左右されるため参考値として扱う。 */
 export const FEW_HITS = 20;

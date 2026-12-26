@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 
 import { Umaban } from '@/components/Umaban';
 import { cn } from '@/lib/cn';
-import { BET_LABEL, type Pick } from '@/lib/edge';
+import { BET_LABEL, placeRange, type Pick } from '@/lib/edge';
 import { formatCount, formatOdds, formatPercent, formatRatio } from '@/lib/formatters';
 
 interface PickListProps {
@@ -18,11 +18,11 @@ export function PickList({ picks, race }: PickListProps) {
     <ul className="divide-y divide-border rounded-sm bg-card">
       {picks.map((p) => {
         const r = race?.(p.raceId);
-        const up = p.runner.reasons.filter((x) => x.effect >= 0.03).map((x) => x.label);
+        const up = (p.runner.factors?.[p.bet] ?? []).filter((x) => x.effect >= 0.03 * p.market).map((x) => x.label);
         return (
           <li
             key={`${p.raceId}-${p.bet}-${p.runner.post_position}`}
-            className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.75rem_3.25rem] items-center gap-x-3 px-3 py-2 sm:grid-cols-[2.5rem_minmax(0,1fr)_7.5rem_4rem_4rem_6rem]"
+            className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.75rem_3.25rem] items-center gap-x-3 px-3 py-2 sm:grid-cols-[2.5rem_minmax(0,1fr)_7.5rem_5.5rem_4rem_6rem]"
           >
             <span className="text-sm font-bold">{BET_LABEL[p.bet]}</span>
             <div className="flex min-w-0 items-center gap-2">
@@ -46,8 +46,8 @@ export function PickList({ picks, race }: PickListProps) {
               {formatPercent(p.ai, 0)}
               <span className="font-normal text-muted-foreground"> / {formatPercent(p.market, 0)}</span>
             </Cell>
-            <Cell label={p.bet === 'place' ? '払戻見込' : 'オッズ'} className="hidden sm:block">
-              {formatOdds(p.odds)}
+            <Cell label={`${BET_LABEL[p.bet]}オッズ`} className="hidden sm:block">
+              {p.bet === 'place' ? placeRange(p.runner) : formatOdds(p.odds)}
             </Cell>
             <Cell label="期待値">
               <span className="text-primary">{formatRatio(p.ev)}</span>
@@ -85,9 +85,9 @@ function Cell({
   );
 }
 
-/** 1 点 100 円で購入した場合の、確定済みの分の収支。 */
+/** 1 点 100 円で購入した場合の、確定済みの分の収支。締切前に選べなかった候補は数えない。 */
 export function PickResult({ picks }: { picks: Pick[] }) {
-  const done = picks.filter((p) => p.paid != null);
+  const done = picks.filter((p) => p.fixed && p.paid != null);
   if (done.length === 0) return null;
   const paid = done.reduce((s, p) => s + (p.paid ?? 0), 0);
   const hits = done.filter((p) => (p.paid ?? 0) > 0).length;

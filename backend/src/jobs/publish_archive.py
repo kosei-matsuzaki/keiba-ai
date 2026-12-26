@@ -3,7 +3,7 @@
 予想がある ``SINCE`` 年以降を対象にする。4 万レースを超えるため、圧縮して保存し、送り直すのは次の場合に限る。
 
 - 結果の件数が変わった日のレースと、その日に走った馬の過去走
-- 運用モデルを替えたときの予想 (全期間)
+- 運用モデルを替えたとき、過去のレースの予測を作り直したときの予想 (全期間)
 
 行の分け方は ``cloud/migrations/0002_archive.sql`` を参照。
 """
@@ -20,6 +20,7 @@ from itertools import batched
 import httpx
 from sqlalchemy import Engine, func, select
 
+from ai.edge.prerace import version
 from ai.edge.train import current_dir
 from api.routers.horses import past_runs
 from core.logging import get_logger
@@ -97,8 +98,7 @@ def sync_archive(
     ``MAX_ROWS`` に達したら、残りは次に呼び出したときに送る。
     """
     before = today.isoformat()
-    model = current_dir()
-    model_id = model.name if model else ""
+    model_id = version(current_dir())
     bucket = func.substr(Entry.horse_id, 1, func.length(Entry.horse_id) - 1)
     counts = (func.count(), func.count(Entry.finish_position))
     with session_scope(engine) as s:

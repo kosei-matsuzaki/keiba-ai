@@ -18,9 +18,17 @@ EngineDep = Annotated[Engine, Depends(get_engine)]
 OddsEngineDep = Annotated[Engine, Depends(get_odds_engine)]
 
 
-class EdgeReason(BaseModel):
+class EdgeFactor(BaseModel):
     label: str
+    # 市場の予測から動かした分 (確率)
     effect: float
+
+
+class EdgeFactors(BaseModel):
+    """AI の予測と市場の予測の差のうち、影響の大きい要因。残りは返さない。"""
+
+    win: list[EdgeFactor]
+    place: list[EdgeFactor]
 
 
 class EdgeRunner(BaseModel):
@@ -42,7 +50,7 @@ class EdgeRunner(BaseModel):
     ev_place: float
     pick_win: bool
     pick_place: bool
-    reasons: list[EdgeReason]
+    factors: EdgeFactors
 
 
 class EdgeTrio(BaseModel):
@@ -61,9 +69,12 @@ class EdgeRace(BaseModel):
     # walkforward: そのレースより前の年だけで学習した予測 / model: 運用モデルの予測
     source: Literal["walkforward", "model"]
     variant: Literal["full", "win_place"]
-    odds: Literal["confirmed", "live"]
-    # 発走前のオッズの時点 ("2026-12-26 09:30:00")。確定オッズなら None
+    # fixed: 判断する時点 (発走の約 6 分前) のオッズで固定した予測 / live: 発走前の最新のオッズ
+    odds: Literal["fixed", "live", "confirmed"]
+    # 発走前のオッズの時点 ("2026-12-26 09:30:00")。過去のレースと確定オッズなら None
     odds_at: str | None = None
+    # fixed のとき、オッズが発表されたのは発走の何分前か
+    minutes_before: int | None = None
     runners: list[EdgeRunner]
     trio: list[EdgeTrio] = []
 
