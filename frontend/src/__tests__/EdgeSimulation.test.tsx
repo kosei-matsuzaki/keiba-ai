@@ -35,7 +35,7 @@ describe('EdgeSimulation', () => {
     expect(valueOf('回収率')).toBe('800.0%');
     expect(valueOf('収支')).toBe('+700円');
     expect(valueOf('点数')).toBe('1');
-    expect(screen.getByText(/回収率と的中率は参考値です/)).toBeInTheDocument();
+    expect(screen.getByText('的中が少ないため参考値')).toBeInTheDocument();
   });
 
   it('券種を加え、内訳の行を押すと絞り込み、リセットで戻る', async () => {

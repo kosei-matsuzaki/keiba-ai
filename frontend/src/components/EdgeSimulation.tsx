@@ -39,7 +39,7 @@ export function EdgeSimulation() {
     <section>
       <SectionHeading>シミュレーション</SectionHeading>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        検証期間に、選んだ条件で 1点 100円ずつ購入した場合の成績です。購入する馬は発走の約 6 分前のオッズで選び、払戻は確定した金額で計算しています。オッズと人気の区分も、発走前の値です。
+        発走の約 6 分前のオッズで選び、1点 100円ずつ購入した場合の成績です。
       </p>
       {isPending ? (
         <Skeleton className="mt-4 h-[560px] w-full" />
@@ -106,9 +106,6 @@ function Simulator({ sim }: { sim: Simulation }) {
           onSelect={(code) => setFilters(toggled(query.filters, by, code))}
         />
       </div>
-      <p className="max-w-3xl text-xs text-muted-foreground">
-        条件を細かく絞るほど点数が減り、偶然による差が大きくなります。多くの条件を試せば、実力がなくても成績の良い条件は見つかるため、ここで回収率が高い条件が今後も続くとは限りません。この画面で条件を変えても、購入候補を選ぶ基準は変わりません。
-      </p>
     </div>
   );
 }

@@ -1,18 +1,20 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Plus, Trash2 } from 'lucide-react';
 
 import { Combo } from '@/components/Combo';
+import { Umaban } from '@/components/Umaban';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
 import { useDeleteBets } from '@/hooks/useDeleteBets';
 import { toneOf } from '@/lib/analysis';
 import { cn } from '@/lib/cn';
+import { formationsOf, type Formation } from '@/lib/formation';
 import { formatSignedYen, formatYen } from '@/lib/formatters';
 import type { RaceBets, Sum } from '@/lib/ledger';
 import type { BetRecordOut } from '@/types/api';
 
-/** これより多い買い目は畳み、的中したものだけを見せる。 */
+/** まとめられない買い目がこれより多ければ畳み、的中したものだけを見せる。 */
 const FOLD = 6;
 
 /** 1 日分の購入・払戻・収支。 */
@@ -148,6 +150,44 @@ function RaceCard({ race, onAdd }: { race: RaceBets; onAdd: () => void }) {
   );
 }
 
+/** 同じ金額で購入した馬券を、買い方の形にまとめる。1 つでもまとまらない金額があれば null。 */
+function groupsOf(type: string, bets: BetRecordOut[]) {
+  const groups: { stake: number; points: number; formations: Formation[]; hits: string[] }[] = [];
+  for (const stake of new Set(bets.map((b) => b.stake))) {
+    const of = bets.filter((b) => b.stake === stake);
+    const combos = of.map((b) => b.combo);
+    const formations = formationsOf(type, combos);
+    if (!formations) return null;
+    const hits = of.filter((b) => (b.payout ?? 0) > 0).map((b) => b.combo);
+    groups.push({ stake, points: of.length, formations, hits });
+  }
+  return groups;
+}
+
+const FORM = 'grid grid-cols-[3rem_minmax(0,1fr)] gap-x-2 gap-y-1';
+
+/** 馬券の購入票のように、着順や軸ごとに 1 行とし、選んだ馬を並べる。 */
+function FormationRows({ rows, runners }: { rows: Formation; runners: number | null }) {
+  return (
+    <dl className={FORM}>
+      {rows.map(({ label, horses }) => (
+        <div key={label} className="contents">
+          <dt className="whitespace-nowrap text-2xs leading-6 text-muted-foreground">{label}</dt>
+          <dd className="flex flex-wrap gap-1">
+            {horses.map((n) =>
+              runners ? (
+                <Umaban key={n} n={n} runners={runners} />
+              ) : (
+                <span key={n} className="font-mono text-sm tabular-nums">{n}</span>
+              )
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function TypeRow({
   type,
   bets,
@@ -163,16 +203,39 @@ function TypeRow({
   onToggle: (id: number) => void;
 }) {
   const [unfolded, setUnfolded] = useState(false);
-  const folded = bets.length > FOLD && !unfolded && chosen === null;
+  const groups = useMemo(() => groupsOf(type, bets), [type, bets]);
+  const formed = groups !== null && chosen === null;
+  const folded = !formed && bets.length > FOLD && !unfolded && chosen === null;
   const hits = bets.filter((b) => (b.payout ?? 0) > 0);
-  const shown = folded ? hits : bets;
+  const shown = formed ? [] : folded ? hits : bets;
   const paid = bets.reduce((s, b) => s + (b.payout ?? 0), 0);
   const pending = bets.some((b) => b.settled_at === null);
   const same = bets.every((b) => b.stake === bets[0].stake);
   return (
     <li className="grid grid-cols-[3rem_minmax(0,1fr)_4.5rem] items-center gap-x-3 py-2">
-      <span className="text-sm font-bold">{type}</span>
+      <span className="self-start text-sm font-bold leading-6">{type}</span>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        {formed &&
+          groups.map(({ stake, points, formations, hits: won }) => (
+            <div key={stake} className="flex w-full flex-col gap-2">
+              {formations.map((rows, i) => (
+                <FormationRows key={i} rows={rows} runners={runners} />
+              ))}
+              {won.length > 0 && (
+                <div className={FORM}>
+                  <span className="text-2xs font-bold leading-6 text-success">的中</span>
+                  <span className="flex flex-wrap gap-x-3 gap-y-1">
+                    {won.map((combo) => (
+                      <Combo key={combo} type={type} combo={combo} runners={runners} />
+                    ))}
+                  </span>
+                </div>
+              )}
+              <span className="text-2xs text-muted-foreground">
+                {points}点 各{formatYen(stake)}
+              </span>
+            </div>
+          ))}
         {shown.map((b) => {
           const hit = (b.payout ?? 0) > 0;
           const body = (
@@ -194,8 +257,8 @@ function TypeRow({
           ) : (
             <span
               key={b.id}
-              // 外れた買い目を薄くし、的中した買い目を目立たせる
-              className={cn('inline-flex items-center', b.settled_at !== null && !hit && 'opacity-40')}
+              // 的中した買い目があるときは、外れた買い目を薄くする
+              className={cn('inline-flex items-center', hits.length > 0 && b.settled_at !== null && !hit && 'opacity-40')}
             >
               {body}
               {hit && (
@@ -210,7 +273,7 @@ function TypeRow({
             </span>
           );
         })}
-        {bets.length > FOLD && chosen === null && (
+        {!formed && bets.length > FOLD && chosen === null && (
           <button
             type="button"
             onClick={() => setUnfolded(!unfolded)}
@@ -219,14 +282,16 @@ function TypeRow({
             {unfolded ? '買い目を畳む' : hits.length ? `ほか${bets.length - hits.length}点を表示` : '買い目を表示'}
           </button>
         )}
-        <span className="whitespace-nowrap text-2xs text-muted-foreground">
-          {bets.length > 1 && `${bets.length}点${same ? ' 各' : ''}`}
-          {same && formatYen(bets[0].stake)}
-        </span>
+        {!formed && (
+          <span className="whitespace-nowrap text-2xs text-muted-foreground">
+            {bets.length > 1 && `${bets.length}点${same ? ' 各' : ''}`}
+            {same && formatYen(bets[0].stake)}
+          </span>
+        )}
       </div>
       <span
         className={cn(
-          'whitespace-nowrap text-right font-mono text-sm tabular-nums',
+          'self-start whitespace-nowrap text-right font-mono text-sm leading-6 tabular-nums',
           paid > 0 ? 'font-bold text-success' : pending ? 'text-warning' : 'text-muted-foreground'
         )}
       >

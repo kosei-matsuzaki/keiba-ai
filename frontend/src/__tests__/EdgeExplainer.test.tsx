@@ -65,7 +65,6 @@ describe('EdgeExplainer', () => {
     const row = within(table).getByText('使用するデータ').closest('tr')!;
     expect(within(row).getByText('オッズのみ')).toBeInTheDocument();
     expect(within(row).getByText(/過去走・騎手/)).toBeInTheDocument();
-    expect(screen.getByText(/60 倍以上の馬は、確率のわずかな誤差/)).toBeInTheDocument();
   });
 
   it('例のレースを読めないときは、例だけを省く', async () => {

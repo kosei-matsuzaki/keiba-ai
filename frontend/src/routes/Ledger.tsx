@@ -71,7 +71,7 @@ export function Ledger() {
       ) : bets.length === 0 ? (
         <EmptyState
           message="購入の記録はまだありません"
-          description="「購入を記録」から、購入した馬券を登録してください。払戻は、レースの確定後に自動で反映します。"
+          description="「購入を記録」から、購入した馬券を登録してください。"
         />
       ) : (
         <Results bets={bets} onRecord={setTarget} />
@@ -117,7 +117,7 @@ function Results({ bets, onRecord }: { bets: BetRecordOut[]; onRecord: (target: 
         />
       ) : shown.length > 0 ? (
         <p className="text-sm text-muted-foreground">
-          {formatCount(pending)}点が結果待ちです。払戻は、レースの確定後に自動で反映します。
+          {formatCount(pending)}点が結果待ちです。
         </p>
       ) : (
         <EmptyState icon={SearchX} message="条件に合う記録がありません" description="絞り込みを減らしてください。" />

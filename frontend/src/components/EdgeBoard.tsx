@@ -92,11 +92,11 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       : 'grid-cols-[1.75rem_minmax(0,1fr)_4rem_3rem]';
   const line = cn('grid items-center gap-x-3 px-3', cols);
 
-  const oddsNote = edge && edge.odds !== 'confirmed' && (
+  const oddsNote = edge && (
     <span className="block whitespace-nowrap">
       {showFinal && '上段 '}
-      {edge.odds_at ? clockOf(edge.odds_at) : edge.minutes_before == null ? '発走前' : `約${edge.minutes_before}分前`}
-      {showFinal ? <span className="block">下段 確定</span> : edge.odds_at && ' 時点'}
+      {edge.odds === 'confirmed' ? '確定' : edge.odds_at ? clockOf(edge.odds_at) : edge.minutes_before == null ? '発走前' : `約${edge.minutes_before}分前`}
+      {showFinal ? <span className="block">下段 確定</span> : edge.odds !== 'confirmed' && edge.odds_at && ' 時点'}
     </span>
   );
 
@@ -314,25 +314,8 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
           );
         })}
       </div>
-      {edge && (
-        <p className="mt-2 max-w-3xl text-2xs text-muted-foreground">
-          オッズと人気は、{oddsTime(edge)}の値です。
-          {showFinal && '予測と期待値は、上段のオッズで計算しています。'}
-          {bet === 'place'
-            ? '複勝のオッズは、ともに3着以内に入る馬によって払戻が変わるため、下限と上限の幅で発表されます。期待値は、的中した場合の払戻を過去の傾向から推定し、AI の予測に掛けて計算します。'
-            : '期待値は、AI の予測に単勝オッズを掛けて計算します。'}
-          馬の行を開くと、期待値の計算と、AI と市場の予測の差の要因を確認できます。内訳の合計は差に一致します。「実績」は、オッズから見込まれる成績との差を表します。初出走の馬に過去走の成績は使用せず、過去走が無いことによる分を「過去走なし」と表示します。
-        </p>
-      )}
     </div>
   );
-}
-
-/** 表のオッズの時点。 */
-function oddsTime(edge: EdgeRace): string {
-  if (edge.odds === 'confirmed') return '締切後';
-  if (edge.odds_at) return `${clockOf(edge.odds_at)} 時点`;
-  return edge.minutes_before == null ? '発走前' : `発走の約 ${edge.minutes_before} 分前`;
 }
 
 /** 確定オッズ。上段の、発走前のオッズと並べる。 */
@@ -469,12 +452,6 @@ function Factors({ runner, bet }: { runner: EdgeRunner; bet: EdgeBet }) {
             </dd>
           ))}
         </dl>
-      )}
-      {items.length > 0 && (
-        <p className="text-2xs text-muted-foreground">
-          ＋と−は、成績の良し悪しではなく、オッズに織り込まれた評価を上げたか下げたかを表します。着順が良い馬は、人気になりすぎる分だけ
-          − になることがあります。
-        </p>
       )}
     </div>
   );

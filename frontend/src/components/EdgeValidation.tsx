@@ -24,11 +24,10 @@ export function EdgeValidation() {
       <div>
         <SectionHeading>Edge</SectionHeading>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Edge は、オッズに対して好走する確率が高い馬を選ぶ予想モデルです。オッズから各馬の確率を求め、過去走・騎手・血統などの情報を基に AI が補正します。補正後の確率とオッズから期待値を計算し、基準以上の馬を購入候補とします。
+          オッズから求めた確率を、過去走・騎手・血統などの情報で AI が補正し、期待値が基準以上の馬を購入候補とします。
         </p>
-        <p className="mt-2 max-w-3xl text-sm">
-          以下は、{data.first_year}年から {data.last_date} までの {formatCount(v.races)}{' '}
-          レースでの検証結果です。各年のレースは、前年までのデータのみで学習したモデルで予測しています。購入候補は発走の約 {data.minutes} 分前のオッズで選び、回収率は確定した払戻で計算しています。確定オッズで選んだ場合との違いと、試験中の三連複の成績は「Edge の仕組み」に示しています。
+        <p className="mt-1 text-sm text-muted-foreground">
+          検証期間 {data.first_year}年〜{data.last_date}（{formatCount(v.races)}レース）
         </p>
         <EdgeExplainer report={data} />
       </div>

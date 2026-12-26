@@ -65,8 +65,6 @@ export function Breakdown<D extends string>({
         : [0, Math.max(0.01, ...values), 0];
   const at = (v: number) => Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100));
   const directed = metric === 'roi' || metric === 'profit';
-  const clipped = codes.some((i) => groups[i].bets > 0 && (value(groups[i]) > hi || value(groups[i]) < lo));
-  const few = codes.some((i) => groups[i].bets > 0 && groups[i].hits < FEW_HITS);
 
   return (
     <section className="min-w-0">
@@ -166,12 +164,6 @@ export function Breakdown<D extends string>({
           );
         })}
       </ul>
-      <p className="mt-2 text-2xs text-muted-foreground">
-        行を押すと、その区分に絞り込みます。
-        {metric === 'roi' && '縦線は 100%、横の細い線は 95% 区間です。'}
-        {clipped && 'グラフの範囲を超える棒は、端までの表示です。'}
-        {few && `的中が ${FEW_HITS}点未満の区分は、参考値として薄く表示しています。`}
-      </p>
     </section>
   );
 }

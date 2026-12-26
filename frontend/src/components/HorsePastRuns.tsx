@@ -65,7 +65,7 @@ export function HorsePastRuns({ horseId, before, limit = 5 }: HorsePastRunsProps
   if (query.data.runs.length === 0) {
     return (
       <p className="py-2 text-xs text-muted-foreground">
-        この日より前の出走記録がありません（初出走、または未取込）。
+        過去走はありません。
       </p>
     );
   }

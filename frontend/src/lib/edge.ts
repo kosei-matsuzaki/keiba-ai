@@ -1,6 +1,5 @@
 import { formatCombo } from '@/lib/betCombos';
 import { formatOdds } from '@/lib/formatters';
-import { clockOf } from '@/lib/raceTime';
 import type { EdgeBet, EdgeRace, EdgeRunner } from '@/types/api';
 
 export const BET_LABEL: Record<EdgeBet, string> = { win: '単勝', place: '複勝' };
@@ -51,26 +50,18 @@ export function knowsResult(race: EdgeRace): boolean {
 }
 
 export const KNOWS_RESULT_NOTE =
-  '2017 年以前のレースは、結果を学習済みのモデルで予想しています。成績は実際より良く表示されるため、参考にできません。';
+  'モデルの学習に使用した年のレースのため、成績は参考になりません。';
 
 /** 判断する時点。これより前の購入候補は暫定で、オッズの変動により入れ替わる。 */
 export const DECIDE_MINUTES = 6;
 
-/** 計算に使用したオッズの説明。 */
-export function oddsNote(race: EdgeRace): string {
-  const at = clockOf(race.odds_at ?? null);
-  if (race.odds === 'fixed') {
-    const when = `発走の約 ${race.minutes_before ?? DECIDE_MINUTES} 分前`;
-    return race.source === 'walkforward'
-      ? `${when}に発表された単勝・複勝のオッズで計算しています。購入候補も、このオッズで選んだものです。`
-      : `${when}${at ? `（${at}）` : ''}に発表されたオッズで計算しています。発走 ${DECIDE_MINUTES} 分前以降のオッズの変動は、購入候補に反映しません。`;
-  }
-  if (race.odds === 'confirmed') {
-    return '発走前のオッズの記録が無いため、確定オッズで計算しています。発走前に選べた購入候補とは異なります。';
-  }
+/** 発走 6 分前のオッズで確定した候補でなければ、その理由。 */
+export function oddsNote(race: EdgeRace): string | null {
+  if (race.odds === 'fixed') return null;
+  if (race.odds === 'confirmed') return '発走前のオッズの記録がないため、確定オッズで計算';
   return race.runners.some((r) => r.return_win != null)
-    ? '発走前のオッズの記録が無いため、最後に取得したオッズで計算しています。発走前に選べた購入候補とは異なります。'
-    : `${at ? `${at} 時点` : '発走前'}のオッズで計算した暫定の結果です。購入候補は、発走 ${DECIDE_MINUTES} 分前のオッズで確定します。`;
+    ? '発走前のオッズの記録がないため、最後に取得したオッズで計算'
+    : `暫定（発走 ${DECIDE_MINUTES} 分前に確定）`;
 }
 
 export interface Pick {

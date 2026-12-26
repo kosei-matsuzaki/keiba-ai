@@ -102,15 +102,30 @@ describe('収支', () => {
     await waitFor(() => expect(deleteBets).toHaveBeenCalledWith([bets[0].id, bets[2].id]));
   });
 
-  it('点数の多い券種は、的中した買い目だけを見せる', async () => {
-    const many = Array.from({ length: 10 }, (_, i) =>
-      betOf({ bet_type: '馬連', combo: `1-${i + 2}`, paid: i === 3 ? 900 : 0 })
+  it('点数の多い券種は、買い方の形にまとめ、的中した買い目を添える', async () => {
+    show(
+      [2, 3].flatMap((a) => [1, 4, 5, 6].map((c) =>
+        betOf({ bet_type: '三連単', combo: `${a}→${5 - a}→${c}`, paid: a === 3 && c === 5 ? 9000 : 0 })
+      ))
+    );
+    const first = await screen.findByText('1着');
+    const rows = [...first.closest('dl')!.children].map((x) => x.textContent);
+    expect(rows).toEqual(['1着23', '2着23', '3着1456']);
+    expect(screen.getByText('8点 各100円')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '3→2→5' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: '3→2→1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /表示/ })).toBeNull();
+  });
+
+  it('まとめられない買い目が多ければ、的中したものだけを見せる', async () => {
+    const many = Array.from({ length: 8 }, (_, i) =>
+      betOf({ bet_type: '馬連', combo: `${i * 2 + 1}-${i * 2 + 2}`, paid: i === 3 ? 900 : 0 })
     );
     const user = show(many);
-    expect(await screen.findByRole('img', { name: '1-5' })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: '7-8' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '的中' })).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: '1-2' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'ほか9点を表示' }));
+    await user.click(screen.getByRole('button', { name: 'ほか7点を表示' }));
     expect(screen.getByRole('img', { name: '1-2' })).toBeInTheDocument();
   });
 

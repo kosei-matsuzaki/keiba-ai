@@ -86,7 +86,7 @@ export function RaceDetail() {
         <RacePicker
           date={race.date}
           current={race.race_id}
-          className="xl:auto-cols-[minmax(0,36rem)] xl:grid-flow-col xl:gap-x-8"
+          className="xl:grid-cols-2 xl:gap-x-8"
         />
 
         <PageHeader
@@ -185,13 +185,14 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
       <section className="flex flex-col gap-2">
         <SectionHeading>購入候補</SectionHeading>
         <p className="text-sm text-muted-foreground">
-          単勝と複勝のオッズが揃っていないため、期待値を計算できません。
+          オッズが揃っていないため、計算できません。
         </p>
       </section>
     );
   }
   const best = Math.max(...edge.runners.map((r) => viewOf(r, 'win').ev));
   const trio = edge.trio ?? [];
+  const note = oddsNote(edge);
   return (
     <section className="flex flex-col gap-3">
       <SectionHeading aside={<PickResult picks={picks} />}>購入候補</SectionHeading>
@@ -199,20 +200,15 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
         <PickList picks={picks} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          このレースに購入候補はありません。単勝の期待値は、最も高い馬で {formatRatio(best)} です。
+          購入候補はありません（単勝の期待値は最高 {formatRatio(best)}）。
         </p>
       )}
       {knowsResult(edge) && <p className="text-sm font-bold">{KNOWS_RESULT_NOTE}</p>}
-      <p className="text-2xs text-muted-foreground">
-        {oddsNote(edge)}
-      </p>
+      {note && <p className="text-2xs text-muted-foreground">{note}</p>}
       {trio.length > 0 && (
         <div className="mt-2 flex flex-col gap-2">
           <h3 className="text-sm font-bold">三連複（試験中）</h3>
           <TrioList trio={trio} runners={edge.runners.length} />
-          <p className="text-2xs text-muted-foreground">
-            検証では、回収率が 100% を上回ると言えるだけの結果はまだ得られていません。
-          </p>
         </div>
       )}
     </section>

@@ -38,7 +38,7 @@ export function Totals({ total, notes, profitHint }: TotalsProps) {
       </dl>
       {total.hits < FEW_HITS && (
         <p className="mt-3 text-xs text-warning">
-          的中が {total.hits}点と少ないため、回収率と的中率は参考値です。
+          的中が少ないため参考値
         </p>
       )}
     </div>

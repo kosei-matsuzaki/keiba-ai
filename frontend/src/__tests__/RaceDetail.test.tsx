@@ -305,21 +305,19 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(rows[0]).toHaveTextContent('1.5〜2.1確定 1.9〜2.8');
     // 確定した複勝オッズが届いていない馬
     expect(rows[1]).toHaveTextContent('1.5〜2.1確定 —');
-    expect(screen.getByText(/オッズと人気は、発走の約 6 分前の値です/)).toBeInTheDocument();
     expect(screen.getByText('不的中')).toBeInTheDocument();
-    expect(screen.getByText(/発走の約 6 分前に発表された単勝・複勝のオッズで計算/)).toBeInTheDocument();
     expect(screen.getByText(/1点中 0点的中/)).toBeInTheDocument();
   });
 
   it('発走前のオッズで選んだ候補でなければ、成績を計算しない', async () => {
     vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, source: 'model', odds: 'live' });
     renderRaceDetail();
-    expect(await screen.findByText(/発走前に選べた購入候補とは異なります/)).toBeInTheDocument();
+    expect(await screen.findByText(/最後に取得したオッズで計算/)).toBeInTheDocument();
     expect(screen.queryByText(/1点中/)).not.toBeInTheDocument();
   });
 
   it('結果を学習済みのモデルによる予想には、参考にならないことを示す', async () => {
-    const note = /結果を学習済みのモデルで予想しています/;
+    const note = /モデルの学習に使用した年のレース/;
     vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, source: 'model', race_id: '201606010101' });
     const { unmount } = renderRaceDetail();
     expect(await screen.findByText(note)).toBeInTheDocument();
@@ -356,7 +354,8 @@ describe('RaceDetail — 購入候補と出馬表', () => {
   it('発走前と、確定オッズで計算した予想には、確定オッズを並べない', async () => {
     vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, odds: 'confirmed' });
     const { unmount } = renderRaceDetail();
-    expect(await screen.findByText(/オッズと人気は、締切後の値です/)).toBeInTheDocument();
+    expect(await screen.findByText(/確定オッズで計算/)).toBeInTheDocument();
+    expect(board().getByRole('columnheader', { name: /^単勝オッズ/ })).toHaveTextContent('単勝オッズ確定');
     expect(screen.queryByText('下段 確定')).not.toBeInTheDocument();
     unmount();
     vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, odds: 'live' });
@@ -405,7 +404,7 @@ describe('RaceDetail — 購入候補と出馬表', () => {
 
   it('オッズが揃っていないレースでは、出馬表だけを馬番順に表示する', async () => {
     renderRaceDetail();
-    expect(await screen.findByText(/期待値を計算できません/)).toBeInTheDocument();
+    expect(await screen.findByText('オッズが揃っていないため、計算できません。')).toBeInTheDocument();
     expect(board().getAllByRole('row')[1]).toHaveTextContent('テスト馬A');
     expect(board().queryByRole('img')).not.toBeInTheDocument();
   });
@@ -423,8 +422,8 @@ describe('RaceDetail — この日のレース', () => {
     renderRaceDetail();
 
     const nav = await screen.findByRole('navigation', { name: 'この日のレース' });
-    expect(within(nav).getByText('東京')).toBeInTheDocument();
-    expect(within(nav).getByText('京都')).toBeInTheDocument();
+    expect(within(nav).getByRole('group', { name: '東京' })).toBeInTheDocument();
+    expect(within(nav).getByRole('group', { name: '京都' })).toBeInTheDocument();
 
     const kyoto = within(nav).getByTitle('京都のオープン');
     expect(kyoto).toHaveAttribute('href', '/race/202408020211?date=2024-06-01');

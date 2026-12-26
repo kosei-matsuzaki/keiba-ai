@@ -177,20 +177,16 @@ export function Buy() {
                   ) : (
                     <p className="text-sm text-muted-foreground">
                       {waiting === ahead.length
-                        ? '単勝と複勝のオッズがまだ揃っていません。発売開始後に、購入候補をここに表示します。'
-                        : '発走前のレースに、期待値が基準以上の馬はいません。'}
+                        ? 'オッズが揃うと、購入候補を表示します。'
+                        : '購入候補はありません。'}
                     </p>
                   )}
                   {waiting > 0 && waiting < ahead.length && (
                     <p className="text-2xs text-muted-foreground">
-                      発走前のレースのうち {waiting} レースは、オッズが揃った時点で計算します。
+                      オッズ待ち {waiting}レース
                     </p>
                   )}
-                  <p className="text-2xs text-muted-foreground">
-                    購入候補は、発走 {DECIDE_MINUTES} 分前のオッズで確定します。それまでの候補は暫定で、オッズの変動により入れ替わります。
-                    <Record />
-                    三連複も試験中です。検証では、回収率が 100% を上回ると言えるだけの結果はまだ得られていません。
-                  </p>
+                  <Record />
                 </section>
               )}
               {ahead.length < races.length && (
@@ -201,8 +197,8 @@ export function Buy() {
                   ) : (
                     <p className="text-sm text-muted-foreground">
                       {edges.size === 0
-                        ? '単勝と複勝のオッズが揃っていないため、期待値を計算できません。'
-                        : '発走済みのレースに、購入候補はありませんでした。'}
+                        ? 'オッズの記録がありません。'
+                        : '購入候補はありませんでした。'}
                     </p>
                   )}
                   {edgeQuery.data?.races.some(knowsResult) && (
@@ -215,7 +211,7 @@ export function Buy() {
         </div>
 
         {owner && (
-          <section className="flex min-w-0 flex-col gap-3">
+          <section className="flex min-w-0 flex-col gap-3 self-start">
             <SectionHeading
               aside={
                 <Button variant="outline" size="sm" onClick={() => setTarget({ date })}>
@@ -238,7 +234,7 @@ export function Buy() {
               </>
             ) : (
               <p className="text-sm text-muted-foreground">
-                この日の記録はありません。即PATなどで購入した後に記録すると、払戻をレースの確定後に自動で反映します。
+                この日の記録はありません。
               </p>
             )}
           </section>
@@ -256,12 +252,17 @@ function Record() {
   if (!report || !bets) return null;
   const [win, place] = [recentRoi(bets.win.years, RECENT_YEARS), recentRoi(bets.place.years, RECENT_YEARS)];
   return (
-    <>
-      発走の約 {report.minutes} 分前のオッズで選んだ検証では、回収率は {report.first_year}年以降の合計で単勝{' '}
-      {formatPercent(bets.win.chosen.roi, 0)}、複勝 {formatPercent(bets.place.chosen.roi, 0)} でしたが、{win.from}
-      年以降では単勝 {formatPercent(win.roi, 0)}、複勝 {formatPercent(place.roi, 0)}
-      です。購入しても利益が出るとは言えません。
-    </>
+    <dl className="flex flex-wrap gap-x-4 gap-y-1 text-2xs text-muted-foreground">
+      <dt>検証の回収率</dt>
+      {[
+        { from: report.first_year, win: bets.win.chosen.roi, place: bets.place.chosen.roi },
+        { from: win.from, win: win.roi, place: place.roi },
+      ].map((x) => (
+        <dd key={x.from}>
+          {x.from}年以降 単勝 {formatPercent(x.win, 0)}・複勝 {formatPercent(x.place, 0)}
+        </dd>
+      ))}
+    </dl>
   );
 }
 
@@ -357,13 +358,13 @@ function RaceCard({
       {open && at && edge.odds_at && (
         <p className={cn('mt-1 text-2xs', minutesSince(edge.odds_at, now) >= OLD_MINUTES ? 'text-warning' : 'text-muted-foreground')}>
           {edge.odds === 'fixed'
-            ? `${at} 時点のオッズで確定した候補`
-            : `${at} 時点のオッズで計算した暫定の候補（発走 ${DECIDE_MINUTES} 分前に確定）`}
+            ? `${at} のオッズで確定`
+            : `${at} 時点の暫定（発走 ${DECIDE_MINUTES} 分前に確定）`}
         </p>
       )}
       {!open && edge.odds !== 'fixed' && (
         <p className="mt-1 text-2xs text-warning">
-          発走 {DECIDE_MINUTES} 分前のオッズの記録が無いため、発走前に選べた候補とは異なります。
+          発走 {DECIDE_MINUTES} 分前のオッズの記録なし
         </p>
       )}
     </li>

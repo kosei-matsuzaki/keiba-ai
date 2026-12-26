@@ -50,10 +50,7 @@ export function EdgeExplainer({ report }: { report: EdgeReport }) {
         <div id={id} className="mt-4 flex flex-col gap-10 rounded bg-card p-4 sm:p-6">
           <div className="grid gap-10 xl:grid-cols-[5fr_7fr]">
             <Flow report={report} />
-            <div className="flex min-w-0 flex-col gap-10">
-              <Example report={report} />
-              <Cautions report={report} />
-            </div>
+            <Example />
           </div>
           <Views />
           <Methods report={report} />
@@ -71,31 +68,29 @@ function Flow({ report }: { report: EdgeReport }) {
   const steps: { title: string; body: ReactNode; exit?: string }[] = [
     {
       title: 'オッズの取得',
-      body: '単勝・複勝から三連単まで、7 券種のオッズを取得します。単勝と複勝のオッズしか揃っていないレースでは、この 2 券種から計算します。',
-      exit: 'オッズが発表されていないレースは、計算の対象外です。',
+      body: '単勝と複勝のオッズを取得します。',
     },
     {
       title: '市場の予測の算出',
-      body: 'オッズには、馬券を購入した人たちの評価が反映されています。このオッズを、各馬が1着になる確率と3着以内に入る確率に換算します。その際、券種間の評価の差と、人気薄の馬が実力以上に購入されやすい傾向を補正します。',
+      body: 'オッズを、各馬が1着になる確率と3着以内に入る確率に換算します。',
     },
     {
       title: 'AI による補正',
-      body: '過去の着順や走破時計、騎手、厩舎、血統、コース適性などを基に、市場の予測を馬ごとに補正します。過去走などの判断材料が少ない馬の確率は、市場の予測と同程度になります。',
+      body: '過去の着順や走破時計、騎手、厩舎、血統、コース適性などを基に、市場の予測を馬ごとに補正します。',
     },
     {
       title: '期待値の計算',
-      body: '補正後の確率に、的中した場合の払戻倍率を掛けて期待値を求めます。複勝のオッズは下限と上限の幅で発表されるため、過去の払戻の傾向を基に推定した倍率を使用します。期待値 1.00 は、購入を続けた場合に収支が均衡する水準です。',
+      body: '補正後の確率に、的中した場合の払戻倍率を掛けます。複勝の倍率は、過去の払戻の傾向から推定します。',
     },
     {
       title: '購入候補の決定',
       body: (
         <>
           期待値が単勝で {report.rules.win.toFixed(2)} 以上、複勝で {report.rules.place.toFixed(2)}{' '}
-          以上の馬を、すべて購入候補とします。人気順や、AI の本命かどうかは条件に含みません。候補は発走 {DECIDE_MINUTES}{' '}
-          分前のオッズで確定し、その後の変動では入れ替えません。
+          以上の馬を、発走 {DECIDE_MINUTES} 分前のオッズで購入候補に確定します。
         </>
       ),
-      exit: `期待値が基準に満たない馬と、単勝オッズが ${maxOdds} 倍以上の馬は除外します。`,
+      exit: `単勝オッズが ${maxOdds} 倍以上の馬は除外します。`,
     },
   ];
   return (
@@ -156,20 +151,13 @@ function Views() {
           ))}
         </TableBody>
       </Table>
-      <ul className="mt-4 flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm">
-        <li>
-          学習では、過去のレースの予測確率と実際の結果（的中は 1、不的中は 0）を比較します。市場の予測が高すぎる条件と低すぎる条件を決定木で特定し、該当する馬の確率を補正します。
-        </li>
-        <li>学習の目的は、確率を正確に予測することです。配当や回収率は学習に使用せず、購入の判断は学習後に期待値で行います。</li>
-        <li>モデルには、多数の決定木を組み合わせる機械学習の手法である LightGBM を使用しています。</li>
-      </ul>
     </section>
   );
 }
 
 const verdict = (r: EdgeRunner) => (r.pick_win ? '候補' : '見送り');
 
-function Example({ report }: { report: EdgeReport }) {
+function Example() {
   const { data } = useEdgeRace(EXAMPLE.raceId);
   if (!data) return null;
   const rows = exampleRunners(data.runners);
@@ -180,7 +168,7 @@ function Example({ report }: { report: EdgeReport }) {
         <Link to={`/race/${EXAMPLE.raceId}`} className="underline underline-offset-2 hover:text-foreground">
           {EXAMPLE.label}
         </Link>
-        の単勝の計算結果です。購入候補になるのは、勝つ確率が最も高い馬ではなく、オッズに対して勝つ確率が高い馬です。
+        の単勝
       </p>
       <Table aria-label="単勝の計算の例" className="mt-3 break-keep">
         <TableHeader>
@@ -223,9 +211,6 @@ function Example({ report }: { report: EdgeReport }) {
           ))}
         </TableBody>
       </Table>
-      <p className="mt-2 text-xs text-muted-foreground">
-        期待値は、AI の予測にオッズを掛けた値です。{report.rules.win.toFixed(2)} 以上の馬を購入候補とします。
-      </p>
     </section>
   );
 }
@@ -237,7 +222,7 @@ function Methods({ report }: { report: EdgeReport }) {
     <section className="min-w-0">
       <h3 className="text-base font-bold">購入方法ごとの回収率</h3>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        同じレースを対象に、購入方法を変えて回収率を比較しました。購入する馬は、いずれも発走の約 {report.minutes} 分前のオッズで選んでいます。
+        発走の約 {report.minutes} 分前のオッズで選んだ場合
       </p>
       <div className="mt-4 grid gap-x-10 gap-y-8 lg:grid-cols-2">
         {BETS.map((bet) => (
@@ -325,7 +310,7 @@ function Timing({ report }: { report: EdgeReport }) {
     <section className="min-w-0">
       <h3 className="text-base font-bold">オッズの変動による影響</h3>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        オッズは締切まで変動し、払戻は締切後の確定オッズで決まります。購入を判断した後にオッズが下がると、購入候補だった馬でも、実際の期待値は基準を下回ることがあります。
+        払戻は締切後の確定オッズで決まるため、判断した後にオッズが下がると期待値も下がります。
       </p>
       <Table aria-label="オッズが下がった場合の計算の例" className="mt-3 max-w-xl">
         <TableHeader>
@@ -385,29 +370,14 @@ function Timing({ report }: { report: EdgeReport }) {
           </figure>
         ))}
       </div>
-      <ul className="mt-4 flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm">
-        <li>
-          同じレースと同じモデルで、購入候補を選ぶオッズの時点のみを変えて比較しました。払戻は、いずれも確定した金額です。
-        </li>
-        <li>
-          確定オッズは締切後に決まるため、購入の判断には使用できません。確定オッズで選んだ場合の回収率は、参考値です。
-        </li>
-        <li>
-          直近 1 年の実際の記録では、発走の約 6 分前から確定までの変動は単勝で 24%、複勝で 19% 程度でした。
-        </li>
-      </ul>
     </section>
   );
 }
 
 function Bands({ bands }: { bands: EdgeReport['bands'] }) {
-  const maxOdds = Math.max(...bands.win.map((b) => b.high));
   return (
     <section className="min-w-0">
       <h3 className="text-base font-bold">購入候補になりやすい馬</h3>
-      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        購入候補の中心は中位人気の馬です。人気馬は多くの人が検討して購入するため、オッズが適正な水準に近く、購入候補になることは多くありません。
-      </p>
       <Table aria-label="単勝オッズごとの購入候補と回収率" className="mt-3">
         <TableHeader>
           <TableRow>
@@ -415,7 +385,7 @@ function Bands({ bands }: { bands: EdgeReport['bands'] }) {
             <TableHead className="hidden sm:table-cell text-right">出走馬</TableHead>
             {BETS.map((b) => [
               <TableHead key={`${b}-n`} className="text-right">
-                {BET_LABEL[b]}の候補
+                {BET_LABEL[b]}の候補<wbr />（割合）
               </TableHead>,
               <TableHead key={`${b}-r`} className="text-right last:pr-0">
                 {BET_LABEL[b]}の回収率
@@ -437,9 +407,6 @@ function Bands({ bands }: { bands: EdgeReport['bands'] }) {
           ))}
         </TableBody>
       </Table>
-      <p className="mt-2 max-w-3xl text-xs text-muted-foreground">
-        括弧内は、各オッズ帯の出走馬のうち購入候補になった割合です。オッズが高いほど的中数が少なく、回収率は偶然の影響を受けやすくなります。{maxOdds} 倍以上の馬は、確率のわずかな誤差で期待値が大きく変わるため、除外しています。
-      </p>
     </section>
   );
 }
@@ -473,9 +440,7 @@ function TrioReport({ report }: { report: EdgeTrioReport }) {
     <section className="min-w-0 max-w-3xl">
       <h3 className="text-base font-bold">三連複（試験中）</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        各馬の予測確率から 3 頭の組み合わせの的中確率を求め、オッズ {report.max_odds} 倍未満で期待値が {report.rule.toFixed(2)}{' '}
-        以上の組を候補とします。三連複のオッズの過去の推移は提供されていないため、この表のみ、締切後の確定オッズで計算しています。発走前のオッズで選んだ場合の回収率は、この値より低くなる可能性があります。条件は {report.later_from - 1}年までの成績を基に決定しました。{report.later_from}
-        年以降の回収率は 95% 区間の下限が 100% を下回っているため、試験中の扱いとし、単勝・複勝の購入候補とは分けて表示しています。
+        締切後の確定オッズで計算（オッズ {report.max_odds} 倍未満、期待値 {report.rule.toFixed(2)} 以上）
       </p>
       <Table aria-label="三連複の成績" className="mt-3">
         <TableHeader>
@@ -501,30 +466,6 @@ function TrioReport({ report }: { report: EdgeTrioReport }) {
           ))}
         </TableBody>
       </Table>
-      <p className="mt-2 text-xs text-muted-foreground">
-        馬連・ワイド・馬単・三連単も同じ方法で検証しましたが、{report.later_from}
-        年以降の回収率が 100% を下回ったため、候補の対象外としています。
-      </p>
-    </section>
-  );
-}
-
-function Cautions({ report }: { report: EdgeReport }) {
-  const { win, place } = betsOf(report);
-  return (
-    <section className="min-w-0">
-      <h3 className="text-base font-bold">検証結果を見るときの注意</h3>
-      <ul className="mt-2 flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm">
-        <li>
-          オッズの過去の推移は、一部の券種でしか提供されていません。そのため、単勝と複勝の予想には、検証でも当日でも単勝・複勝のオッズのみを使用しています。試験中の三連複のみ、全券種のオッズで計算します。
-        </li>
-        <li>期待値の基準は、同じ期間の確定オッズでの検証を基に決定しました。発走前のオッズに合わせた調整はしていません。</li>
-        <li>
-          的中率は単勝で {formatPercent(win.chosen.hit_rate, 0)}、複勝で{' '}
-          {formatPercent(place.chosen.hit_rate, 0)} です。不的中が長く続く期間もあります。
-        </li>
-        <li>購入候補の対象は単勝と複勝です。三連複は試験中のため、成績を分けて示しています。馬連・ワイド・馬単・三連単は、検証で回収率が 100% を下回ったため、対象に含めていません。</li>
-      </ul>
     </section>
   );
 }

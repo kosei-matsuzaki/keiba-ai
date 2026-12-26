@@ -159,13 +159,13 @@ describe('購入の記録', () => {
     expect(sent()[0].points).toEqual([{ bet_type: '三連複', combo: '1-2-4', stake: 100, source: 'recommendation' }]);
   });
 
-  it('レースの升目で、購入候補と記録済みのレースが分かる', async () => {
+  it('レースの升目に、購入候補と購入済みのレースを言葉で示す', async () => {
     vi.mocked(fetchBets).mockResolvedValue({
       total: 1, items: [betOf({ race_id: races[1].race_id, bet_type: '単勝', combo: '2' })],
     });
     await open();
-    expect(await screen.findByRole('button', { name: /^中山8R.*購入候補あり$/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(await screen.findByRole('button', { name: /^中山9R.*記録済み$/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(await screen.findByRole('button', { name: '中山8R、候補' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('button', { name: '中山9R、購入済' })).toHaveTextContent('9購入済');
   });
 
   it('馬連のボックスは、選んだ馬の組をすべて記録する', async () => {

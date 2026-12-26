@@ -41,7 +41,7 @@ export function FilterBar<D extends string>({ dims, labels, filters, onChange, o
             >
               {() => (
                 <div role="group" aria-label={label} className="flex flex-col gap-2">
-                  <span className="text-2xs text-muted-foreground">{label}（複数選択できます）</span>
+                  <span className="text-2xs text-muted-foreground">{label}</span>
                   <div className="flex flex-wrap gap-1">
                     {labels[key].map((name, code) => (
                       <Chip key={name} on={codes.includes(code)} onClick={() => onChange(toggled(filters, key, code))}>

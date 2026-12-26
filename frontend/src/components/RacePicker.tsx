@@ -1,6 +1,7 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
+import { Segmented } from '@/components/ui/chip';
 import { useBetList } from '@/hooks/useBetList';
 import { useEdgeDay } from '@/hooks/useEdge';
 import { useRacesByDate } from '@/hooks/useRacesByDate';
@@ -22,7 +23,8 @@ interface RacePickerProps {
 /**
  * その日の全レースから 1 つを選ぶ升目。レースの画面と、購入の記録で共用する。
  *
- * 競馬場ごとに 1 行とし、番号の位置をそろえる。どの競馬場の何レースへも 1 回で移れる。
+ * 印の意味を覚えなくても読めるように、格と状態は升目の中に言葉で書く。
+ * 狭い画面では、競馬場を 1 つずつ切り替えて表示する。
  */
 export function RacePicker({ date, current, onSelect, className }: RacePickerProps) {
   const { data } = useRacesByDate(date);
@@ -34,41 +36,37 @@ export function RacePicker({ date, current, onSelect, className }: RacePickerPro
     [edge]
   );
   const recorded = useMemo(() => new Set((bets?.items ?? []).map((b) => b.race_id)), [bets]);
+  // 切り替えた競馬場は、別のレースを開いたら忘れる
+  const [peek, setPeek] = useState<{ from: string | undefined; course: string } | null>(null);
   if (sections.length === 0) return null;
-
-  const marksOf = (race: RaceSummary) => ({
-    pick: picks.has(race.race_id),
-    graded: isGraded(splitGrade(race.name ?? '', race.race_class ?? '').grade),
-    done: recorded.has(race.race_id),
-  });
-  const shown = (data?.races ?? []).map(marksOf);
-  const legend = [
-    shown.some((m) => m.pick) && '緑は購入候補',
-    shown.some((m) => m.graded) && '下線は重賞',
-    shown.some((m) => m.done) && '点は記録済み',
-  ].filter(Boolean);
+  const courseOf = (id: string | undefined) => sections.find((s) => s.races.some((r) => r.race_id === id))?.course;
+  const course = (peek?.from === current ? peek?.course : null) ?? courseOf(current) ?? sections[0].course;
 
   const cell = (race: RaceSummary) => {
     const on = race.race_id === current;
-    const { pick, graded, done } = marksOf(race);
-    const label = [raceLabel(race), graded && '重賞', pick && '購入候補あり', done && '記録済み'].filter(Boolean).join('、');
+    const pick = picks.has(race.race_id);
+    const { grade } = splitGrade(race.name ?? '', race.race_class ?? '');
+    const status = recorded.has(race.race_id) ? '購入済' : pick ? '候補' : null;
+    const label = [raceLabel(race), isGraded(grade) && grade, status].filter(Boolean).join('、');
     const className = cn(
-      'relative flex h-9 items-center justify-center rounded-sm font-mono text-sm tabular-nums transition-colors',
+      'flex h-10 flex-col items-center justify-center gap-1 rounded-sm font-mono tabular-nums leading-none transition-colors',
       'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary',
       on
-        ? 'bg-foreground font-bold text-background'
+        ? 'bg-foreground text-background'
         : pick
-          ? 'bg-primary/15 font-bold text-primary hover:bg-primary/20'
+          ? 'bg-primary/15 hover:bg-primary/20'
           : 'bg-card hover:bg-card-elevated'
     );
     const body: ReactNode = (
       <>
-        <span className={cn('leading-none', graded && 'underline underline-offset-2')}>{raceNumber(race.race_id)}</span>
-        {done && (
-          <span
-            aria-hidden="true"
-            className={cn('absolute bottom-1 h-1 w-1 rounded-full', on ? 'bg-background' : 'bg-foreground')}
-          />
+        <span className="flex items-baseline gap-1">
+          <span className={cn('text-sm leading-none', (on || pick) && 'font-bold')}>{raceNumber(race.race_id)}</span>
+          {isGraded(grade) && <span className="text-2xs leading-none">{grade}</span>}
+        </span>
+        {status && (
+          <span className={cn('text-2xs leading-none', !on && (pick ? 'font-bold text-primary' : 'text-muted-foreground'))}>
+            {status}
+          </span>
         )}
       </>
     );
@@ -85,28 +83,39 @@ export function RacePicker({ date, current, onSelect, className }: RacePickerPro
   };
 
   return (
-    <nav aria-label="この日のレース" className="flex flex-col gap-1">
+    <nav aria-label="この日のレース" className="flex flex-col gap-2">
+      {sections.length > 1 && (
+        <Segmented
+          label="競馬場"
+          className="self-start sm:hidden"
+          options={sections.map((s) => ({ value: s.course, label: s.course }))}
+          value={course}
+          onChange={(value) => setPeek({ from: current, course: value })}
+        />
+      )}
       <div className={cn('grid gap-1', className)}>
-        {sections.map(({ course, races }) => (
+        {sections.map(({ course: name, races }) => (
           <div
-            key={course}
+            key={name}
             role="group"
-            aria-label={course}
-            className="grid grid-cols-[2rem_minmax(0,1fr)] items-center gap-2"
+            aria-label={name}
+            className={cn(
+              'grid items-center gap-2 sm:grid-cols-[2rem_minmax(0,1fr)]',
+              name !== course && 'hidden sm:grid'
+            )}
           >
             <span
               className={cn(
-                'text-xs',
-                races.some((r) => r.race_id === current) ? 'font-bold' : 'text-muted-foreground'
+                'hidden text-xs sm:block',
+                name === courseOf(current) ? 'font-bold' : 'text-muted-foreground'
               )}
             >
-              {course}
+              {name}
             </span>
-            <div className="grid grid-cols-12 gap-0.5">{races.map(cell)}</div>
+            <div className="grid grid-cols-6 gap-0.5 sm:grid-cols-12">{races.map(cell)}</div>
           </div>
         ))}
       </div>
-      {legend.length > 0 && <p className="text-2xs text-muted-foreground">{legend.join('、')}のレースです。</p>}
     </nav>
   );
 }

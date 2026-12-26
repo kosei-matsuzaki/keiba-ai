@@ -87,8 +87,8 @@ describe('購入画面', () => {
 
   it('古いオッズで計算した候補を、警告の色にする', async () => {
     renderBuy();
-    expect(await screen.findByText(/^08:05 時点のオッズで計算した暫定の候補/)).toHaveClass('text-warning');
-    expect(screen.getByText(/^15:05 時点のオッズで計算した暫定の候補/)).not.toHaveClass('text-warning');
+    expect(await screen.findByText(/^08:05 時点の暫定/)).toHaveClass('text-warning');
+    expect(screen.getByText(/^15:05 時点の暫定/)).not.toHaveClass('text-warning');
   });
 
   it('レースからは、その場で記録せずにレースの画面へ移る', async () => {
@@ -113,7 +113,8 @@ describe('購入画面', () => {
       variants: { win_place: { bets: { win: bet(1.08, 0.8), place: bet(1.03, 0.9) } } },
     } as never);
     renderBuy();
-    expect(await screen.findByText(/2018年以降の合計で単勝 108%、複勝 103%.*2023年以降では単勝 90%、複勝 100%/)).toBeInTheDocument();
+    expect(await screen.findByText('2018年以降 単勝 108%・複勝 103%')).toBeInTheDocument();
+    expect(screen.getByText('2023年以降 単勝 90%・複勝 100%')).toBeInTheDocument();
   });
 
   it('購入した候補には金額を添え、この日の記録だけをまとめる', async () => {
@@ -131,9 +132,9 @@ describe('購入画面', () => {
       date: RACE_DAY, races: [{ ...picksFor(races[2].race_id, '2026-12-26 15:33:00'), odds: 'fixed', minutes_before: 7 }],
     });
     renderBuy();
-    expect(await screen.findByText('15:33 時点のオッズで確定した候補')).toBeInTheDocument();
+    expect(await screen.findByText('15:33 のオッズで確定')).toBeInTheDocument();
     // 発走済みのレースは、計算を待つ数に含めない
-    expect(screen.getByText(/^発走前のレースのうち 1 レースは/)).toBeInTheDocument();
+    expect(screen.getByText('オッズ待ち 1レース')).toBeInTheDocument();
   });
 
   it('三連複は試験中と示す', async () => {
