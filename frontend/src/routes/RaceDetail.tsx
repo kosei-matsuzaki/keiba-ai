@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { ChevronLeft, Plus } from 'lucide-react';
 
 import { BetLog } from '@/components/BetLog';
 import { BetRecorder } from '@/components/BetRecorder';
-import { DayRacePicker } from '@/components/DayRacePicker';
+import { Combo } from '@/components/Combo';
 import { EdgeBoard } from '@/components/EdgeBoard';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { PickList, PickResult } from '@/components/PickList';
+import { RacePicker } from '@/components/RacePicker';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -76,16 +77,17 @@ export function RaceDetail() {
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6">
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-          <Link
-            to={back}
-            aria-label="レース一覧へ戻る"
-            className="text-sm font-bold hover:underline"
-          >
-            {formatDayLabel(race.date)}
+        <Button asChild variant="ghost" size="sm" className="-ml-2 self-start px-2">
+          <Link to={back} aria-label="レース一覧へ戻る">
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            {formatDayLabel(race.date)} のレース一覧
           </Link>
-          <DayRacePicker date={race.date} currentRaceId={race.race_id} />
-        </div>
+        </Button>
+        <RacePicker
+          date={race.date}
+          current={race.race_id}
+          className="xl:auto-cols-[minmax(0,36rem)] xl:grid-flow-col xl:gap-x-8"
+        />
 
         <PageHeader
           title={
@@ -131,7 +133,7 @@ export function RaceDetail() {
             <SectionHeading>出馬表</SectionHeading>
             <EdgeBoard entries={race.entries} edge={edge} raceDate={race.date} />
           </section>
-          {(race.payouts?.length ?? 0) > 0 && <Payouts payouts={race.payouts ?? []} />}
+          {(race.payouts?.length ?? 0) > 0 && <Payouts payouts={race.payouts ?? []} runners={race.entries.length} />}
         </>
       )}
     </div>
@@ -162,7 +164,11 @@ function Bought({ race, edge, isPending }: { race: Race; edge: EdgeRace | null; 
       )}
       {recording && (
         <BetRecorder
-          target={{ date: race.date, raceId: race.race_id, candidates: bets.length === 0 ? candidatesOf(edge ?? undefined) : [] }}
+          target={{
+            date: race.date,
+            raceId: race.race_id,
+            preset: { race, candidates: bets.length === 0 ? candidatesOf(edge ?? undefined) : [] },
+          }}
           onClose={() => setRecording(false)}
         />
       )}
@@ -215,7 +221,7 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
 
 const BET_ORDER = ['単勝', '複勝', '枠連', '馬連', 'ワイド', '馬単', '三連複', '三連単'];
 
-function Payouts({ payouts }: { payouts: PayoutEntry[] }) {
+function Payouts({ payouts, runners }: { payouts: PayoutEntry[]; runners: number }) {
   const groups = BET_ORDER.map((bet) => ({
     bet,
     rows: payouts.filter((p) => p.bet_type === bet),
@@ -226,14 +232,14 @@ function Payouts({ payouts }: { payouts: PayoutEntry[] }) {
       <dl className="grid grid-cols-1 gap-x-10 gap-y-3 block-surface sm:grid-cols-2 lg:grid-cols-4">
         {groups.map(({ bet, rows }) => (
           <div key={bet} className="flex gap-4">
-            <dt className="w-12 shrink-0 text-sm font-bold">{bet}</dt>
-            <dd className="flex-1 space-y-0.5">
+            <dt className="w-12 shrink-0 text-sm font-bold leading-6">{bet}</dt>
+            <dd className="flex-1 space-y-1">
               {rows.map((p) => (
                 <div
                   key={p.combo}
-                  className="flex justify-between gap-3 font-mono text-sm tabular-nums"
+                  className="flex items-center justify-between gap-3 font-mono text-sm tabular-nums"
                 >
-                  <span className="text-muted-foreground">{p.combo}</span>
+                  <Combo type={bet} combo={p.combo} runners={runners} />
                   <span>{formatCount(p.amount)}円</span>
                 </div>
               ))}

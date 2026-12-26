@@ -1,5 +1,6 @@
 import { betK, expandCombos, isOrdered } from '@/lib/betCombos';
-import type { BetType } from '@/types/api';
+import type { Candidate } from '@/lib/edge';
+import type { BetType, RaceSummary } from '@/types/api';
 
 /** 記録の画面で選んでいる馬と、その点数。 */
 
@@ -75,3 +76,51 @@ export function hintOf(slip: Slip, type: SlipType): string | null {
     ? `${names.join('と')}の馬を選ぶと、買い目ができます。`
     : '列ごとに違う馬を選ぶと、買い目ができます。';
 }
+
+/** 1 頭を選ぶ、または外す。 */
+export function toggleHorse(slip: Slip, type: SlipType, column: number, no: number): Slip {
+  const now = pickedOf(slip, type)[column];
+  return withColumn(slip, type, column, now.includes(no) ? now.filter((n) => n !== no) : [...now, no]);
+}
+
+export type Stakes = Partial<Record<SlipType, number>>;
+/** 1 点の最低額。金額はこの倍数にそろえる。 */
+export const UNIT = 100;
+
+/** 1 レース分の、まだ記録していない馬券。 */
+export interface Draft {
+  race: RaceSummary;
+  slip: Slip;
+  /** 三連複の購入候補。1 組ずつ選ぶもので、列の選択では表せない。 */
+  trio: string[];
+  /** 券種ごとの、1 点の金額。 */
+  stakes: Stakes;
+}
+
+export const emptyDraft = (race: RaceSummary, stakes: Stakes = {}): Draft => ({ race, slip: {}, trio: [], stakes });
+
+export const hasCandidate = (d: Draft, c: Candidate) =>
+  c.type === '三連複' ? d.trio.includes(c.combo) : pickedOf(d.slip, c.type)[0].includes(Number(c.combo));
+
+export function toggleCandidate(d: Draft, c: Candidate): Draft {
+  if (c.type !== '三連複') return { ...d, slip: toggleHorse(d.slip, c.type, 0, Number(c.combo)) };
+  return { ...d, trio: hasCandidate(d, c) ? d.trio.filter((x) => x !== c.combo) : [...d.trio, c.combo] };
+}
+
+export const clearType = (d: Draft, type: SlipType): Draft => ({
+  ...d,
+  slip: { ...d.slip, [type]: undefined },
+  trio: type === '三連複' ? [] : d.trio,
+});
+
+/** 記録する馬券を、券種ごとにまとめたもの。買い目の無い券種は含まない。 */
+export function linesOf(d: Draft) {
+  return SLIP_TYPES.map((type) => ({
+    type,
+    combos: [...new Set([...combosOf(d.slip, type), ...(type === '三連複' ? d.trio : [])])],
+    stake: d.stakes[type] ?? UNIT,
+  })).filter((l) => l.combos.length > 0);
+}
+
+export const pointsOf = (lines: ReturnType<typeof linesOf>) => lines.reduce((n, l) => n + l.combos.length, 0);
+export const totalOf = (lines: ReturnType<typeof linesOf>) => lines.reduce((n, l) => n + l.combos.length * l.stake, 0);

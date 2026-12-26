@@ -107,17 +107,18 @@ describe('収支', () => {
       betOf({ bet_type: '馬連', combo: `1-${i + 2}`, paid: i === 3 ? 900 : 0 })
     );
     const user = show(many);
-    expect(await screen.findByText('1-5')).toBeInTheDocument();
-    expect(screen.queryByText('1-2')).toBeNull();
+    expect(await screen.findByRole('img', { name: '1-5' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '的中' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: '1-2' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'ほか9点を表示' }));
-    expect(screen.getByText('1-2')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '1-2' })).toBeInTheDocument();
   });
 
   it('記録が無ければ登録の方法を示し、最後の開催日で記録の画面を開く', async () => {
     const user = show([]);
     expect(await screen.findByText('購入の記録はまだありません')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '購入を記録' }));
-    expect(await screen.findByLabelText('開催日')).toHaveValue('2026-12-26');
+    expect(await screen.findByRole('button', { name: '開催日 2026/12/26 (土)' })).toBeInTheDocument();
   });
 
   it('結果待ちの記録だけなら、成績の代わりにその旨を示す', async () => {

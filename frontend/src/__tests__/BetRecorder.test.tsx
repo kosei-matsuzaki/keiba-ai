@@ -15,6 +15,7 @@ vi.mock('../lib/api', () => ({
   fetchHealth: vi.fn(),
   fetchRaceDetail: vi.fn(),
   fetchRacesByDate: vi.fn(),
+  fetchRacesCalendar: vi.fn().mockResolvedValue({ days: [] }),
   formatErrorMessage: vi.fn().mockResolvedValue('エラー'),
   isNotFoundError: vi.fn().mockReturnValue(false),
 }));
@@ -61,7 +62,7 @@ describe('購入の記録', () => {
     await user.click(button('2番 馬2 単勝'));
     await user.click(button('2番 馬2 複勝'));
     await user.click(button('3番 馬3 複勝'));
-    const stake = screen.getByLabelText('複勝の1点の金額');
+    const stake = screen.getByLabelText('中山8R 複勝の1点の金額');
     await user.clear(stake);
     // 欄を離れずに記録しても、入力した金額 (100 円単位) で送る
     await user.type(stake, '480');
@@ -79,33 +80,92 @@ describe('購入の記録', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('記録したあと次のレースに移り、選んだ馬は外し、金額は引き継ぐ', async () => {
+  it('レースを移っても選んだ馬券は残り、まとめて記録する', async () => {
     const user = await open();
     await user.click(button('1番 馬1 複勝'));
-    await user.click(button('複勝の1点の金額を増やす'));
-    await user.click(button('記録して 中山9R へ'));
-    await waitFor(() => expect(button('中山9R')).toHaveAttribute('aria-pressed', 'true'));
-    expect(onClose).not.toHaveBeenCalled();
-    expect(button('記録する')).toBeDisabled();
+    await user.click(button('中山8R 複勝の1点の金額を増やす'));
+    await user.click(button(/^中山9R/));
     await user.click(await screen.findByRole('button', { name: '4番 馬4 複勝' }));
-    expect(screen.getByLabelText('複勝の1点の金額')).toHaveValue('200');
-    // 最後のレースでは、次へ進むボタンを出さない
-    expect(screen.queryByRole('button', { name: /^記録して/ })).toBeNull();
+    // 1 点の金額は、次のレースにも引き継ぐ
+    expect(screen.getByLabelText('中山9R 複勝の1点の金額')).toHaveValue('200');
+    expect(screen.getByLabelText('中山8R 複勝の1点の金額')).toHaveValue('200');
+    // 前のレースに戻って選び直せる
+    await user.click(button('中山8R の選択に戻る'));
+    expect(await screen.findByRole('button', { name: '1番 馬1 複勝' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(button('記録する'));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sent()).toEqual([
+      { race_id: races[0].race_id, points: [{ bet_type: '複勝', combo: '1', stake: 200, source: 'manual' }] },
+      { race_id: races[1].race_id, points: [{ bet_type: '複勝', combo: '4', stake: 200, source: 'manual' }] },
+    ]);
   });
 
-  it('購入候補から開くと候補を選んであり、記録済みの候補は除く', async () => {
-    vi.mocked(fetchBets).mockResolvedValue({
-      total: 1, items: [betOf({ race_id: races[0].race_id, bet_type: '単勝', combo: '2' })],
-    });
+  it('途中で失敗したら、記録できたレースのみを一覧から外す', async () => {
+    vi.mocked(createBetsBulk).mockResolvedValueOnce({ total: 1, items: [] }).mockRejectedValueOnce(new Error('500'));
+    const user = await open();
+    await user.click(button('1番 馬1 単勝'));
+    await user.click(button(/^中山9R/));
+    await user.click(await screen.findByRole('button', { name: '4番 馬4 単勝' }));
+    await user.click(button('記録する'));
+    await waitFor(() => expect(button('記録する')).toBeEnabled());
+    const [first, second] = sent().map((b) => b.race_id);
+    expect(new Set([first, second]).size).toBe(2);
+    const list = within(screen.getByRole('list', { name: '記録する馬券' }));
+    expect(list.getAllByLabelText(/の1点の金額$/)).toHaveLength(1);
+    expect(onClose).not.toHaveBeenCalled();
+    // もう一度押すと、残ったレースのみを送る
+    await user.click(button('記録する'));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sent().map((b) => b.race_id)).toEqual([first, second, second]);
+  });
+
+  it('記録していない馬券があるときは、閉じる前に確認する', async () => {
+    const user = await open();
+    await user.click(button('1番 馬1 単勝'));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alert')).toHaveTextContent('まだ記録していない馬券が 1点あります。');
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(button('入力に戻る'));
+    expect(button('記録する')).toBeEnabled();
+    await user.keyboard('{Escape}');
+    await user.click(button('記録せずに閉じる'));
+    expect(onClose).toHaveBeenCalled();
+    expect(sent()).toEqual([]);
+  });
+
+  it('開催日はカレンダーから選び、Esc ではカレンダーのみを閉じる', async () => {
+    const user = await open();
+    await user.click(button('開催日 2026/12/26 (土)'));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: '開催日を選ぶ' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(button('開催日 2026/12/26 (土)'));
+    await user.click(await screen.findByRole('button', { name: /^12月20日/ }));
+    expect(button('開催日 2026/12/20 (日)')).toBeInTheDocument();
+    expect(fetchRacesByDate).toHaveBeenLastCalledWith('2026-12-20');
+  });
+
+  it('購入候補から開くと、候補を選んである', async () => {
     const user = await open({
-      candidates: [{ type: '単勝', combo: '2', ev: 1.2 }, { type: '三連複', combo: '1-2-4', ev: 1.3 }],
+      preset: {
+        race: races[0],
+        candidates: [{ type: '単勝', combo: '2', ev: 1.2 }, { type: '三連複', combo: '1-2-4', ev: 1.3 }],
+      },
     });
     const group = within(screen.getByRole('group', { name: '購入候補' }));
-    await waitFor(() => expect(screen.getByText('記録済み: 単勝 2')).toBeInTheDocument());
     expect(group.getByRole('button', { name: /^三連複 1-2-4/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(group.getByRole('button', { name: /^単勝 2/ })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(group.getByRole('button', { name: /^単勝 2/ }));
     await user.click(button('記録する'));
     expect(sent()[0].points).toEqual([{ bet_type: '三連複', combo: '1-2-4', stake: 100, source: 'recommendation' }]);
+  });
+
+  it('レースの升目で、購入候補と記録済みのレースが分かる', async () => {
+    vi.mocked(fetchBets).mockResolvedValue({
+      total: 1, items: [betOf({ race_id: races[1].race_id, bet_type: '単勝', combo: '2' })],
+    });
+    await open();
+    expect(await screen.findByRole('button', { name: /^中山8R.*購入候補あり$/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('button', { name: /^中山9R.*記録済み$/ })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('馬連のボックスは、選んだ馬の組をすべて記録する', async () => {

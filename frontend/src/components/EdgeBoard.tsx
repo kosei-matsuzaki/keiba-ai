@@ -92,7 +92,13 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       : 'grid-cols-[1.75rem_minmax(0,1fr)_4rem_3rem]';
   const line = cn('grid items-center gap-x-3 px-3', cols);
 
-  const finalNote = showFinal && <span className="block whitespace-nowrap">下段は確定</span>;
+  const oddsNote = edge && edge.odds !== 'confirmed' && (
+    <span className="block whitespace-nowrap">
+      {showFinal && '上段 '}
+      {edge.odds_at ? clockOf(edge.odds_at) : edge.minutes_before == null ? '発走前' : `約${edge.minutes_before}分前`}
+      {showFinal ? <span className="block">下段 確定</span> : edge.odds_at && ' 時点'}
+    </span>
+  );
 
   const head = (label: string, k: SortKey, className?: string, note?: ReactNode) => (
     <div
@@ -164,11 +170,11 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
               市場
             </div>
           )}
-          {head(edge ? '単勝オッズ' : '単勝', 'odds', cn(edge && bet === 'place' && 'hidden md:block'), finalNote)}
+          {head(edge ? '単勝オッズ' : '単勝', 'odds', cn(edge && bet === 'place' && 'hidden md:block'), oddsNote)}
           {edge && (
             <div role="columnheader" className={cn('whitespace-nowrap text-right', bet === 'win' && 'hidden md:block')}>
               複勝オッズ
-              {finalNote}
+              {oddsNote}
             </div>
           )}
           {edge ? (
@@ -284,11 +290,6 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                 {edge ? (
                   <Num className={cn(view && view.ev >= 1 ? 'font-bold text-primary' : 'text-muted-foreground')}>
                     {view && formatRatio(view.ev)}
-                    {runner && bet === 'place' && (
-                      <span className="block whitespace-nowrap text-2xs font-normal text-muted-foreground">
-                        見込 {formatOdds(runner.place_payout)}
-                      </span>
-                    )}
                   </Num>
                 ) : (
                   <Num>{entry.popularity}</Num>
@@ -316,11 +317,11 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       {edge && (
         <p className="mt-2 max-w-3xl text-2xs text-muted-foreground">
           オッズと人気は、{oddsTime(edge)}の値です。
-          {showFinal && 'オッズの下段は、締切後の確定オッズです。予測と期待値の計算には使用していません。'}
+          {showFinal && '予測と期待値は、上段のオッズで計算しています。'}
           {bet === 'place'
-            ? '複勝のオッズは、ともに3着以内に入る馬によって払戻が変わるため、下限と上限の幅で発表されます。「見込」は、的中した場合に払戻が何倍になるかを、下限と上限から過去の払戻の傾向を基に推定した値です。期待値は、AI の予測に見込を掛けて計算します。'
+            ? '複勝のオッズは、ともに3着以内に入る馬によって払戻が変わるため、下限と上限の幅で発表されます。期待値は、的中した場合の払戻を過去の傾向から推定し、AI の予測に掛けて計算します。'
             : '期待値は、AI の予測に単勝オッズを掛けて計算します。'}
-          馬の行を開くと、AI と市場の予測の差を要因ごとに確認できます。内訳の合計は差に一致します。「実績」は、オッズから見込まれる成績との差を表します。初出走の馬に過去走の成績は使用せず、過去走が無いことによる分を「過去走なし」と表示します。
+          馬の行を開くと、期待値の計算と、AI と市場の予測の差の要因を確認できます。内訳の合計は差に一致します。「実績」は、オッズから見込まれる成績との差を表します。初出走の馬に過去走の成績は使用せず、過去走が無いことによる分を「過去走なし」と表示します。
         </p>
       )}
     </div>
@@ -429,11 +430,21 @@ const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : '±'}
 
 /** 選択中の券種について、市場の予測から AI の予測までの差を要因ごとに示す。 */
 function Factors({ runner, bet }: { runner: EdgeRunner; bet: EdgeBet }) {
-  const { ai, market } = viewOf(runner, bet);
+  const { ai, market, odds, ev } = viewOf(runner, bet);
   const { total, items } = factorsOf(runner, bet);
-  if (!runner.factors) return null;
+  const value = (
+    <p>
+      <span className="text-muted-foreground">期待値</span>
+      <span className="ml-2 font-mono font-bold tabular-nums">{formatRatio(ev)}</span>
+      <span className="ml-2 text-muted-foreground">
+        AI の予測 {formatPercent(ai, 1)} × {bet === 'win' ? '単勝オッズ' : '払戻の推定'} {formatOdds(odds)}倍
+      </span>
+    </p>
+  );
+  if (!runner.factors) return <div className="text-xs">{value}</div>;
   return (
-    <div className="text-xs">
+    <div className="flex flex-col gap-1 text-xs">
+      {value}
       <p>
         <span className="text-muted-foreground">{bet === 'win' ? '1着' : '3着以内'}の予測</span>
         <span className="ml-2 font-mono tabular-nums">
@@ -442,7 +453,7 @@ function Factors({ runner, bet }: { runner: EdgeRunner; bet: EdgeBet }) {
         <span className="ml-2 text-muted-foreground">差 {signed(total)} ポイント</span>
       </p>
       {items.length > 0 && (
-        <dl className="mt-1 flex flex-wrap items-baseline gap-x-5 gap-y-1">
+        <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
           <dt className="text-muted-foreground">差の内訳</dt>
           {items.map((f) => (
             <dd key={f.label}>
@@ -460,7 +471,7 @@ function Factors({ runner, bet }: { runner: EdgeRunner; bet: EdgeBet }) {
         </dl>
       )}
       {items.length > 0 && (
-        <p className="mt-1 text-2xs text-muted-foreground">
+        <p className="text-2xs text-muted-foreground">
           ＋と−は、成績の良し悪しではなく、オッズに織り込まれた評価を上げたか下げたかを表します。着順が良い馬は、人気になりすぎる分だけ
           − になることがあります。
         </p>

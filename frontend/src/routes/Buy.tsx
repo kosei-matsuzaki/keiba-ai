@@ -8,12 +8,11 @@ import { BetRecorder, type RecordTarget } from '@/components/BetRecorder';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { PickResult } from '@/components/PickList';
-import { RaceCalendar } from '@/components/RaceCalendar';
+import { RaceDayPopover } from '@/components/RaceDayPopover';
 import { SectionHeading } from '@/components/SectionHeading';
 import { TrioNumbers } from '@/components/TrioList';
 import { Umaban } from '@/components/Umaban';
 import { Button } from '@/components/ui/button';
-import { Popover } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useBetList } from '@/hooks/useBetList';
 import { useEdgeReport } from '@/hooks/useEdge';
@@ -37,7 +36,7 @@ import {
 import { formatOdds, formatPercent, formatRatio, formatYen } from '@/lib/formatters';
 import { groupByRace, sumOf } from '@/lib/ledger';
 import { clockOf, formatMinutes, jstDate, minutesSince, timeOf } from '@/lib/raceTime';
-import { formatDayLabel, raceNumber, splitGrade } from '@/lib/races';
+import { formatDayLabel, raceLabel, splitGrade } from '@/lib/races';
 import type { BetRecordOut, EdgeRace, RaceSummary } from '@/types/api';
 
 /** 今日以降の予想は、開いている間も自動で読み直す。 */
@@ -48,8 +47,6 @@ const SOON_MINUTES = 15;
 /** 近年の成績として示す年数。 */
 const RECENT_YEARS = 4;
 const IPAT = 'https://www.ipat.jra.go.jp/';
-
-const raceLabel = (race: RaceSummary) => `${race.course}${raceNumber(race.race_id) ?? ''}R`;
 
 /** 購入 — その日の購入候補を発走順に並べ、購入した馬券を記録する画面。過去の開催日も開ける。 */
 export function Buy() {
@@ -148,17 +145,7 @@ export function Buy() {
               {formatDayLabel(d)}
             </Button>
           ))}
-        <Popover label="ほかの開催日" title="開催日を選ぶ" align="end" className="w-80">
-          {(close) => (
-            <RaceCalendar
-              value={date}
-              onChange={(d) => {
-                select(d);
-                close();
-              }}
-            />
-          )}
-        </Popover>
+        <RaceDayPopover label="ほかの開催日" value={date} onChange={select} />
       </PageHeader>
 
       <div className={cn('grid gap-x-10 gap-y-8', owner && 'xl:grid-cols-[minmax(0,1fr)_minmax(0,32rem)]')}>

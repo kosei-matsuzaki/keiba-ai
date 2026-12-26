@@ -7,7 +7,7 @@ import { toast } from '@/lib/toast';
  * 購入記録を変更する mutation の共通処理。
  *
  * 記録・まとめ記録・削除の 3 つは、成功トーストの文言以外が完全に同じだった
- * (retry なし / 成功したら `['bets']` を無効化 / 失敗したらエラーを整形して
+ * (retry なし / 終わったら `['bets']` を無効化 / 失敗したらエラーを整形して
  * トーストで表示)。失敗時の扱いや無効化するキーを変えるときは 3 つとも同時に
  * 変わるため、ここで一つにまとめる。
  *
@@ -24,6 +24,9 @@ export function useBetMutation<TArgs, TResult>(
     retry: false,
     onSuccess: (result: TResult) => {
       toast.success(typeof success === 'function' ? success(result) : success);
+    },
+    // 途中で失敗したまとめ記録は、そこまでの分が保存されているため、失敗しても読み直す
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['bets'] });
     },
     onError: async (err: unknown) => {

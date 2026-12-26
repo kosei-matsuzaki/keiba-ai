@@ -18,13 +18,19 @@ interface PopoverProps {
   children: (close: () => void) => ReactNode;
 }
 
-/** ボタンの下に開く枠。枠の外を押すか Esc で閉じる。ダイアログの中では操作できないので使わない。 */
+/** ボタンの下に開く枠。枠の外を押すか Esc で閉じる。 */
 export function Popover({ label, title, align, buttonProps, className, children }: PopoverProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const pos = useAnchoredPosition(button, panel, open, { align });
   const id = useId();
+  // ダイアログは外側の操作を止めるので、その中で開くときは枠もダイアログの中に描画する。
+  // ダイアログは transform を持ち、fixed の座標の基準が画面ではなくダイアログの左上になる
+  const host = open ? button.current?.closest<HTMLElement>('[role="dialog"]') : null;
+  const at = host?.getBoundingClientRect();
+  const top = pos.top - (host && at ? at.top + host.clientTop : 0);
+  const left = pos.left - (host && at ? at.left + host.clientLeft : 0);
 
   useEffect(() => {
     if (!open) return;
@@ -34,18 +40,20 @@ export function Popover({ label, title, align, buttonProps, className, children 
     };
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      // 枠だけを閉じ、後ろのダイアログは閉じない
+      e.stopPropagation();
       setOpen(false);
       button.current?.focus();
     };
     document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
+    window.addEventListener('keydown', escape, true);
     return () => {
       document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
+      window.removeEventListener('keydown', escape, true);
     };
   }, [open]);
 
-  // 枠は body の末尾に描画されるので、開いたら中へフォーカスを移す
+  // 枠はボタンから離れた位置に描画されるので、開いたら中へフォーカスを移す
   useEffect(() => {
     if (open && pos.ready) panel.current?.focus({ preventScroll: true });
   }, [open, pos.ready]);
@@ -76,7 +84,7 @@ export function Popover({ label, title, align, buttonProps, className, children 
             role="dialog"
             aria-label={title}
             tabIndex={-1}
-            style={{ top: pos.top, left: pos.left, visibility: pos.ready ? undefined : 'hidden' }}
+            style={{ top, left, visibility: pos.ready ? undefined : 'hidden' }}
             className={cn(
               'fixed z-50 max-w-[calc(100vw-1rem)] rounded-sm border border-border-strong bg-popover p-4',
               'text-popover-foreground shadow-lg focus:outline-none',
@@ -88,7 +96,7 @@ export function Popover({ label, title, align, buttonProps, className, children 
               button.current?.focus();
             })}
           </div>,
-          document.body
+          host ?? document.body
         )}
     </>
   );

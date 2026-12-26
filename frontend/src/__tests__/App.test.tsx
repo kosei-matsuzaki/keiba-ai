@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClientProvider, QueryClient } from '@tanstack/react-query';
 import { App } from '../App';
+import { fetchRacesByDate } from '../lib/api';
 import { Models } from '../routes/Models';
 import { Races } from '../routes/Races';
 import { RaceDetail } from '../routes/RaceDetail';
@@ -144,5 +146,18 @@ describe('Routing', () => {
     expect(screen.getByRole('link', { name: '収支' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'モデル' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '設定' })).not.toBeInTheDocument();
+  });
+});
+
+describe('最新の情報に更新', () => {
+  it('開いている画面の情報を読み直す', async () => {
+    renderAt('/race');
+    await screen.findByRole('heading', { name: '8/22 (土)' });
+    await waitFor(() => expect(fetchRacesByDate).toHaveBeenCalled());
+    const before = vi.mocked(fetchRacesByDate).mock.calls.length;
+    const button = screen.getByRole('button', { name: '最新の情報に更新' });
+    await userEvent.click(button);
+    expect(vi.mocked(fetchRacesByDate).mock.calls.length).toBeGreaterThan(before);
+    await waitFor(() => expect(button).toBeEnabled());
   });
 });

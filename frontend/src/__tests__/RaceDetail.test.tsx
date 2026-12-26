@@ -299,10 +299,10 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(rows[0]).toHaveTextContent('1.12');
     expect(within(rows[0]).getByRole('img')).toHaveAccessibleName('AI 60.0%、市場 50.0%');
     expect(screen.getByText('着順を市場より高く評価')).toBeInTheDocument();
-    // 発走前のオッズに確定オッズを並べ、期待値には計算に使った倍率を添える
+    // 発走前のオッズの下に確定オッズを並べ、上段と下段の時点を見出しに示す
+    expect(board().getByRole('columnheader', { name: /^複勝オッズ/ })).toHaveTextContent('複勝オッズ上段 約6分前下段 確定');
     expect(rows[0]).toHaveTextContent('5.0確定 8.0');
     expect(rows[0]).toHaveTextContent('1.5〜2.1確定 1.9〜2.8');
-    expect(rows[0]).toHaveTextContent('見込 1.8');
     // 確定した複勝オッズが届いていない馬
     expect(rows[1]).toHaveTextContent('1.5〜2.1確定 —');
     expect(screen.getByText(/オッズと人気は、発走の約 6 分前の値です/)).toBeInTheDocument();
@@ -350,13 +350,14 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     await user.click(screen.getByRole('button', { name: '3着以内（複勝）' }));
     expect(board().getByText('差 +10.0 ポイント')).toBeInTheDocument();
     expect(parts()).toEqual(['着順+12.0', '騎手−1.0', 'その他−1.0']);
+    expect(board().getByText('AI の予測 60.0% × 払戻の推定 1.8倍')).toBeInTheDocument();
   });
 
   it('発走前と、確定オッズで計算した予想には、確定オッズを並べない', async () => {
     vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, odds: 'confirmed' });
     const { unmount } = renderRaceDetail();
     expect(await screen.findByText(/オッズと人気は、締切後の値です/)).toBeInTheDocument();
-    expect(screen.queryByText('下段は確定')).not.toBeInTheDocument();
+    expect(screen.queryByText('下段 確定')).not.toBeInTheDocument();
     unmount();
     vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, odds: 'live' });
     vi.mocked(fetchRaceDetail).mockResolvedValue({
@@ -364,7 +365,7 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     });
     renderRaceDetail();
     await screen.findByRole('table', { name: '出馬表' });
-    expect(screen.queryByText('下段は確定')).not.toBeInTheDocument();
+    expect(screen.queryByText('下段 確定')).not.toBeInTheDocument();
   });
 
   it('このレースの購入を、候補を選んだ状態から記録する', async () => {
@@ -418,13 +419,6 @@ describe('RaceDetail — 購入候補と出馬表', () => {
 });
 
 describe('RaceDetail — この日のレース', () => {
-  // この行は場をまたいで移動できる唯一の導線。前後移動は race_id の末尾を ±1
-  // するのみで、同じ開催の中でしか移動できず、京都のレースへ移動する手段はほかに無い。
-  //
-  // 以前は vi.mock の factory に fetchRacesByDate が無く、queryFn が undefined を
-  // 呼び出し、picker はエラーを表示せずに null を返していた。テストは 32 件すべて
-  // 成功していたが、この部品は一度も描画されていなかった。
-
   it('別の場のレースへのリンクを表示する', async () => {
     renderRaceDetail();
 
@@ -433,7 +427,7 @@ describe('RaceDetail — この日のレース', () => {
     expect(within(nav).getByText('京都')).toBeInTheDocument();
 
     const kyoto = within(nav).getByTitle('京都のオープン');
-    expect(kyoto).toHaveAttribute('href', '/races/202408020211?date=2024-06-01');
+    expect(kyoto).toHaveAttribute('href', '/race/202408020211?date=2024-06-01');
   });
 
   it('現在開いているレースにのみ印を付ける', async () => {
@@ -444,7 +438,7 @@ describe('RaceDetail — この日のレース', () => {
       (a) => a.getAttribute('aria-current') === 'page'
     );
     expect(current).toHaveLength(1);
-    expect(current[0]).toHaveAttribute('href', '/races/202406010101?date=2024-06-01');
+    expect(current[0]).toHaveAttribute('href', '/race/202406010101?date=2024-06-01');
   });
 
   it('レース番号は先頭の 0 を省いて表示する', async () => {

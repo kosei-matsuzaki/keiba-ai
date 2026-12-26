@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { Check, Plus, Trash2 } from 'lucide-react';
 
-import { Umaban } from '@/components/Umaban';
+import { Combo } from '@/components/Combo';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
 import { useDeleteBets } from '@/hooks/useDeleteBets';
@@ -177,7 +177,7 @@ function TypeRow({
           const hit = (b.payout ?? 0) > 0;
           const body = (
             <>
-              <Combo combo={b.combo} runners={runners} hit={hit} />
+              <Combo type={type} combo={b.combo} runners={runners} />
               {!same && <span className="ml-1 text-2xs text-muted-foreground">{formatYen(b.stake)}</span>}
             </>
           );
@@ -192,8 +192,21 @@ function TypeRow({
               <span className="font-mono text-sm tabular-nums">{b.combo}</span>
             </Chip>
           ) : (
-            <span key={b.id} className="inline-flex items-center">
+            <span
+              key={b.id}
+              // 外れた買い目を薄くし、的中した買い目を目立たせる
+              className={cn('inline-flex items-center', b.settled_at !== null && !hit && 'opacity-40')}
+            >
               {body}
+              {hit && (
+                <span
+                  role="img"
+                  aria-label="的中"
+                  className="ml-1 flex h-4 w-4 items-center justify-center rounded-full bg-success text-background"
+                >
+                  <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
+                </span>
+              )}
             </span>
           );
         })}
@@ -220,22 +233,5 @@ function TypeRow({
         {paid > 0 ? formatYen(paid) : pending ? '結果待ち' : '不的中'}
       </span>
     </li>
-  );
-}
-
-function Combo({ combo, runners, hit }: { combo: string; runners: number | null; hit: boolean }) {
-  if (/^\d+$/.test(combo) && runners) {
-    return (
-      <span className={cn('inline-flex rounded-sm', hit && 'ring-2 ring-success ring-offset-1 ring-offset-card')}>
-        <Umaban n={Number(combo)} runners={runners} />
-        {hit && <span className="sr-only">的中</span>}
-      </span>
-    );
-  }
-  return (
-    <span className={cn('font-mono tabular-nums', hit && 'font-bold text-success')}>
-      {combo}
-      {hit && <span className="sr-only">的中</span>}
-    </span>
   );
 }

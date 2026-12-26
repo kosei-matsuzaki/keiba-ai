@@ -18,6 +18,10 @@ export function raceNumber(raceId: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** 「中山11R」。 */
+export const raceLabel = (race: Pick<RaceSummary, 'course' | 'race_id'>) =>
+  `${race.course}${raceNumber(race.race_id) ?? ''}R`;
+
 /** 名前の末尾に付く格。「第69回日刊スポ賞中山金杯(GIII)」→ "GIII"。 */
 const GRADE_SUFFIX = /[(（](J?G(?:III|II|I))[)）]\s*$/;
 
