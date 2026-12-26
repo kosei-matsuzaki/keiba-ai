@@ -26,7 +26,10 @@ export interface EntrySummary {
   sex: string | null;
   horse_weight: number | null;
   horse_weight_diff: number | null;
+  /** 確定した単勝オッズ。 */
   odds_win: number | null;
+  /** 確定した複勝オッズの下限と上限。公開用の過去のレースは、送り直すまでこの項目が無い。 */
+  odds_place?: [number, number] | null;
   popularity: number | null;
   finish_position: number | null;
 }
@@ -109,60 +112,6 @@ export interface DataCoverage {
   recent_days_span: number;
 }
 
-// ── Scraper ───────────────────────────────────────────────────────────────────
-
-export interface DiscoverTodayRaceIdsResponse {
-  race_ids: string[];
-  /** ISO 8601 timestamp of when the discovery was performed. */
-  discovered_at: string;
-}
-
-export interface ScraperStatus {
-  stopped: boolean;
-  last_fetched_date: string | null;
-  current_job_id: string | null;
-}
-
-export interface JobAccepted {
-  job_id: string;
-  status: string;
-  started_at: string;
-}
-
-export interface JobInfo {
-  job_id: string;
-  type: string;
-  status: 'pending' | 'running' | 'completed' | 'success' | 'failed' | string;
-  started_at: string;
-  finished_at: string | null;
-  error: string | null;
-  /** 完了時の結果 payload。simulation の場合は { run_id: number }。 */
-  result?: Record<string, unknown> | null;
-}
-
-export interface ScraperRunRequest {
-  date: string; // YYYY-MM-DD（バックエンドで pattern 検証）
-  limit?: number;
-}
-
-export interface ScraperRunShutubaRequest {
-  /** YYYY-MM-DD。race_ids 未指定時は必須。両方指定時は race_ids 優先。 */
-  date?: string;
-  /** 12 桁 race_id のリスト。指定時はカレンダーの取得を省略する。 */
-  race_ids?: string[];
-  limit?: number;
-}
-
-/** POST /api/scraper/run_results — 期間内の確定レース（結果と確定オッズ）のうち、未取得分のみを取り込む。 */
-export interface ScraperRunResultsRequest {
-  /** 開始日 YYYY-MM-DD（to とセットで指定）。 */
-  from?: string;
-  /** 終了日 YYYY-MM-DD。 */
-  to?: string;
-  /** from/to 未指定時の直近日数（既定 14、最大 90）。 */
-  days?: number;
-}
-
 // ── Bet records ───────────────────────────────────────────────────────────────
 
 export type BetType =
@@ -175,29 +124,33 @@ export type BetType =
   | '三連複'
   | '三連単';
 
-export interface BetRecordIn {
-  race_id: string;
+/** まとめて登録する馬券の 1 点。 */
+export interface BetPoint {
   bet_type: BetType;
   combo: string;
   stake: number;
+  /** recommendation: 購入候補と同じ馬券、manual: それ以外。 */
   source: 'recommendation' | 'manual';
-  recommendation_id?: number;
-  notes?: string;
 }
 
-/** 一括登録の 1 点（買い目）。 */
-export interface BetComboIn {
-  combo: string;
-  stake: number;
-}
-
-/** POST /api/bets/bulk — 流し/ボックス/フォーメーションを展開した複数点を一括登録する。 */
+/** POST /api/bets/bulk — 1 レースで購入した馬券。券種は混在してよい。 */
 export interface BetRecordBulkIn {
   race_id: string;
-  bet_type: BetType;
-  source: 'recommendation' | 'manual';
   notes?: string;
-  combos: BetComboIn[];
+  points: BetPoint[];
+}
+
+/** 購入記録に添えるレースの情報。 */
+export interface BetRace {
+  date: string;
+  course: string;
+  name: string | null;
+  race_class: string | null;
+  surface: string;
+  distance: number;
+  track_condition: string | null;
+  n_runners: number | null;
+  post_time: string | null;
 }
 
 export interface BetRecordOut {
@@ -213,64 +166,13 @@ export interface BetRecordOut {
   payout: number | null;
   profit: number | null;
   notes: string | null;
+  /** レースを取り込んでいなければ null。 */
+  race: BetRace | null;
 }
 
 export interface BetRecordList {
   total: number;
   items: BetRecordOut[];
-}
-
-// ── Bet aggregation ────────────────────────────────────────────────────────────
-
-export interface BetSummary {
-  total_bets: number;
-  settled_bets: number;
-  pending_bets: number;
-  total_invested: number;
-  total_payout: number;
-  total_profit: number;
-  payback_rate: number;
-  hit_rate: number;
-  range_from: string | null;
-  range_to: string | null;
-}
-
-export interface BetTimeseriesPoint {
-  date: string;
-  invested: number;
-  payout: number;
-  profit: number;
-  cumulative_profit: number;
-  bets: number;
-}
-
-export interface BetTimeseries {
-  bucket: string;
-  points: BetTimeseriesPoint[];
-}
-
-export interface BetBreakdownRow {
-  group_key: string;
-  bets: number;
-  invested: number;
-  payout: number;
-  profit: number;
-  payback_rate: number;
-  hit_rate: number;
-}
-
-export interface BetBreakdown {
-  group_by: string;
-  rows: BetBreakdownRow[];
-}
-
-/** 日次の資産推移ポイント (グラフ表示用)。 */
-export interface ProfitPoint {
-  date: string;       // YYYY-MM-DD
-  profit: number;     // その日の最終 race 後の累計損益 (0 から開始・負の値もある)
-  invested: number;   // その日の累計 stake
-  payout: number;     // その日の累計 payout (整数化)
-  n_bets: number;
 }
 
 // ── 馬の過去走 ────────────────────────────────────────────────────────────────
@@ -322,7 +224,7 @@ export interface EdgeRunner {
   win_odds: number;
   place_low: number;
   place_high: number;
-  /** 全券種のオッズから逆算した、市場の予測。 */
+  /** オッズから求めた、市場の予測。 */
   market_win: number;
   market_top3: number;
   /** AI の予測。 */

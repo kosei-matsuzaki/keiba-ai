@@ -11,8 +11,7 @@
  *   formatRatio(0.882) → "0.882"
  *   formatPercent(0.625) → "62.5%"
  *   formatCount(1690) → "1,690"
- *   formatYen(12560) → "12,560 円"
- *   formatDateTime("2024-12-28T10:00:00Z") → "2024-12-28 10:00"
+ *   formatYen(12560) → "12,560円"
  *   formatDate("2024-12-28") → "2024-12-28"
  */
 
@@ -61,12 +60,12 @@ export function formatCount(value: number | null | undefined): string {
 }
 
 /**
- * 金額表示。3 桁区切り + 「円」suffix。
- * 例: formatYen(12560) → "12,560 円"。
+ * 金額表示。3 桁区切り + 「円」。
+ * 例: formatYen(12560) → "12,560円"。
  */
 export function formatYen(value: number | null | undefined): string {
   if (!isFinite(value)) return PLACEHOLDER;
-  return `${numberFormatter.format(value)} 円`;
+  return `${numberFormatter.format(value)}円`;
 }
 
 /**
@@ -75,10 +74,10 @@ export function formatYen(value: number | null | undefined): string {
  */
 export function formatSignedYen(value: number | null | undefined): string {
   if (!isFinite(value)) return PLACEHOLDER;
-  const n = Number(value);
-  if (n === 0) return '±0 円';
+  const n = Math.round(value);
+  if (n === 0) return '0円';
   const sign = n > 0 ? '+' : '−';
-  return `${sign}${numberFormatter.format(Math.abs(n))} 円`;
+  return `${sign}${numberFormatter.format(Math.abs(n))}円`;
 }
 
 /**
@@ -88,17 +87,6 @@ export function formatSignedYen(value: number | null | undefined): string {
 export function formatOdds(value: number | null | undefined): string {
   if (!isFinite(value)) return PLACEHOLDER;
   return value.toFixed(1);
-}
-
-/**
- * ISO 8601 文字列を「2024-12-28 10:00」形式の日時文字列にする。
- * タイムゾーンを変換せず、文字列の先頭 16 文字を整形して返す軽量実装。
- * 不正値や空文字は PLACEHOLDER。
- */
-export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso || typeof iso !== 'string' || iso.length < 16) return PLACEHOLDER;
-  // "2024-12-28T10:00:00Z" → "2024-12-28 10:00"
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
 }
 
 /**

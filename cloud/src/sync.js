@@ -34,15 +34,16 @@ async function bets(env, text) {
       "DELETE FROM bets WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?1, '$.removed'))"
     ).bind(text),
     env.DB.prepare(
-      `INSERT INTO bets (id, created_at, race_id, race_class, bet_type, combo, stake, source, notes,
+      `INSERT INTO bets (id, created_at, race_id, race_class, race, bet_type, combo, stake, source, notes,
                          settled_at, payout, profit)
        SELECT CAST(value ->> 'uid' AS INTEGER), value ->> 'created_at', value ->> 'race_id',
-              value ->> 'race_class', value ->> 'bet_type', value ->> 'combo', value ->> 'stake',
+              value ->> 'race_class', value ->> 'race', value ->> 'bet_type', value ->> 'combo', value ->> 'stake',
               value ->> 'source', value ->> 'notes', value ->> 'settled_at', value ->> 'payout',
               value ->> 'profit'
        FROM json_each(?1, '$.bets') WHERE true
        ON CONFLICT (id) DO UPDATE SET
          created_at = excluded.created_at, race_id = excluded.race_id, race_class = excluded.race_class,
+         race = excluded.race,
          bet_type = excluded.bet_type, combo = excluded.combo, stake = excluded.stake,
          source = excluded.source, notes = excluded.notes, settled_at = excluded.settled_at,
          payout = excluded.payout, profit = excluded.profit

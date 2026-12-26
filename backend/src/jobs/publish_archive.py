@@ -31,7 +31,7 @@ from db.session import session_scope
 log = get_logger(__name__)
 
 # 送る API (races、edge、horses) の応答の形を変えたら 1 増やす。全件を送り直す
-_FORMAT = 2
+_FORMAT = 3
 SINCE = "2015-01-01"  # これより前も送ると、D1 の無料枠 (500 MB) を超える
 MAX_ROWS = 30_000  # 1 回に送る行数の目安。D1 の無料枠 (1 日 10 万行) を使い切ると、当日の予想を送れない
 _CHUNK_BYTES = 900_000  # D1 に渡せる 1 つの値の上限 (2MB) に余裕を持たせる

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeSimulation, niceTicks, simulate, type Query } from '../lib/simulation';
+import { niceTicks } from '../lib/analysis';
+import { decodeSimulation, simulate, type Query } from '../lib/simulation';
 import { simulationData } from './edgeFixture';
 
 const sim = decodeSimulation(simulationData);
@@ -48,8 +49,8 @@ describe('simulate', () => {
     const r = run({ filters: { bet: [1] } });
     // 1 日目に +140 円、2 日目に −100 円、3 日目に +50 円
     expect(r.series).toEqual([
-      { month: '2024-12', profit: 40 },
-      { month: '2025-01', profit: 90 },
+      { at: '2024-12', profit: 40, delta: 40 },
+      { at: '2025-01', profit: 90, delta: 50 },
     ]);
     expect(r.total.drawdown).toBe(100);
     expect(r.total.streak).toBe(1);
@@ -57,7 +58,7 @@ describe('simulate', () => {
 
   it('年で絞り込むと、その年の月のみを返す', () => {
     const r = run({ filters: { bet: [1], year: [1] } });
-    expect(r.series).toEqual([{ month: '2025-01', profit: 50 }]);
+    expect(r.series).toEqual([{ at: '2025-01', profit: 50, delta: 50 }]);
   });
 
   it('購入方法を変えると、期待値の下限に関わらず 1 レース 1 点になる', () => {

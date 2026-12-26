@@ -73,6 +73,7 @@ def test_sync_sends_only_what_changed(engine):
     bets = next(body for path, body in sent if path == "/sync/bets")
     assert bets["applied"] == ["7:1"] and bets["bets"][0]["payout"] == 1060
     assert bets["bets"][0]["race_class"] == "G1"
+    assert bets["bets"][0]["race"]["date"] == "2026-12-13"
 
     changes.clear()
     sent.clear()

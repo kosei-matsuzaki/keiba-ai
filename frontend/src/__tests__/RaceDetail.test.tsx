@@ -4,28 +4,32 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RaceDetail } from '../routes/RaceDetail';
-import type { JobAccepted, JobInfo, RaceDetail as RaceDetailType } from '../types/api';
+import type { RaceDetail as RaceDetailType } from '../types/api';
+import { betOf } from './betFixture';
 import { edgeRunner } from './edgeFixture';
 
 vi.mock('../lib/api', () => ({
+  createBetsBulk: vi.fn(),
+  deleteBets: vi.fn(),
+  fetchBets: vi.fn(),
+  fetchEdgeDay: vi.fn(),
+  fetchHealth: vi.fn(),
   fetchEdgeRace: vi.fn(),
   fetchRaceDetail: vi.fn(),
   fetchRacesByDate: vi.fn(),
   fetchHorseHistory: vi.fn(),
-  runShutubaScraper: vi.fn(),
-  fetchJob: vi.fn(),
-  createBet: vi.fn(),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
   isNotFoundError: vi.fn().mockReturnValue(false),
 }));
 
 import {
+  createBetsBulk,
+  fetchBets,
+  fetchEdgeDay,
   fetchEdgeRace,
   fetchHorseHistory,
   fetchRaceDetail,
   fetchRacesByDate,
-  runShutubaScraper,
-  fetchJob,
   isNotFoundError,
 } from '../lib/api';
 
@@ -105,6 +109,7 @@ const mockRace: RaceDetailType = {
       horse_weight: null,
       horse_weight_diff: null,
       odds_win: 8.0,
+      odds_place: [1.9, 2.8],
       popularity: 2,
       finish_position: 2,
     },
@@ -114,27 +119,6 @@ const mockRace: RaceDetailType = {
 const mockRaceNoEntries: RaceDetailType = {
   ...mockRace,
   entries: [],
-};
-
-const mockJobAccepted: JobAccepted = {
-  job_id: 'job-001',
-  status: 'running',
-  started_at: '2026-05-05T10:00:00Z',
-};
-
-const mockJobRunning: JobInfo = {
-  job_id: 'job-001',
-  type: 'ingest_shutuba',
-  status: 'running',
-  started_at: '2026-05-05T10:00:00Z',
-  finished_at: null,
-  error: null,
-};
-
-const mockJobCompleted: JobInfo = {
-  ...mockJobRunning,
-  status: 'completed',
-  finished_at: '2026-05-05T10:01:00Z',
 };
 
 function renderRaceDetail(raceId = '202406010101', search = '') {
@@ -159,6 +143,9 @@ beforeEach(() => {
   vi.mocked(fetchRaceDetail).mockResolvedValue(mockRace);
   vi.mocked(fetchRacesByDate).mockResolvedValue(mockDayRaces);
   vi.mocked(fetchEdgeRace).mockRejectedValue(new Error('404'));
+  vi.mocked(fetchEdgeDay).mockResolvedValue({ date: '2024-06-01', races: [] });
+  vi.mocked(fetchBets).mockResolvedValue({ total: 0, items: [] });
+  vi.mocked(createBetsBulk).mockResolvedValue({ total: 1, items: [] });
   vi.mocked(fetchHorseHistory).mockResolvedValue({
     horse_id: '2019100001',
     before: '2024-06-01',
@@ -188,8 +175,6 @@ beforeEach(() => {
       },
     ],
   });
-  vi.mocked(runShutubaScraper).mockResolvedValue(mockJobAccepted);
-  vi.mocked(fetchJob).mockResolvedValue(mockJobCompleted);
   // 個別のテストで true にした値が後続のテストに影響しないよう、毎回リセットする
   vi.mocked(isNotFoundError).mockReturnValue(false);
 });
@@ -219,7 +204,7 @@ describe('RaceDetail', () => {
     vi.mocked(isNotFoundError).mockReturnValue(true);
     renderRaceDetail('99999');
     await waitFor(() => {
-      expect(screen.getByText('このレースは取り込まれていません')).toBeInTheDocument();
+      expect(screen.getByText('このレースの情報はありません')).toBeInTheDocument();
     });
     expect(screen.getByRole('link', { name: 'レース一覧へ戻る' })).toBeInTheDocument();
   });
@@ -314,9 +299,12 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(rows[0]).toHaveTextContent('1.12');
     expect(within(rows[0]).getByRole('img')).toHaveAccessibleName('AI 60.0%、市場 50.0%');
     expect(screen.getByText('着順を市場より高く評価')).toBeInTheDocument();
-    // その時点の単勝・複勝のオッズと、期待値の計算に使った倍率
-    expect(rows[0]).toHaveTextContent('5.0');
-    expect(rows[0]).toHaveTextContent('1.5〜2.1見込 1.8');
+    // 発走前のオッズに確定オッズを並べ、期待値には計算に使った倍率を添える
+    expect(rows[0]).toHaveTextContent('5.0確定 8.0');
+    expect(rows[0]).toHaveTextContent('1.5〜2.1確定 1.9〜2.8');
+    expect(rows[0]).toHaveTextContent('見込 1.8');
+    // 確定した複勝オッズが届いていない馬
+    expect(rows[1]).toHaveTextContent('1.5〜2.1確定 —');
     expect(screen.getByText(/オッズと人気は、発走の約 6 分前の値です/)).toBeInTheDocument();
     expect(screen.getByText('不的中')).toBeInTheDocument();
     expect(screen.getByText(/発走の約 6 分前に発表された単勝・複勝のオッズで計算/)).toBeInTheDocument();
@@ -364,6 +352,48 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(parts()).toEqual(['着順+12.0', '騎手−1.0', 'その他−1.0']);
   });
 
+  it('発走前と、確定オッズで計算した予想には、確定オッズを並べない', async () => {
+    vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, odds: 'confirmed' });
+    const { unmount } = renderRaceDetail();
+    expect(await screen.findByText(/オッズと人気は、締切後の値です/)).toBeInTheDocument();
+    expect(screen.queryByText('下段は確定')).not.toBeInTheDocument();
+    unmount();
+    vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, odds: 'live' });
+    vi.mocked(fetchRaceDetail).mockResolvedValue({
+      ...mockRace, entries: mockRace.entries.map((e) => ({ ...e, finish_position: null, odds_place: null })),
+    });
+    renderRaceDetail();
+    await screen.findByRole('table', { name: '出馬表' });
+    expect(screen.queryByText('下段は確定')).not.toBeInTheDocument();
+  });
+
+  it('このレースの購入を、候補を選んだ状態から記録する', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
+    vi.mocked(fetchEdgeDay).mockResolvedValue({ date: '2024-06-01', races: [edge] });
+    renderRaceDetail();
+    expect(await screen.findByText('このレースの記録はありません。')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '購入を記録' }));
+    // 開いただけでは登録しない
+    const submit = await screen.findByRole('button', { name: '記録する' });
+    expect(createBetsBulk).not.toHaveBeenCalled();
+    await user.click(submit);
+    expect(createBetsBulk).toHaveBeenCalledWith({
+      race_id: '202406010101',
+      points: [{ bet_type: '複勝', combo: '2', stake: 100, source: 'recommendation' }],
+    });
+  });
+
+  it('購入済みの馬券のうち、このレースの分だけを示す', async () => {
+    vi.mocked(fetchBets).mockResolvedValue({
+      total: 2, items: [betOf({ race_id: '202406010101', stake: 700 }), betOf({ stake: 900 })],
+    });
+    renderRaceDetail();
+    const bought = within((await screen.findByRole('heading', { name: '購入した馬券' })).closest('section')!);
+    expect(await bought.findAllByText(/700/)).not.toHaveLength(0);
+    expect(bought.queryByText(/900/)).not.toBeInTheDocument();
+  });
+
   it('馬番で並べ替えられる', async () => {
     const user = userEvent.setup();
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
@@ -379,18 +409,11 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(board().queryByRole('img')).not.toBeInTheDocument();
   });
 
-  it('出馬表が無ければ、ボタンを押したときだけ取り込む', async () => {
-    const user = userEvent.setup();
+  it('出馬表が無ければ、操作を求めずに自動で表示することを伝える', async () => {
     vi.mocked(fetchRaceDetail).mockResolvedValue(mockRaceNoEntries);
     renderRaceDetail();
-    const button = await screen.findByRole('button', { name: '出馬表を取り込む' });
-    expect(vi.mocked(runShutubaScraper)).not.toHaveBeenCalled();
-    await user.click(button);
-    expect(vi.mocked(runShutubaScraper)).toHaveBeenCalledWith({ race_ids: ['202406010101'] });
-    // 取り込みが終わったら、出馬表を読み直す
-    await waitFor(() => {
-      expect(vi.mocked(fetchRaceDetail).mock.calls.length).toBeGreaterThan(1);
-    });
+    expect(await screen.findByText('出馬表はまだありません')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /取り込|更新/ })).not.toBeInTheDocument();
   });
 });
 

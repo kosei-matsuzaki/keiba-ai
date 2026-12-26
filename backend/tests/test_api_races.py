@@ -101,6 +101,28 @@ def test_race_detail_found(
 
 
 
+def test_race_detail_returns_final_place_odds(app_with_temp_db: FastAPI) -> None:
+    """発走前のオッズと並べるため、締切後の複勝オッズを返す。発走前の値は返さない。"""
+    from core.paths import db_path
+    from db.odds_db import init_odds_db, make_odds_engine, odds_session_scope, upsert_race_odds
+    from db.session import make_engine, session_scope
+
+    with session_scope(make_engine(db_path())) as session:
+        _insert_race(session, "FINAL", "2026-12-20", n_horses=2)
+        _insert_race(session, "LAST", "2026-12-26", n_horses=2)
+        _insert_race(session, "LIVE", "2026-12-26", n_horses=2)
+    odds = make_odds_engine()
+    init_odds_db(odds)
+    with odds_session_scope(odds) as s:
+        # 発走は 10:00。確定オッズが届くまでは、発走時刻以降に発表された値を使う
+        for race_id, at in (("FINAL", None), ("LAST", "2026-12-26 10:00:00"), ("LIVE", "2026-12-26 09:59:00")):
+            upsert_race_odds(s, race_id, "複勝", at, {"1": [1.5, 2.1, 1]}, is_confirmed=at is None)
+        s.commit()
+    with TestClient(app_with_temp_db) as client:
+        got = [[e["odds_place"] for e in client.get(f"/api/races/{r}").json()["entries"]] for r in ("FINAL", "LAST", "LIVE")]
+    assert got == [[[1.5, 2.1], None], [[1.5, 2.1], None], [None, None]]
+
+
 def test_race_detail_returns_all_payouts(
     app_with_temp_db: FastAPI,
     tmp_path: Path,

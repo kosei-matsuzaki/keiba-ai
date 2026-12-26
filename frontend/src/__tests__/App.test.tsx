@@ -12,7 +12,7 @@ vi.mock('../lib/api', () => ({
   fetchEdgeDay: vi.fn().mockRejectedValue(new Error('404')),
   fetchEdgeRace: vi.fn().mockRejectedValue(new Error('404')),
   fetchEdgeReport: vi.fn().mockRejectedValue(new Error('404')),
-  // カレンダー / 取り込み状況 / 取り込みパネルが使用する
+  // カレンダーと収録データが使用する
   fetchDataCoverage: vi.fn().mockResolvedValue({
     first_date: '2015-01-04',
     last_date: '2026-08-22',
@@ -23,20 +23,11 @@ vi.mock('../lib/api', () => ({
     recent_days_span: 90,
   }),
   fetchRacesCalendar: vi.fn().mockResolvedValue({ days: [] }),
-  fetchJob: vi.fn(),
   // App シェルはマウント時に、ウォームアップとして fetchHealth() を呼び出す (応答は待たない)
   fetchHealth: vi.fn().mockResolvedValue({ status: 'ok', version: 'test', db_path: '' }),
   fetchUpcomingRaces: vi.fn().mockResolvedValue({ races: [] }),
-  // UpcomingRaces (useThisWeekendRaces) が使用する
-  fetchThisWeekendRaces: vi.fn().mockResolvedValue({ races: [] }),
   fetchRacesByDate: vi.fn().mockResolvedValue({ races: [] }),
   fetchRaceDetail: vi.fn().mockRejectedValue(new Error('404')),
-  createBet: vi.fn().mockResolvedValue({ id: 1 }),
-  fetchScraperStatus: vi.fn().mockResolvedValue({ stopped: true, last_fetched_date: null, current_job_id: null }),
-  runScraper: vi.fn().mockResolvedValue({ job_id: 'x', status: 'accepted', started_at: '' }),
-  runShutubaScraper: vi.fn().mockResolvedValue({ job_id: 'x', status: 'accepted', started_at: '' }),
-  stopScraper: vi.fn().mockResolvedValue({ stopped: true }),
-  resumeScraper: vi.fn().mockResolvedValue({ ok: true }),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
   isNotFoundError: vi.fn().mockReturnValue(false),
 }));

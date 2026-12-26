@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from db.models.bet_record import BetRecord
 from db.models.race import Race
+from services.bet_race import race_info
 from services.bet_settlement import settle_bet
 
 # 公開側はこの値をそのまま id に使う。JavaScript が正確に扱える整数の範囲に収める。
@@ -55,14 +56,15 @@ def apply_changes(session: Session, items: list[dict]) -> list[str]:
 def bet_rows(session: Session) -> dict[str, dict]:
     """公開側へ送る全記録。``client_uid`` の無い記録には、ここで割り当てる。"""
     rows: dict[str, dict] = {}
-    for bet, race_class in session.execute(
-        select(BetRecord, Race.race_class).join(Race, Race.race_id == BetRecord.race_id)
+    for bet, race in session.execute(
+        select(BetRecord, Race).join(Race, Race.race_id == BetRecord.race_id)
     ):
         if bet.client_uid is None:
             bet.client_uid = new_uid()
         rows[bet.client_uid] = {
             "uid": bet.client_uid,
-            "race_class": race_class,
+            "race_class": race.race_class,
+            "race": race_info(race),
             **{
                 k: getattr(bet, k)
                 for k in ("created_at", "race_id", "bet_type", "combo", "stake", "source",

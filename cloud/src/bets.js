@@ -1,15 +1,18 @@
 /**
- * 購入記録の API。応答の形と集計の決まりは手元の API (backend/src/api/routers/bets.py、
- * backend/src/services/bet_analytics.py) に合わせる。集計はできるだけ SQL で行う
- * (無料枠は 1 回の処理に使える CPU 時間が短い)。
+ * 購入記録の API。応答の形は手元の API (backend/src/api/routers/bets.py) に合わせる。集計は画面で行う。
  */
 
 import { fromArchive } from './archive.js';
 import { HttpError, json } from './http.js';
 
-const LIST_LIMIT = 1000;
+/** 1 行にまとめる件数。D1 の 1 つの値の上限 (2MB) に収める。 */
+const LIST_CHUNK = 2000;
 const MAX_POINTS = 1000;
 const MAX_STAKE = 1_000_000;
+/** backend/src/services/bet_race.py の項目と同じ。 */
+const RACE_FIELDS = [
+  'date', 'course', 'name', 'race_class', 'surface', 'distance', 'track_condition', 'n_runners', 'post_time',
+];
 
 /** 券種ごとの、買い目に含まれる頭数と区切り文字。 */
 const BET_TYPES = {
@@ -46,15 +49,15 @@ function newId() {
   return (high & 0xfffff) * 2 ** 32 + low + 1;
 }
 
-/** 期間 (確定日)・券種・購入元での絞り込み。 */
-function filters(params, { includePending = false } = {}) {
+/** 期間 (確定日。未確定なら記録した日)・券種・購入元・レースでの絞り込み。 */
+function filters(params) {
   const where = ['deleted = 0'];
   const values = [];
   const add = (condition, value) => {
     values.push(value);
     where.push(condition.replace('?', `?${values.length}`));
   };
-  const when = includePending ? 'coalesce(settled_at, created_at)' : 'settled_at';
+  const when = 'coalesce(settled_at, created_at)';
   if (params.get('from')) add(`${when} >= ?`, params.get('from'));
   if (params.get('to')) add(`${when} <= ?`, `${params.get('to')}T23:59:59`);
   if (params.get('bet_type')) add('bet_type = ?', params.get('bet_type'));
@@ -67,149 +70,59 @@ function filters(params, { includePending = false } = {}) {
 
 const OUT = `json_object('id', id, 'created_at', created_at, 'race_id', race_id, 'bet_type', bet_type,
   'combo', combo, 'stake', stake, 'source', source, 'recommendation_id', NULL, 'settled_at', settled_at,
-  'payout', payout, 'profit', profit, 'notes', notes, 'conditions', NULL)`;
+  'payout', payout, 'profit', profit, 'notes', notes, 'conditions', NULL, 'race', json(race))`;
 
 async function list(env, params) {
-  const { where, values } = filters(params, { includePending: true });
-  const row = await env.DB.prepare(
-    `SELECT (SELECT count(*) FROM bets WHERE ${where}) AS total,
-            (SELECT json_group_array(json(item)) FROM (
-               SELECT ${OUT} AS item FROM bets WHERE ${where}
-               ORDER BY created_at DESC, id LIMIT ${LIST_LIMIT})) AS items`
-  )
-    .bind(...values)
-    .first();
-  return json(`{"total":${row.total},"items":${row.items}}`);
-}
-
-const TOTALS = `count(*) AS bets, coalesce(sum(stake), 0) AS invested,
-  coalesce(sum(payout), 0) AS payout, coalesce(sum(profit), 0) AS profit,
-  count(settled_at) AS settled, count(CASE WHEN settled_at IS NOT NULL AND payout > 0 THEN 1 END) AS hits`;
-
-const ratio = (a, b) => (b > 0 ? a / b : 0);
-
-async function summary(env, params) {
-  const { where, values } = filters(params);
-  const t = await env.DB.prepare(`SELECT ${TOTALS} FROM bets WHERE ${where}`).bind(...values).first();
-  return json({
-    total_bets: t.bets,
-    settled_bets: t.settled,
-    pending_bets: t.bets - t.settled,
-    total_invested: t.invested,
-    total_payout: t.payout,
-    total_profit: t.profit,
-    payback_rate: ratio(t.payout, t.invested),
-    hit_rate: ratio(t.hits, t.settled),
-    range_from: params.get('from'),
-    range_to: params.get('to'),
-  });
-}
-
-const GROUPS = {
-  bet_type: 'bet_type',
-  source: 'source',
-  month: 'substr(coalesce(settled_at, created_at), 1, 7)',
-  race_class: "coalesce(race_class, '不明')",
-};
-
-async function breakdown(env, params) {
-  const groupBy = params.get('group_by') ?? 'bet_type';
-  check(Object.hasOwn(GROUPS, groupBy), 'group_by が正しくありません');
   const { where, values } = filters(params);
   const { results } = await env.DB.prepare(
-    `SELECT ${GROUPS[groupBy]} AS group_key, ${TOTALS} FROM bets WHERE ${where} GROUP BY 1 ORDER BY 1`
+    `SELECT count(*) AS n, json_group_array(json(item)) AS items FROM (
+       SELECT ${OUT} AS item, (row_number() OVER (ORDER BY created_at DESC, id) - 1) / ${LIST_CHUNK} AS chunk
+       FROM bets WHERE ${where})
+     GROUP BY chunk ORDER BY chunk`
   )
     .bind(...values)
     .all();
-  return json({
-    group_by: groupBy,
-    rows: results.map(({ settled, hits, ...r }) => ({
-      ...r,
-      payback_rate: ratio(r.payout, r.invested),
-      hit_rate: ratio(hits, settled),
-    })),
-  });
-}
-
-const DAY = 86_400_000;
-const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
-
-function bucketKey(ms, bucket) {
-  const day = isoDay(ms);
-  if (bucket === 'day') return day;
-  if (bucket === 'month') return day.slice(0, 7);
-  // ISO 週。その週の木曜日が属する年の、何番目の週か
-  const thursday = ms + (3 - ((new Date(ms).getUTCDay() + 6) % 7)) * DAY;
-  const year = new Date(thursday).getUTCFullYear();
-  const week = Math.floor((thursday - Date.UTC(year, 0, 1)) / (7 * DAY)) + 1;
-  return `${year}-W${String(week).padStart(2, '0')}`;
-}
-
-async function timeseries(env, params) {
-  const bucket = params.get('bucket') ?? 'day';
-  check(['day', 'week', 'month'].includes(bucket), 'bucket が正しくありません');
-  const { where, values } = filters(params);
-  const { results } = await env.DB.prepare(
-    `SELECT substr(settled_at, 1, 10) AS day, ${TOTALS} FROM bets
-     WHERE ${where} AND settled_at IS NOT NULL GROUP BY 1 ORDER BY 1`
-  )
-    .bind(...values)
-    .all();
-  const start = Date.parse(params.get('from') ?? results[0]?.day);
-  const end = Date.parse(params.get('to') ?? results.at(-1)?.day);
-  const points = new Map();
-  if (start <= end) {
-    check(end - start <= 20 * 366 * DAY, '期間が長すぎます');
-    for (let t = start; t <= end; t += DAY) {
-      const key = bucketKey(t, bucket);
-      if (!points.has(key)) points.set(key, { date: key, invested: 0, payout: 0, profit: 0, bets: 0 });
-    }
-  }
-  for (const r of results) {
-    const p = points.get(bucketKey(Date.parse(r.day), bucket));
-    for (const k of ['invested', 'payout', 'profit', 'bets']) p[k] += r[k];
-  }
-  let total = 0;
-  return json({
-    bucket,
-    points: [...points.values()].map((p) => ({ ...p, cumulative_profit: (total += p.profit) })),
-  });
+  const total = results.reduce((sum, r) => sum + r.n, 0);
+  return json(`{"total":${total},"items":[${results.map((r) => r.items.slice(1, -1)).join(',')}]}`);
 }
 
 async function create(env, body, points) {
-  check(Object.hasOwn(BET_TYPES, body.bet_type ?? ''), '券種が正しくありません');
-  check(['recommendation', 'manual'].includes(body.source), 'source が正しくありません');
   check(body.notes == null || (typeof body.notes === 'string' && body.notes.length <= 500), 'メモが長すぎます');
   check(Array.isArray(points) && points.length >= 1 && points.length <= MAX_POINTS, '点数が正しくありません');
-  for (const p of points) checkPoint(body.bet_type, p?.combo, p?.stake);
+  for (const p of points) {
+    check(Object.hasOwn(BET_TYPES, p?.bet_type ?? ''), '券種が正しくありません');
+    check(['recommendation', 'manual'].includes(p.source), 'source が正しくありません');
+    checkPoint(p.bet_type, p.combo, p.stake);
+  }
 
-  let race = await env.DB.prepare(
-    "SELECT json_extract(body, '$.race_class') AS race_class FROM snapshots WHERE path = ?1"
-  )
+  const snapshot = await env.DB.prepare('SELECT body FROM snapshots WHERE path = ?1')
     .bind(`races/${body.race_id}`)
     .first();
-  race ??= await (await fromArchive(env, `races/${body.race_id}`))?.json();
-  if (!race) throw new HttpError(404, 'このレースはまだ送られていません');
+  const found = snapshot
+    ? JSON.parse(snapshot.body)
+    : await (await fromArchive(env, `races/${body.race_id}`))?.json();
+  if (!found) throw new HttpError(404, 'このレースはまだ送られていません');
+  const race = Object.fromEntries(RACE_FIELDS.map((k) => [k, found[k] ?? null]));
 
   const common = {
     created_at: new Date().toISOString(),
     race_id: body.race_id,
-    race_class: race.race_class,
-    bet_type: body.bet_type,
-    source: body.source,
     notes: body.notes ?? null,
+    race,
   };
-  const rows = points.map((p) => ({ id: newId(), ...common, combo: p.combo, stake: p.stake }));
+  const rows = points.map(({ bet_type, combo, stake, source }) => ({
+    id: newId(), ...common, bet_type, combo, stake, source,
+  }));
   await env.DB.prepare(
-    `INSERT INTO bets (id, created_at, race_id, race_class, bet_type, combo, stake, source, notes, dirty, rev)
-     SELECT value ->> 'id', value ->> 'created_at', value ->> 'race_id', value ->> 'race_class',
-            value ->> 'bet_type', value ->> 'combo', value ->> 'stake', value ->> 'source',
+    `INSERT INTO bets (id, created_at, race_id, race_class, race, bet_type, combo, stake, source, notes, dirty, rev)
+     SELECT value ->> 'id', value ->> 'created_at', value ->> 'race_id', value ->> '$.race.race_class',
+            value ->> 'race', value ->> 'bet_type', value ->> 'combo', value ->> 'stake', value ->> 'source',
             value ->> 'notes', 1, 1
      FROM json_each(?1)`
   )
     .bind(JSON.stringify(rows))
     .run();
-  return rows.map(({ race_class: _, ...r }) => ({
+  return rows.map((r) => ({
     ...r,
     recommendation_id: null,
     settled_at: null,
@@ -241,12 +154,9 @@ export async function handleBets(request, env, path, params) {
   if (request.method === 'POST') check(body && typeof body === 'object', '入力が正しくありません');
 
   if (route === 'GET ') return list(env, params);
-  if (route === 'GET summary') return summary(env, params);
-  if (route === 'GET timeseries') return timeseries(env, params);
-  if (route === 'GET breakdown') return breakdown(env, params);
   if (route === 'POST ') return json((await create(env, body, [body]))[0], 201);
   if (route === 'POST bulk') {
-    const items = await create(env, body, body.combos);
+    const items = await create(env, body, body.points);
     return json({ total: items.length, items }, 201);
   }
   if (route === 'POST bulk_delete') return json({ deleted: await remove(env, body.ids) });

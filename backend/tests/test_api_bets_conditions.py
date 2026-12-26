@@ -30,8 +30,8 @@ def test_bets_record_the_model_in_use(api_client: TestClient, race_id: str) -> N
         "race_id": race_id, "bet_type": "単勝", "combo": "5", "stake": 500, "source": "recommendation",
     })
     bulk = api_client.post("/api/bets/bulk", json={
-        "race_id": race_id, "bet_type": "馬連", "source": "recommendation",
-        "combos": [{"combo": "1-2", "stake": 100}, {"combo": "1-3", "stake": 100}],
+        "race_id": race_id,
+        "points": [{"bet_type": "馬連", "combo": c, "stake": 100, "source": "recommendation"} for c in ("1-2", "1-3")],
     })
     for bet in [one.json(), *bulk.json()["items"]]:
         assert bet["conditions"] == {"model": "20261224T134542"}

@@ -9,8 +9,8 @@ import { extendTailwindMerge } from 'tailwind-merge';
  * 「t シャツサイズか数値なら font-size、それ以外は文字色」と解釈するため、
  * `text-kpi` は文字色に分類され、同じ `cn()` に渡した `text-foreground` に
  * 上書きされてクラスごと取り除かれる。エラーは発生せず、26px の KPI が本文サイズで
- * 表示されるだけなので、画面を見るまで気づけない (実際に `MetricCard` / `MetricBand` の
- * KPI ではこの状態が続いていた)。
+ * 表示されるだけなので、画面を見るまで気づけない (実際に KPI のカードで
+ * この状態が続いていた)。
  *
  * 1 クラス 1 グループにしているのは、これらが互いに排他ではないため
  * (`text-num` と `text-unit` は同時に指定できる)。

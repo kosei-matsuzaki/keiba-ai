@@ -15,25 +15,13 @@ import { isRemote } from './remote';
 import type {
   CalendarResponse,
   DataCoverage,
-  BetBreakdown,
   BetRecordBulkIn,
-  BetRecordIn,
   BetRecordList,
-  BetRecordOut,
-  BetSummary,
-  BetTimeseries,
-  DiscoverTodayRaceIdsResponse,
   EdgeDay,
   EdgeRace,
   EdgeReport,
   HealthResponse,
-  JobAccepted,
-  JobInfo,
   RaceDetail,
-  ScraperRunRequest,
-  ScraperRunResultsRequest,
-  ScraperRunShutubaRequest,
-  ScraperStatus,
   SimulationData,
   HorseHistoryResponse,
   UpcomingRacesResponse,
@@ -79,12 +67,6 @@ export function fetchHealth(): Promise<HealthResponse> {
 export function fetchUpcomingRaces(days = 7): Promise<UpcomingRacesResponse> {
   return getClient().then((c) =>
     c.get('races/upcoming', { searchParams: { days } }).json<UpcomingRacesResponse>()
-  );
-}
-
-export function fetchThisWeekendRaces(): Promise<UpcomingRacesResponse> {
-  return getClient().then((c) =>
-    c.get('races/this_weekend').json<UpcomingRacesResponse>()
   );
 }
 
@@ -136,111 +118,6 @@ export function fetchEdgeSimulation(): Promise<SimulationData> {
   );
 }
 
-export function fetchScraperStatus(): Promise<ScraperStatus> {
-  return getClient().then((c) => c.get('scraper/status').json<ScraperStatus>());
-}
-
-export function fetchJob(jobId: string): Promise<JobInfo> {
-  return getClient().then((c) => c.get(`jobs/${jobId}`).json<JobInfo>());
-}
-
-export function runScraper(body: ScraperRunRequest): Promise<JobAccepted> {
-  return getClient().then((c) => c.post('scraper/run', { json: body }).json<JobAccepted>());
-}
-
-export function runShutubaScraper(body: ScraperRunShutubaRequest): Promise<JobAccepted> {
-  return getClient().then((c) => c.post('scraper/run_shutuba', { json: body }).json<JobAccepted>());
-}
-
-export function runResultsScraper(body: ScraperRunResultsRequest = {}): Promise<JobAccepted> {
-  return getClient().then((c) => c.post('scraper/run_results', { json: body }).json<JobAccepted>());
-}
-
-export function discoverTodayRaceIds(date?: string): Promise<DiscoverTodayRaceIdsResponse> {
-  const searchParams: Record<string, string> = date ? { date } : {};
-  return getClient().then((c) =>
-    c
-      .get('scraper/discover_today_race_ids', Object.keys(searchParams).length ? { searchParams } : {})
-      .json<DiscoverTodayRaceIdsResponse>()
-  );
-}
-
-export function stopScraper(): Promise<{ stopped: boolean }> {
-  return getClient().then((c) => c.post('scraper/stop').json<{ stopped: boolean }>());
-}
-
-/** 止めた取り込みを再開できるようにする。環境変数で止めているときは ok が false になる。 */
-export function resumeScraper(): Promise<{ ok: boolean }> {
-  return getClient().then((c) => c.post('scraper/resume').json<{ ok: boolean }>());
-}
-
-// ── Bet aggregation ───────────────────────────────────────────────────────────
-
-export interface BetFilterParams {
-  from?: string;        // YYYY-MM-DD
-  to?: string;          // YYYY-MM-DD
-  bet_type?: string;
-  source?: string;      // 'recommendation' | 'manual'
-  race_ids?: string;    // カンマ区切り。一覧だけで使える
-}
-
-/**
- * params オブジェクトから空でない値のみを searchParams 形式の dict にまとめる。
- * undefined/null/空文字は除外する。bet 系 fetcher で重複していた if-set ブロックを共通化したもの。
- */
-function buildSearchParams(params: object): Record<string, string | number> {
-  const result: Record<string, string | number> = {};
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null && value !== '') {
-      result[key] = value;
-    }
-  }
-  return result;
-}
-
-export function fetchBetList(
-  params: BetFilterParams & { page?: number; page_size?: number }
-): Promise<BetRecordList> {
-  const searchParams = buildSearchParams(params);
-  return getClient().then((c) => c.get('bets', { searchParams }).json<BetRecordList>());
-}
-
-export function fetchBetSummary(params: BetFilterParams = {}): Promise<BetSummary> {
-  const searchParams = buildSearchParams(params);
-  return getClient().then((c) =>
-    c.get('bets/summary', { searchParams }).json<BetSummary>()
-  );
-}
-
-export function fetchBetTimeseries(
-  params: BetFilterParams & { bucket?: 'day' | 'week' | 'month' }
-): Promise<BetTimeseries> {
-  const searchParams = buildSearchParams(params);
-  return getClient().then((c) =>
-    c.get('bets/timeseries', { searchParams }).json<BetTimeseries>()
-  );
-}
-
-export function fetchBetBreakdown(
-  params: BetFilterParams & { group_by?: 'bet_type' | 'race_class' | 'month' | 'source' }
-): Promise<BetBreakdown> {
-  const searchParams = buildSearchParams(params);
-  return getClient().then((c) =>
-    c.get('bets/breakdown', { searchParams }).json<BetBreakdown>()
-  );
-}
-
-/** CSV エクスポート URL を組み立てる。fetch ではなくブラウザの href に渡す想定。 */
-export async function buildBetExportUrl(params: BetFilterParams): Promise<string> {
-  const baseUrl = await getApiBaseUrl();
-  const searchParams = new URLSearchParams();
-  for (const [key, value] of Object.entries(buildSearchParams(params))) {
-    searchParams.set(key, String(value));
-  }
-  const qs = searchParams.toString();
-  return `${baseUrl}/api/bets/export.csv${qs ? '?' + qs : ''}`;
-}
-
 // ── 馬の過去走 ────────────────────────────────────────────────────────────────
 
 /**
@@ -259,10 +136,11 @@ export function fetchHorseHistory(
   );
 }
 
-// ── Recommendations / Bet creation ────────────────────────────────────────────
+// ── 購入記録 ──────────────────────────────────────────────────────────────────
 
-export function createBet(body: BetRecordIn): Promise<BetRecordOut> {
-  return getClient().then((c) => c.post('bets', { json: body }).json<BetRecordOut>());
+/** 購入記録の全件。新しい順。 */
+export function fetchBets(): Promise<BetRecordList> {
+  return getClient().then((c) => c.get('bets').json<BetRecordList>());
 }
 
 export async function deleteBets(ids: number[]): Promise<void> {

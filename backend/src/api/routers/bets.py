@@ -1,19 +1,12 @@
-"""Bet record endpoints: CRUD for /api/bets and aggregation endpoints.
-
-期間フィルタ（from/to）は settled_at（確定日）を基準とする。
-未確定（pending）の bet は settled_at が NULL のため、期間を指定した集計から除外される。
-"""
+"""購入記録の登録・一覧・削除 (/api/bets)。集計は画面で行う (frontend/src/lib/ledger.ts)。"""
 
 from __future__ import annotations
 
-import csv
 import datetime
-import io
 import json
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy import func as sa_func
 from sqlalchemy.orm import Session
@@ -21,36 +14,28 @@ from sqlalchemy.orm import Session
 from ai.edge.train import current_dir
 from api.deps import get_or_404, get_session
 from api.schemas import (
-    BetBreakdown,
-    BetBreakdownRow,
     BetBulkDeleteIn,
     BetRecordBulkIn,
     BetRecordIn,
     BetRecordList,
     BetRecordOut,
     BetRecordUpdate,
-    BetSummary,
-    BetTimeseries,
-    BetTimeseriesPoint,
 )
 from core.logging import get_logger
 from db.models.bet_record import BetRecord
 from db.models.race import Race
-from services import bet_analytics
+from services.bet_race import race_info
 from services.bet_settlement import settle_bet
 
 router = APIRouter()
 logger = get_logger(__name__)
-
-_MAX_CSV_DAYS = 366
-_MAX_CSV_ROWS = 50_000
 
 
 def _now_iso() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat()
 
 
-def _to_out(record: BetRecord) -> BetRecordOut:
+def _to_out(record: BetRecord, race: Race | None) -> BetRecordOut:
     return BetRecordOut(
         id=record.id,
         created_at=record.created_at,
@@ -67,172 +52,7 @@ def _to_out(record: BetRecord) -> BetRecordOut:
         conditions=(
             json.loads(record.conditions_json) if record.conditions_json else None
         ),
-    )
-
-
-# ── GET /api/bets/summary ─────────────────────────────────────────────────────
-
-@router.get("/bets/summary", response_model=BetSummary)
-def get_bet_summary(
-    session: Annotated[Session, Depends(get_session)],
-    from_: str | None = Query(default=None, alias="from"),
-    to: str | None = Query(default=None),
-    bet_type: str | None = Query(default=None),
-    source: str | None = Query(default=None),
-) -> BetSummary:
-    """累計損益サマリ。settled_at（確定日）の期間・券種・ソースでフィルタできる。
-
-    - from/to は settled_at を基準とする。期間を指定すると未確定（pending）の bet は除外される。
-    - range_from / range_to は確定日の期間を示す。
-    - pending_bets は指定期間内に作成され、まだ確定していない bet 数を返す（summary の整合のため）。
-    """
-    stmt = bet_analytics.apply_bet_filters(select(BetRecord), from_, to, bet_type, source)
-    records = session.scalars(stmt).all()
-
-    return BetSummary(
-        **bet_analytics.summarize(records),
-        range_from=from_,
-        range_to=to,
-    )
-
-
-# ── GET /api/bets/timeseries ──────────────────────────────────────────────────
-
-@router.get("/bets/timeseries", response_model=BetTimeseries)
-def get_bet_timeseries(
-    session: Annotated[Session, Depends(get_session)],
-    bucket: Literal["day", "week", "month"] = Query(default="day"),
-    from_: str | None = Query(default=None, alias="from"),
-    to: str | None = Query(default=None),
-    bet_type: str | None = Query(default=None),
-    source: str | None = Query(default=None),
-) -> BetTimeseries:
-    """時系列の損益データ。bucket で集約の粒度を指定する。
-
-    - settled_at（確定日）を基準に集計し、settled_at IS NULL の bet は除外する。
-    - from/to 指定時は期間内の全 bucket を 0 で初期化し、bet のない日も含む連続データを返す。
-    - cumulative_profit は前の bucket の累計を引き継ぐ。
-    """
-    stmt = bet_analytics.apply_bet_filters(select(BetRecord), from_, to, bet_type, source)
-    # settled_at でソートする（NULL は除外するため、並び順に影響しない）
-    stmt = stmt.where(BetRecord.settled_at.is_not(None))
-    stmt = stmt.order_by(BetRecord.settled_at.asc())
-    records = session.scalars(stmt).all()
-
-    points = bet_analytics.timeseries_points(records, bucket, from_, to)
-    return BetTimeseries(
-        bucket=bucket,
-        points=[BetTimeseriesPoint(**p) for p in points],
-    )
-
-
-# ── GET /api/bets/breakdown ───────────────────────────────────────────────────
-
-@router.get("/bets/breakdown", response_model=BetBreakdown)
-def get_bet_breakdown(
-    session: Annotated[Session, Depends(get_session)],
-    group_by: Literal["bet_type", "race_class", "month", "source"] = Query(default="bet_type"),
-    from_: str | None = Query(default=None, alias="from"),
-    to: str | None = Query(default=None),
-    bet_type: str | None = Query(default=None),
-    source: str | None = Query(default=None),
-) -> BetBreakdown:
-    """グループ別の損益の内訳。期間は settled_at（確定日）でフィルタする。"""
-    stmt = bet_analytics.apply_bet_filters(select(BetRecord), from_, to, bet_type, source)
-    records = session.scalars(stmt).all()
-
-    # Bulk load race_class to avoid N+1 queries in race_class grouping
-    race_class_map: dict[str, str] = {}
-    if group_by == "race_class":
-        race_ids = {r.race_id for r in records}
-        race_class_map = {
-            r.race_id: r.race_class
-            for r in session.scalars(select(Race).where(Race.race_id.in_(race_ids))).all()
-            if r.race_class
-        }
-
-    rows = bet_analytics.breakdown_rows(records, group_by, race_class_map)
-    return BetBreakdown(
-        group_by=group_by,
-        rows=[BetBreakdownRow(**row) for row in rows],
-    )
-
-
-# ── GET /api/bets/export.csv ──────────────────────────────────────────────────
-
-_CSV_COLUMNS = ["id", "created_at", "race_id", "bet_type", "combo", "stake", "source",
-                "settled_at", "payout", "profit", "notes"]
-
-
-@router.get("/bets/export.csv")
-def export_bets_csv(
-    session: Annotated[Session, Depends(get_session)],
-    from_: str | None = Query(default=None, alias="from"),
-    to: str | None = Query(default=None),
-    bet_type: str | None = Query(default=None),
-    source: str | None = Query(default=None),
-    limit: int = Query(default=10_000, ge=1, le=_MAX_CSV_ROWS),
-) -> StreamingResponse:
-    """指定したフィルタ条件に合う bet_records を BOM 付き UTF-8 の CSV で返す。
-
-    - 期間は settled_at（確定日）でフィルタする。
-    - 期間は最大 366 日。超過した場合は 400 を返す。
-    - from/to がどちらも未指定の場合は直近 1 年分を返す。
-    - limit パラメータ（デフォルト 10000、最大 50000）で件数を制限する。
-    """
-    # Resolve default date range (last 1 year) when both from/to are absent
-    effective_from = from_
-    effective_to = to
-    if effective_from is None and effective_to is None:
-        today = datetime.date.today()
-        effective_from = (today - datetime.timedelta(days=365)).isoformat()
-        effective_to = today.isoformat()
-
-    # DoS guard: period must be ≤ 366 days when both bounds are specified
-    if effective_from is not None and effective_to is not None:
-        try:
-            d_from = datetime.date.fromisoformat(effective_from[:10])
-            d_to = datetime.date.fromisoformat(effective_to[:10])
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=f"Invalid date format: {exc}") from exc
-        if (d_to - d_from).days > _MAX_CSV_DAYS:
-            raise HTTPException(
-                status_code=400,
-                detail="Period exceeds 1 year. Please narrow the date range.",
-            )
-
-    stmt = bet_analytics.apply_bet_filters(select(BetRecord), effective_from, effective_to, bet_type, source)
-    stmt = stmt.order_by(BetRecord.settled_at.asc()).limit(limit)
-    records = session.scalars(stmt).all()
-
-    buf = io.BytesIO()
-    # Write BOM for Excel UTF-8 compatibility
-    buf.write(b"\xef\xbb\xbf")
-    text_wrapper = io.TextIOWrapper(buf, encoding="utf-8", newline="")
-    writer = csv.DictWriter(text_wrapper, fieldnames=_CSV_COLUMNS, lineterminator="\r\n")
-    writer.writeheader()
-    for r in records:
-        writer.writerow({
-            "id": r.id,
-            "created_at": r.created_at,
-            "race_id": r.race_id,
-            "bet_type": r.bet_type,
-            "combo": r.combo,
-            "stake": r.stake,
-            "source": r.source,
-            "settled_at": r.settled_at or "",
-            "payout": r.payout if r.payout is not None else "",
-            "profit": r.profit if r.profit is not None else "",
-            "notes": r.notes or "",
-        })
-    text_wrapper.flush()
-    text_wrapper.detach()
-
-    buf.seek(0)
-    return StreamingResponse(
-        buf,
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": "attachment; filename=bet_records.csv"},
+        race=race_info(race) if race else None,
     )
 
 
@@ -252,7 +72,7 @@ def create_bet(
     races テーブルに該当 race_id が存在しない場合は 404 を返す。
     payouts または fallback フィールドがそろっていれば、登録と同時に確定する。
     """
-    get_or_404(session, Race, body.race_id, label="Race")
+    race = get_or_404(session, Race, body.race_id, label="Race")
 
     record = BetRecord(
         created_at=_now_iso(),
@@ -272,7 +92,7 @@ def create_bet(
     settle_bet(session, record)
     session.commit()
     session.refresh(record)
-    return _to_out(record)
+    return _to_out(record, race)
 
 
 @router.post("/bets/bulk", response_model=BetRecordList, status_code=201)
@@ -280,29 +100,24 @@ def create_bets_bulk(
     body: BetRecordBulkIn,
     session: Annotated[Session, Depends(get_session)],
 ) -> BetRecordList:
-    """買い方（流し / ボックス / フォーメーション）を展開した複数点をまとめて登録する。
+    """1 レースで購入した馬券を、券種が違っていてもまとめて登録する。
 
-    各点 (combo, stake) を独立した bet_record として保存し、それぞれ結果との照合を試みる。
-    1 トランザクションで処理するため、途中で失敗した場合は全件ロールバックされる。
-    races テーブルに該当 race_id が無ければ 404 を返す。
+    各点を独立した bet_record として保存し、それぞれ結果との照合を試みる。1 トランザクションで
+    処理するため、途中で失敗した場合は 1 点も登録しない。レースが無ければ 404 を返す。
     """
-    get_or_404(session, Race, body.race_id, label="Race")
+    race = get_or_404(session, Race, body.race_id, label="Race")
 
     now = _now_iso()
-    # 1 回だけ取得して全点で共有する (同じ推奨に基づく買い目のため、条件は同一)
     conditions = _capture_conditions()
     records = [
         BetRecord(
             created_at=now,
             race_id=body.race_id,
-            bet_type=body.bet_type,
-            combo=item.combo,
             conditions_json=conditions,
-            stake=item.stake,
-            source=body.source,
             notes=body.notes,
+            **point.model_dump(),
         )
-        for item in body.combos
+        for point in body.points
     ]
     session.add_all(records)
     session.flush()  # id を確定させてから照合する
@@ -313,7 +128,7 @@ def create_bets_bulk(
 
     for record in records:
         session.refresh(record)
-    return BetRecordList(total=len(records), items=[_to_out(r) for r in records])
+    return BetRecordList(total=len(records), items=[_to_out(r, race) for r in records])
 
 
 @router.post("/bets/bulk_delete")
@@ -321,7 +136,7 @@ def bulk_delete_bets(
     body: BetBulkDeleteIn,
     session: Annotated[Session, Depends(get_session)],
 ) -> dict[str, int]:
-    """指定した id 群の bet_record をまとめて削除する（買い方単位の削除に使う）。
+    """指定した id 群の bet_record をまとめて削除する。
 
     個人の購入台帳のため、確定済みの記録も削除できる。存在しない id は無視する。
     """
@@ -341,16 +156,13 @@ def list_bets(
     settled: bool | None = Query(default=None),
 ) -> BetRecordList:
     """bet_records の一覧を取得する。各種フィルタに対応する。"""
-    stmt = select(BetRecord)
+    stmt = select(BetRecord, Race).outerjoin(Race, Race.race_id == BetRecord.race_id)
 
     if race_id is not None:
         stmt = stmt.where(BetRecord.race_id == race_id)
     if race_ids is not None:
         stmt = stmt.where(BetRecord.race_id.in_(race_ids.split(",")))
-    # **期間は確定日で絞り込む。**集計 (summary / breakdown / timeseries) が
-    # settled_at で絞り込むため、一覧だけ created_at を使うと、同じ画面の同じ
-    # 日付フィルタで件数が食い違う (サマリ 118 件・明細 0 件になっていた)。
-    # 未確定の買い目は settled_at を持たないため、記録した日で絞り込む。
+    # 期間は確定日で絞り込む。未確定の買い目は settled_at を持たないため、記録した日で絞り込む。
     when = sa_func.coalesce(BetRecord.settled_at, BetRecord.created_at)
     if from_ is not None:
         stmt = stmt.where(when >= from_)
@@ -366,8 +178,8 @@ def list_bets(
         stmt = stmt.where(BetRecord.settled_at.is_(None))
 
     stmt = stmt.order_by(BetRecord.created_at.desc())
-    records = session.scalars(stmt).all()
-    return BetRecordList(total=len(records), items=[_to_out(r) for r in records])
+    rows = session.execute(stmt).all()
+    return BetRecordList(total=len(rows), items=[_to_out(bet, race) for bet, race in rows])
 
 
 @router.get("/bets/{bet_id}", response_model=BetRecordOut)
@@ -376,7 +188,7 @@ def get_bet(
     session: Annotated[Session, Depends(get_session)],
 ) -> BetRecordOut:
     record = get_or_404(session, BetRecord, bet_id, label="BetRecord")
-    return _to_out(record)
+    return _to_out(record, session.get(Race, record.race_id))
 
 
 @router.put("/bets/{bet_id}", response_model=BetRecordOut)
@@ -395,7 +207,7 @@ def update_bet(
     record.notes = body.notes
     session.commit()
     session.refresh(record)
-    return _to_out(record)
+    return _to_out(record, session.get(Race, record.race_id))
 
 
 @router.delete("/bets/{bet_id}", status_code=204)

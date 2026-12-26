@@ -1,3 +1,4 @@
+import { formatCombo } from '@/lib/betCombos';
 import { formatOdds } from '@/lib/formatters';
 import { clockOf } from '@/lib/raceTime';
 import type { EdgeBet, EdgeRace, EdgeRunner } from '@/types/api';
@@ -31,7 +32,15 @@ export function factorsOf(r: EdgeRunner, bet: EdgeBet) {
 }
 
 /** 複勝のオッズ。発表は「下限〜上限」の幅で行われる。 */
-export const placeRange = (r: EdgeRunner) => `${formatOdds(r.place_low)}〜${formatOdds(r.place_high)}`;
+export const placeRange = (r: { place_low: number; place_high: number }) =>
+  `${formatOdds(r.place_low)}〜${formatOdds(r.place_high)}`;
+
+/** 直近の `span` 年に区切った回収率。`years` は 1 年ごとの成績。 */
+export function recentRoi(years: { year: number; bets: number; roi: number }[], span: number) {
+  const recent = years.slice(-span);
+  const bets = recent.reduce((sum, y) => sum + y.bets, 0);
+  return { from: recent[0]?.year, roi: bets ? recent.reduce((sum, y) => sum + y.roi * y.bets, 0) / bets : null };
+}
 
 /** 前進検証を始めた年。これより前のレースには、結果を学習する前の予想が無い。 */
 const FIRST_VALIDATED_YEAR = '2018';
@@ -120,4 +129,24 @@ export function exampleRunners(runners: EdgeRunner[]) {
   return roles
     .filter((x, i) => roles.findIndex((y) => y.runner === x.runner) === i)
     .map((x) => ({ ...x, share: 1 / x.runner.win_odds / total }));
+}
+
+/** 購入の記録と突き合わせられる形にした、1 レースの購入候補。 */
+export interface Candidate {
+  type: '単勝' | '複勝' | '三連複';
+  combo: string;
+  ev: number;
+}
+
+/** 発走前に選べた購入候補。単勝、複勝、三連複の順。 */
+export function candidatesOf(race: EdgeRace | undefined): Candidate[] {
+  if (!race || race.odds === 'confirmed') return [];
+  return [
+    ...picksOf([race]).map((p) => ({
+      type: BET_LABEL[p.bet] as '単勝' | '複勝',
+      combo: String(p.runner.post_position),
+      ev: p.ev,
+    })),
+    ...(race.trio ?? []).map((t) => ({ type: '三連複' as const, combo: formatCombo(t.numbers, '三連複'), ev: t.ev })),
+  ];
 }

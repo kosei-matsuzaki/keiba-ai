@@ -25,8 +25,8 @@ interface InfoTipProps {
  *   - 表示までの遅延が OS によって決まり、和文が折り返されない
  *   - 配色がテーマに追従しない
  *
- * portal を使い `position: fixed` で表示するのは、`MetricCard` が `overflow-hidden` で、
- * その中に描画すると**吹き出しが下辺で切れる**ため。画面の下寄りでは上側に表示する
+ * portal を使い `position: fixed` で表示するのは、表などの横スクロールする枠の
+ * 中に描画すると**吹き出しが途切れる**ため。画面の下寄りでは上側に表示する
  * (`useAnchoredPosition`)。
  */
 export function InfoTip({ label, text, className }: InfoTipProps) {

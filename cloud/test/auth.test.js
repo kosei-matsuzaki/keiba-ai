@@ -109,7 +109,7 @@ test('閲覧用のパスワードでは予想だけが見え、購入の記録�
   assert.equal((await site.login(VIEW_PASSWORD)).status, 303);
   assert.equal((await site.call('/buy')).status, 200);
   assert.equal((await (await site.call('/api/health')).json()).role, 'viewer');
-  for (const path of ['bets', 'bets/summary', 'bets/timeseries', 'bets/breakdown']) {
+  for (const path of ['bets', 'bets?race_ids=1']) {
     assert.equal((await site.call(`/api/${path}`)).status, 403, path);
   }
   for (const [method, path] of [['POST', 'bets'], ['POST', 'bets/bulk'], ['POST', 'bets/bulk_delete'], ['DELETE', 'bets/1']]) {

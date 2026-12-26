@@ -154,54 +154,45 @@ class TestCreateBet:
 
 # ── POST /api/bets/bulk ───────────────────────────────────────────────────────
 
+def _point(bet_type: str, combo: str, stake: int = 100, source: str = "manual") -> dict:
+    return {"bet_type": bet_type, "combo": combo, "stake": stake, "source": source}
+
+
 class TestCreateBetsBulk:
-    def test_bulk_creates_all_combos(self, app_with_temp_db: FastAPI) -> None:
-        """買い方を展開した複数点をまとめて登録できる（馬連ボックス 3 頭 = 3 点）。"""
+    def test_bulk_records_mixed_bet_types_and_settles_them(self, app_with_temp_db: FastAPI) -> None:
+        """1 レースで購入した単勝・複勝・馬連を、1 回で登録できる。"""
         engine = _get_engine_and_session(app_with_temp_db)
-        from db.session import session_scope
-        with session_scope(engine) as session:
+        with Session(engine) as session:
             _insert_race(session)
+            _insert_payout(session, "202406010101", "複勝", "5", 240)
 
         with TestClient(app_with_temp_db) as client:
             resp = client.post("/api/bets/bulk", json={
                 "race_id": "202406010101",
-                "bet_type": "馬連",
-                "source": "manual",
-                "notes": "馬連BOX",
-                "combos": [
-                    {"combo": "1-2", "stake": 100},
-                    {"combo": "1-3", "stake": 100},
-                    {"combo": "2-3", "stake": 100},
-                ],
+                "points": [_point("単勝", "5"), _point("複勝", "5", 200, "recommendation"), _point("馬連", "1-5")],
             })
         assert resp.status_code == 201
-        data = resp.json()
-        assert data["total"] == 3
-        assert {it["combo"] for it in data["items"]} == {"1-2", "1-3", "2-3"}
-        assert all(it["notes"] == "馬連BOX" and it["source"] == "manual" for it in data["items"])
+        items = resp.json()["items"]
+        assert [(i["bet_type"], i["source"], i["payout"]) for i in items] == [
+            ("単勝", "manual", 0), ("複勝", "recommendation", 480), ("馬連", "manual", 0),
+        ]
+        assert items[0]["race"] == {
+            "date": "2024-06-01", "course": "東京", "name": None, "race_class": None, "surface": "芝",
+            "distance": 2400, "track_condition": None, "n_runners": None, "post_time": None,
+        }
 
-    def test_bulk_empty_combos_422(self, app_with_temp_db: FastAPI) -> None:
-        engine = _get_engine_and_session(app_with_temp_db)
-        from db.session import session_scope
-        with session_scope(engine) as session:
-            _insert_race(session)
+    def test_bulk_without_points_422(self, app_with_temp_db: FastAPI) -> None:
         with TestClient(app_with_temp_db) as client:
-            resp = client.post("/api/bets/bulk", json={
-                "race_id": "202406010101", "bet_type": "馬連",
-                "source": "manual", "combos": [],
-            })
+            resp = client.post("/api/bets/bulk", json={"race_id": "202406010101", "points": []})
         assert resp.status_code == 422
 
     def test_bulk_race_not_found_404(self, app_with_temp_db: FastAPI) -> None:
         with TestClient(app_with_temp_db) as client:
-            resp = client.post("/api/bets/bulk", json={
-                "race_id": "NONEXISTENT", "bet_type": "馬連",
-                "source": "manual", "combos": [{"combo": "1-2", "stake": 100}],
-            })
+            resp = client.post("/api/bets/bulk", json={"race_id": "NONEXISTENT", "points": [_point("単勝", "1")]})
         assert resp.status_code == 404
 
     def test_bulk_delete_removes_group(self, app_with_temp_db: FastAPI) -> None:
-        """買い方の単位（複数の id）でまとめて削除できる。"""
+        """複数の id をまとめて削除できる。"""
         engine = _get_engine_and_session(app_with_temp_db)
         from db.session import session_scope
         with session_scope(engine) as session:
@@ -209,8 +200,7 @@ class TestCreateBetsBulk:
 
         with TestClient(app_with_temp_db) as client:
             created = client.post("/api/bets/bulk", json={
-                "race_id": "202406010101", "bet_type": "馬連", "source": "manual",
-                "combos": [{"combo": "1-2", "stake": 100}, {"combo": "1-3", "stake": 100}],
+                "race_id": "202406010101", "points": [_point("馬連", "1-2"), _point("馬連", "1-3")],
             }).json()
             ids = [it["id"] for it in created["items"]]
 

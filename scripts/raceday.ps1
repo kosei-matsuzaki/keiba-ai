@@ -46,13 +46,15 @@ $env:PYTHONIOENCODING = "utf-8"
 Set-Location (Join-Path $repo "backend")
 # リダイレクトは cmd に任せる。理由は capture-odds.ps1 と同じ。
 $cmdArgs = ""
+$updated = 0
 if ($args -contains "--prepare") {
     # 確定した成績や調教などを反映してから、翌日の出馬表を取り込む
     cmd /c "uv run --offline --no-sync python -m jobs.jravan_update >> `"$log`" 2>&1"
+    $updated = $LASTEXITCODE
     $cmdArgs = "--once"
 }
 cmd /c "uv run --offline --no-sync python -m jobs.jravan_raceday $cmdArgs >> `"$log`" 2>&1"
-$code = $LASTEXITCODE
+$code = if ($LASTEXITCODE) { $LASTEXITCODE } else { $updated }
 # 結果と購入記録の払戻を含めて、公開用の画面に送る。過去のレースの続きもここで送る
 cmd /c "uv run --offline --no-sync python -m jobs.publish >> `"$log`" 2>&1"
 exit $code

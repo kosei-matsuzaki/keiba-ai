@@ -1,7 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { Plus } from 'lucide-react';
 
+import { BetLog } from '@/components/BetLog';
+import { BetRecorder } from '@/components/BetRecorder';
 import { DayRacePicker } from '@/components/DayRacePicker';
 import { EdgeBoard } from '@/components/EdgeBoard';
 import { EmptyState } from '@/components/EmptyState';
@@ -10,18 +12,19 @@ import { PickList, PickResult } from '@/components/PickList';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useBetList } from '@/hooks/useBetList';
 import { useEdgeRace } from '@/hooks/useEdge';
+import { useIsOwner } from '@/hooks/useHealth';
 import { useRaceDetail } from '@/hooks/useRaceDetail';
-import { useRunShutuba } from '@/hooks/useRunShutuba';
-import { formatErrorMessage, isNotFoundError } from '@/lib/api';
+import { isNotFoundError } from '@/lib/api';
 import { TrioList } from '@/components/TrioList';
-import { KNOWS_RESULT_NOTE, knowsResult, oddsNote, picksOf, viewOf } from '@/lib/edge';
+import { candidatesOf, KNOWS_RESULT_NOTE, knowsResult, oddsNote, picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
+import { groupByRace } from '@/lib/ledger';
 import { formatDayLabel, raceNumber, splitGrade } from '@/lib/races';
 import { clockOf } from '@/lib/raceTime';
 import { isRemote } from '@/lib/remote';
-import { toast } from '@/lib/toast';
-import type { EdgeRace, PayoutEntry } from '@/types/api';
+import type { EdgeRace, PayoutEntry, RaceDetail as Race } from '@/types/api';
 
 /** 1 レースの画面。購入候補、出馬表、払戻を上から並べる。 */
 export function RaceDetail() {
@@ -29,25 +32,11 @@ export function RaceDetail() {
   const [searchParams] = useSearchParams();
   const raceQuery = useRaceDetail(race_id);
   const edgeQuery = useEdgeRace(race_id);
-  const shutuba = useRunShutuba(race_id);
+  const owner = useIsOwner();
 
   const race = raceQuery.data;
   const date = searchParams.get('date') ?? race?.date;
   const back = date ? `/race?date=${date}` : '/race';
-  const updating = shutuba.isPending || shutuba.isPolling;
-
-  function updateEntries() {
-    shutuba.mutate(
-      { race_ids: [race_id] },
-      {
-        onError: async (err) =>
-          toast.error('出馬表を取得できませんでした', {
-            description: await formatErrorMessage(err),
-            action: { label: '再試行', onClick: updateEntries },
-          }),
-      }
-    );
-  }
 
   if (!race) {
     const missing = raceQuery.isError && isNotFoundError(raceQuery.error);
@@ -56,12 +45,12 @@ export function RaceDetail() {
         <PageHeader title="レース詳細" description={race_id} />
         {raceQuery.isError ? (
           <EmptyState
-            message={missing ? 'このレースは取り込まれていません' : 'レースを読み込めませんでした'}
+            message={missing ? 'このレースの情報はありません' : 'レースを読み込めませんでした'}
             description={
-              isRemote
-                ? 'PC で取り込んだレースのみ表示できます。'
-                : missing
-                  ? 'レース一覧で開催日を選ぶと、その日のレースを取り込めます。'
+              missing
+                ? '出馬表がまだ決まっていないか、収録していないレースです。'
+                : isRemote
+                  ? '通信の状態を確認してください。'
                   : 'API が起動しているか確認してください。'
             }
           >
@@ -126,40 +115,18 @@ export function RaceDetail() {
                 ))}
             </ul>
           }
-        >
-          {hasEntries && !isRemote && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={updating}
-              onClick={updateEntries}
-              title="単勝オッズ・人気・馬体重・馬場状態を最新の値にする"
-            >
-              <RefreshCw className="h-4 w-4" />
-              {updating ? '更新中…' : '出馬表を更新'}
-            </Button>
-          )}
-        </PageHeader>
+        />
       </div>
 
       {!hasEntries ? (
         <EmptyState
-          message={updating ? '出馬表を取り込んでいます' : '出馬表がまだありません'}
-          description={
-            isRemote
-              ? '枠順が決まると表示されます。'
-              : '出走馬・騎手・オッズを取得します。'
-          }
-        >
-          {!isRemote && (
-            <Button onClick={updateEntries} disabled={updating}>
-              出馬表を取り込む
-            </Button>
-          )}
-        </EmptyState>
+          message="出馬表はまだありません"
+          description="枠順が決まると、自動で表示します。"
+        />
       ) : (
         <>
           <Verdict edge={edge} isPending={edgeQuery.isPending} />
+          {owner && <Bought race={race} edge={edge} isPending={edgeQuery.isPending} />}
           <section className="flex flex-col gap-3">
             <SectionHeading>出馬表</SectionHeading>
             <EdgeBoard entries={race.entries} edge={edge} raceDate={race.date} />
@@ -168,6 +135,38 @@ export function RaceDetail() {
         </>
       )}
     </div>
+  );
+}
+
+/** このレースで購入した馬券と、その記録。まだ記録が無ければ、購入候補を選んだ状態で開く。 */
+function Bought({ race, edge, isPending }: { race: Race; edge: EdgeRace | null; isPending: boolean }) {
+  const [recording, setRecording] = useState(false);
+  const { data, isPending: loading } = useBetList();
+  const bets = (data?.items ?? []).filter((b) => b.race_id === race.race_id);
+  return (
+    <section className="flex flex-col gap-3">
+      <SectionHeading
+        aside={
+          <Button variant="outline" size="sm" disabled={isPending || loading} onClick={() => setRecording(true)}>
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            購入を記録
+          </Button>
+        }
+      >
+        購入した馬券
+      </SectionHeading>
+      {bets.length > 0 ? (
+        <BetLog races={groupByRace(bets)} onAdd={() => setRecording(true)} />
+      ) : (
+        <p className="text-sm text-muted-foreground">このレースの記録はありません。</p>
+      )}
+      {recording && (
+        <BetRecorder
+          target={{ date: race.date, raceId: race.race_id, candidates: bets.length === 0 ? candidatesOf(edge ?? undefined) : [] }}
+          onClose={() => setRecording(false)}
+        />
+      )}
+    </section>
   );
 }
 

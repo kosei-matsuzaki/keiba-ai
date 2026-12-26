@@ -10,7 +10,7 @@ async function ready() {
   const site = makeSite();
   await site.sync('snapshots', {
     items: [
-      { path: `races/${RACE}`, body: JSON.stringify({ race_id: RACE, race_class: 'G1', name: '有馬記念' }) },
+      { path: `races/${RACE}`, body: JSON.stringify({ race_id: RACE, date: '2026-12-26', race_class: 'G1', name: '有馬記念', entries: [] }) },
       { path: 'races/calendar?from=2026-12-01&to=2026-12-31', body: '{"days":[]}' },
     ],
     removed: [],
@@ -21,7 +21,8 @@ async function ready() {
 const bet = (o = {}) => ({ race_id: RACE, bet_type: '複勝', combo: '5', stake: 100, source: 'recommendation', ...o });
 const synced = (o) => ({
   uid: '10', race_class: 'G1', created_at: '2026-12-26T01:00:00+00:00', race_id: RACE, bet_type: '単勝',
-  combo: '3', stake: 100, source: 'manual', notes: null, settled_at: null, payout: null, profit: null, ...o,
+  combo: '3', stake: 100, source: 'manual', notes: null, settled_at: null, payout: null, profit: null,
+  race: { date: '2026-12-26', name: '有馬記念' }, ...o,
 });
 const get = async (site, path) => (await site.call(`/api/${path}`)).json();
 
@@ -63,13 +64,14 @@ test('過去のレースと、レースより前の過去走を返す', async ()
   assert.deepEqual(await get(site, `edge/races/${old}`), { runners: [2] });
 
   assert.equal((await site.call('/api/bets', { method: 'POST', body: bet({ race_id: old }) })).status, 201);
-  assert.equal((await get(site, 'bets/breakdown?group_by=race_class')).rows[0].group_key, 'G2');
+  assert.equal((await get(site, 'bets')).items[0].race.race_class, 'G2');
 });
 
 test('購入を記録すると、手元の PC に渡り、払戻が付いて戻る', async () => {
   const site = await ready();
   const made = await (await site.call('/api/bets', { method: 'POST', body: bet() })).json();
   assert.equal(made.combo, '5');
+  assert.deepEqual([made.race.date, made.race.course, made.race.entries], ['2026-12-26', null, undefined]);
   assert.ok(Number.isSafeInteger(made.id));
 
   const { items } = await (await site.sync('changes')).json();
@@ -85,6 +87,7 @@ test('購入を記録すると、手元の PC に渡り、払戻が付いて戻�
   const list = await get(site, `bets?race_ids=${RACE}`);
   assert.equal(list.total, 1);
   assert.equal(list.items[0].payout, 240);
+  assert.equal(list.items[0].race.name, '有馬記念');
   assert.equal((await get(site, 'bets?race_ids=1,2')).total, 0);
 });
 
@@ -132,34 +135,23 @@ test('おかしな入力を記録しない', async () => {
   }
   assert.equal((await site.call('/api/bets', { method: 'POST', body: bet({ race_id: 'x' }) })).status, 404);
   // 1 点でも誤りがあれば、全部を記録しない
-  const mixed = { ...bet({ bet_type: '馬単' }), combos: [{ combo: '1→2', stake: 100 }, { combo: '1→1', stake: 100 }] };
+  const point = (bet_type, combo) => ({ bet_type, combo, stake: 100, source: 'manual' });
+  const mixed = { race_id: RACE, points: [point('単勝', '3'), point('複勝', '3'), point('馬単', '1→1')] };
   assert.equal((await site.call('/api/bets/bulk', { method: 'POST', body: mixed })).status, 422);
   assert.equal((await get(site, 'bets')).total, 0);
-  mixed.combos.pop();
-  assert.equal((await site.call('/api/bets/bulk', { method: 'POST', body: mixed })).status, 201);
+  mixed.points.pop();
+  const res = await site.call('/api/bets/bulk', { method: 'POST', body: mixed });
+  assert.equal(res.status, 201);
+  assert.deepEqual((await res.json()).items.map((b) => b.bet_type), ['単勝', '複勝']);
 });
 
-test('集計', async () => {
+test('件数が多くても、すべての記録を新しい順に返す', async () => {
   const site = await ready();
-  await site.sync('bets', {
-    applied: [], removed: [],
-    bets: [
-      synced({ uid: '1', settled_at: '2026-01-01T09:00:00+00:00', payout: 300, profit: 200 }),
-      synced({ uid: '2', settled_at: '2026-01-05T09:00:00+00:00', payout: 0, profit: -100, race_class: null }),
-      synced({ uid: '3', bet_type: '複勝' }),
-    ],
-  });
-  const s = await get(site, 'bets/summary');
-  assert.deepEqual(
-    [s.total_bets, s.settled_bets, s.pending_bets, s.total_invested, s.total_payout, s.payback_rate, s.hit_rate],
-    [3, 2, 1, 300, 300, 1, 0.5]
+  const bets = Array.from({ length: 4500 }, (_, i) =>
+    synced({ uid: String(i + 1), created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(), race: null })
   );
-  assert.equal((await get(site, 'bets/summary?from=2026-01-02&to=2026-01-05')).total_bets, 1);
-  const days = (await get(site, 'bets/timeseries')).points;
-  assert.deepEqual(days.map((p) => p.cumulative_profit), [200, 200, 200, 200, 100]);
-  assert.deepEqual((await get(site, 'bets/timeseries?bucket=week')).points.map((p) => p.date), ['2026-W01', '2026-W02']);
-  assert.deepEqual((await get(site, 'bets/timeseries?bucket=day&from=2030-01-01')).points, []);
-  const rows = (await get(site, 'bets/breakdown?group_by=race_class')).rows;
-  assert.deepEqual(rows.map((r) => [r.group_key, r.bets]), [['G1', 2], ['不明', 1]]);
-  assert.equal((await site.call('/api/bets/breakdown?group_by=constructor')).status, 422);
+  await site.sync('bets', { applied: [], removed: [], bets });
+  const list = await get(site, 'bets');
+  assert.equal(list.total, 4500);
+  assert.deepEqual([list.items[0].id, list.items[4499].id, list.items[0].race], [4500, 1, null]);
 });

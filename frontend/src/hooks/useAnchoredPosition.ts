@@ -17,9 +17,9 @@ const HIDDEN: AnchoredPosition = { top: 0, left: 0, placement: 'bottom', ready: 
  * 開いている間だけ、基準要素に追従する浮遊要素の座標 (viewport 座標) を返す。
  *
  * **`position: fixed` + portal で表示するために使用する。**通常の `absolute` では、
- * `MetricCard` (`overflow-hidden`) や表の横スクロール枠の中で**途切れる**。
+ * `overflow-hidden` の枠や表の横スクロール枠の中で**途切れる**。
  *
- * **収まらなければ上に表示する。**画面下寄りの行で「⋯」を開くと、下に描画したメニューが
+ * **収まらなければ上に表示する。**画面下寄りのボタンで開くと、下に描画した枠が
  * 画面外にはみ出して見切れていた。横も同様に、viewport の内側に収まるよう左右の位置を調整する。
  *
  * 寸法は描画後でないと計測できないため、2 段階で処理する。`ready:false` の間は

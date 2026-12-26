@@ -35,7 +35,7 @@
 | フレームワーク | React 18.3、react-router-dom 6.x |
 | ビルド | Vite 5.x |
 | スタイル | Tailwind CSS 3.x、shadcn/ui 形式の部品（手書き）、Radix UI（dialog / select / label / slot / tabs）、lucide-react |
-| データ取得 / 状態 | TanStack Query v5、ky 1.x / Zustand 4.x |
+| データ取得 | TanStack Query v5、ky 1.x |
 | 通知 / グラフ | sonner 1.x / Recharts 2.x |
 | テスト / リンター | Vitest 2.x、Testing Library / ESLint 9（flat config） |
 
@@ -66,7 +66,7 @@
 │   │   ├── ai/
 │   │   │   ├── edge/            # 予想モデル Edge（特徴量、学習、検証、予測）
 │   │   │   └── core/ model/ training/ inference/ betting/ evaluation/   # 以前のモデル。CLI からのみ使用する
-│   │   ├── services/            # 購入記録の決済（bet_settlement）、集計（bet_analytics）、同期（cloud_sync）
+│   │   ├── services/            # 購入記録の決済（bet_settlement）、レースの情報の付加（bet_race）、同期（cloud_sync）
 │   │   └── jobs/                # 取り込み、オッズの記録、開催日の自動更新（jravan_raceday、jravan_update）、公開用への送信（publish、publish_archive）、バックアップの CLI
 │   ├── tests/
 │   └── scripts/                 # 実験と診断（1 検証につき 1 ファイル）
@@ -79,7 +79,6 @@
 │       ├── components/          # 部品。ui/ は基本部品
 │       ├── hooks/               # API の取得と更新
 │       ├── lib/                 # API クライアント、表示の整形、買い目の組み立て
-│       ├── store/app.ts         # Zustand
 │       ├── types/api.ts         # API の応答の型
 │       └── __tests__/
 ├── cloud/                       # 公開用の画面のサーバ（Cloudflare Worker）。src/、migrations/、test/。main への push で公開される
@@ -318,7 +317,7 @@ CREATE TABLE race_odds_snapshots (
 | GET | `/api/races/this_weekend` | 200 | 今週の土日のレース一覧 |
 | GET | `/api/races/upcoming?days=7` | 200 | 今日から N 日後までのレース一覧 |
 | GET | `/api/races/recent?days=30&limit=100&from=&to=` | 200 | 過去のレース一覧。`from` と `to` を両方指定すると `days` より優先する（最長 365 日） |
-| GET | `/api/races/{race_id}` | 200 / 404 | 出走馬、オッズ、天候、全券種の払戻 |
+| GET | `/api/races/{race_id}` | 200 / 404 | 出走馬、確定オッズ（単勝は `odds_win`、複勝は下限と上限の `odds_place`）、天候、全券種の払戻 |
 | GET | `/api/horses/{horse_id}/history?before=&limit=6` | 200 | 馬の過去走。`before` を指定すると、その日を含まず、それより前に限る。未知の馬は空 |
 
 一覧と集計は中央のレースのみを対象とする。レースの `post_time` は、出馬表を取り込んだレースに限り値がある。
@@ -337,7 +336,7 @@ CREATE TABLE race_odds_snapshots (
 | 項目 | 値 |
 |---|---|
 | `source` | `walkforward`: そのレースより前の年のみで学習した予測 / `model`: 運用モデルの予測 |
-| `variant` | `full`: 全券種のオッズを使用 / `win_place`: 単勝と複勝のみを使用 |
+| `variant` | 単勝・複勝の計算に使用した型。`win_place`: 単勝と複勝のオッズのみを使用。`full`（全券種のオッズを使用）は、2026-12-26 の切り替え前に公開用へ送った予想に限る |
 | `odds` | `fixed`: 発走の約 6 分前のオッズで固定した予測 / `live`: 発走前の最新のオッズ / `confirmed`: 確定オッズ。発走前の記録がない終了後のレースに限る |
 | `minutes_before` | `fixed` のとき、使用したオッズが発表された時点（発走の何分前か） |
 | `odds_at` | 発走前のオッズの時点（日本時間）。過去のレースと確定オッズの場合は `null` |
@@ -350,20 +349,16 @@ CREATE TABLE race_odds_snapshots (
 |---|---|---|---|
 | GET | `/api/bets?race_id=&race_ids=&from=&to=&source=&settled=` | 200 | 一覧 |
 | POST | `/api/bets` | 201 / 404 | 1 点を登録する。レースが未登録の場合は 404 |
-| POST | `/api/bets/bulk` | 201 / 404 | 1 レース・1 券種の複数の点をまとめて登録する（最大 1,000 点） |
+| POST | `/api/bets/bulk` | 201 / 404 | 1 レースで購入した馬券をまとめて登録する（最大 1,000 点）。`points` の 1 件ごとに、券種（`bet_type`）、買い目（`combo`）、金額（`stake`）、購入元（`source`）を指定する。券種は混在してよい |
 | POST | `/api/bets/bulk_delete` | 200 | まとめて削除する（最大 2,000 件） |
 | GET | `/api/bets/{bet_id}` | 200 / 404 | 1 件の取得 |
 | PUT | `/api/bets/{bet_id}` | 200 / 404 / 409 | メモの更新。確定済みは 409 |
 | DELETE | `/api/bets/{bet_id}` | 204 / 404 | 1 件の削除 |
-| GET | `/api/bets/summary` | 200 | 投資、払戻、回収率、的中率 |
-| GET | `/api/bets/breakdown?group_by=bet_type` | 200 | 内訳。`bet_type` / `race_class` / `month` / `source` |
-| GET | `/api/bets/timeseries?bucket=day` | 200 | 損益の推移。`day` / `week` / `month` |
-| GET | `/api/bets/export.csv?limit=10000` | 200 / 400 | CSV。期間を省略すると直近 1 年分、最長 366 日 |
 
 - `race_ids` は、カンマ区切りで複数のレースを指定する
 - 登録時に払戻と照合し、結果が確定していればその場で決済する
-- 集計と CSV は、`from`、`to`、`bet_type`、`source` で絞り込める
-- **`from` と `to` は確定日（`settled_at`）で絞り込む。** 未確定の買い目は、一覧では記録日で絞り込み、集計では期間を指定すると除外する。`to` の日は含む
+- 応答の `race` には、開催日、競馬場、レース名、クラス、コース、距離、馬場状態、頭数、発走時刻を含める。集計と CSV の作成は画面で行う（`frontend/src/lib/ledger.ts`）
+- **`from` と `to` は、確定した記録を確定日（`settled_at`）で、未確定の記録を記録日で絞り込む。** `to` の日は含む
 - 登録時に運用しているモデルは、サーバが `conditions` に記録する。取得に失敗した場合も、購入記録は保存する
 
 ### スクレイパー管理
@@ -444,22 +439,15 @@ CREATE TABLE race_odds_snapshots (
 |---|---|---|---|
 | `['races', 'calendar', from, to]` | `useRacesCalendar` | `/api/races/calendar` | 5 分間キャッシュ |
 | `['races', 'by_date', date]` | `useRacesByDate` | `/api/races/by_date` | 5 分間キャッシュ |
-| `['races', 'this_weekend']` | `useThisWeekendRaces` | `/api/races/this_weekend` | 5 分間キャッシュ |
 | `['races', 'coverage']` | `useDataCoverage` | `/api/races/coverage` | 5 分間キャッシュ |
 | `['races', raceId]` | `useRaceDetail` | `/api/races/{race_id}` | 画面を開いたとき |
 | `['horse-history', horseId, before, limit]` | `HorsePastRuns` | `/api/horses/{horse_id}/history` | 行を開いたとき。5 分間キャッシュ |
 | `['edge', 'day', date]` / `['edge', 'race', raceId]` | `useEdgeDay` / `useEdgeRace` | `/api/edge/days/{date}` / `/api/edge/races/{race_id}` | 画面を開いたとき |
-| `['races', 'upcoming']` | `Buy` | `/api/races/upcoming` | 画面を開いたとき。「購入」画面では、その日のレースと予測も 1 分ごとに再取得する |
+| `['races', 'upcoming']` | `useRaceDays` | `/api/races/upcoming` | 画面に戻ったとき。「購入」画面で今日以降の開催日を開いている間は、その日のレースと予測を 1 分ごとに再取得する |
 | `['health']` | `useHealth` | `/api/health` | 公開用のみ。1 分ごと |
 | `['edge', 'report']` | `useEdgeReport` | `/api/edge/report` | 1 時間キャッシュ |
 | `['edge', 'simulation']` | `useEdgeSimulation` | `/api/edge/simulation` | 画面を再読み込みするまでキャッシュ |
-| `['bets', ...]` | `useBetList` / `useBetSummary` / `useBetBreakdown` / `useBetTimeseries` | `/api/bets*` | 1 分間キャッシュ。登録と削除で更新 |
-| `['scraper', 'status']` | `useScraperStatus` | `/api/scraper/status` | 30 秒ごと。取り込み中は 5 秒ごと |
-| `['job', jobId]` | `useJobStatus` | `/api/jobs/{job_id}` | 終了するまで 2 秒ごと |
-
-| Zustand のストア | 保持する値 |
-|---|---|
-| `useScraperStore` | `isRunning`（確認の間隔の切り替え）、`trackedJobId`（進捗を表示する取り込みジョブ） |
+| `['bets']` | `useBetList` | `/api/bets` | 1 分間キャッシュ。登録と削除で更新し、画面に戻ったときにも再取得する |
 
 ## セキュリティ
 

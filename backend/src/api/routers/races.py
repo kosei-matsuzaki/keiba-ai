@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
-from api.deps import get_or_404, get_session
+from api.deps import get_odds_session, get_or_404, get_session
 from api.schemas import (
     CalendarDay,
     CalendarResponse,
@@ -28,6 +28,7 @@ from db.models.horse import Horse
 from db.models.jockey import Jockey
 from db.models.payout import Payout
 from db.models.race import Race, is_central_race
+from services.place_odds import final_place_odds
 
 router = APIRouter()
 
@@ -46,7 +47,9 @@ def _race_summary(race: Race) -> RaceSummary:
     )
 
 
-def _build_entry_summaries(entries: list[Entry], session: Session) -> list[EntrySummary]:
+def _build_entry_summaries(
+    entries: list[Entry], session: Session, place: dict[int, tuple[float, float]]
+) -> list[EntrySummary]:
     """Build EntrySummary list with horse_name / jockey_name populated via bulk loads."""
     horse_ids = {e.horse_id for e in entries}
     horses: dict[str, str | None] = {}
@@ -77,6 +80,7 @@ def _build_entry_summaries(entries: list[Entry], session: Session) -> list[Entry
             horse_weight=entry.horse_weight,
             horse_weight_diff=entry.horse_weight_diff,
             odds_win=entry.odds_win,
+            odds_place=place.get(entry.post_position) if entry.post_position else None,
             popularity=entry.popularity,
             finish_position=entry.finish_position,
         )
@@ -419,6 +423,7 @@ def get_data_coverage(
 def get_race_detail(
     race_id: str,
     session: Annotated[Session, Depends(get_session)],
+    odds_session: Annotated[Session, Depends(get_odds_session)],
 ) -> RaceDetail:
     race = get_or_404(session, Race, race_id, label="Race")
 
@@ -440,7 +445,7 @@ def get_race_detail(
         weather=race.weather,
         post_time=race.post_time,
         track_condition=race.track_condition,
-        entries=_build_entry_summaries(entries, session),
+        entries=_build_entry_summaries(entries, session, final_place_odds(odds_session, race_id, race.post_time)),
         payout_win=race.payout_win,
         payout_place=race.payout_place,
         payouts=[

@@ -69,6 +69,8 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
   }, [entries, byNo, bet, key]);
 
   const hasResults = entries.some((e) => e.finish_position != null);
+  // 予測の計算に使った発走前のオッズの下に、確定オッズを並べる
+  const showFinal = hasResults && edge != null && edge.odds !== 'confirmed';
   const max = scaleMax(rows.flatMap((r) => (r.view ? [r.view.ai, r.view.market] : [])));
 
   function toggle(id: string) {
@@ -81,16 +83,18 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
 
   const cols = edge
     ? cn(
-        'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] md:grid-cols-[1.75rem_minmax(9rem,13rem)_minmax(10rem,1fr)_3.5rem_3.5rem_3.5rem_5rem_3.5rem]',
+        'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] md:grid-cols-[1.75rem_minmax(9rem,13rem)_minmax(10rem,1fr)_3.5rem_3.5rem_4rem_5.5rem_4rem]',
         hasResults &&
-          'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem_2.5rem] md:grid-cols-[1.75rem_minmax(9rem,13rem)_minmax(10rem,1fr)_3.5rem_3.5rem_3.5rem_5rem_3.5rem_3rem]'
+          'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem_2.5rem] md:grid-cols-[1.75rem_minmax(9rem,13rem)_minmax(10rem,1fr)_3.5rem_3.5rem_4rem_5.5rem_4rem_3rem]'
       )
     : hasResults
       ? 'grid-cols-[1.75rem_minmax(0,1fr)_4rem_3rem_3rem]'
       : 'grid-cols-[1.75rem_minmax(0,1fr)_4rem_3rem]';
   const line = cn('grid items-center gap-x-3 px-3', cols);
 
-  const head = (label: string, k: SortKey, className?: string) => (
+  const finalNote = showFinal && <span className="block whitespace-nowrap">下段は確定</span>;
+
+  const head = (label: string, k: SortKey, className?: string, note?: ReactNode) => (
     <div
       role="columnheader"
       aria-sort={key === k ? 'descending' : 'none'}
@@ -106,6 +110,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       >
         {label}
       </button>
+      {note}
     </div>
   );
 
@@ -159,10 +164,11 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
               市場
             </div>
           )}
-          {head(edge ? '単勝オッズ' : '単勝', 'odds', cn(edge && bet === 'place' && 'hidden md:block'))}
+          {head(edge ? '単勝オッズ' : '単勝', 'odds', cn(edge && bet === 'place' && 'hidden md:block'), finalNote)}
           {edge && (
             <div role="columnheader" className={cn('whitespace-nowrap text-right', bet === 'win' && 'hidden md:block')}>
               複勝オッズ
+              {finalNote}
             </div>
           )}
           {edge ? (
@@ -257,16 +263,19 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                 )}
                 <Num className={cn(edge && bet === 'place' && 'hidden md:block')}>
                   {formatOdds(runner?.win_odds ?? entry.odds_win)}
+                  {showFinal && <Final>{formatOdds(entry.odds_win)}</Final>}
                 </Num>
                 {edge && (
                   <Num className={cn(bet === 'win' && 'hidden md:block')}>
                     {runner && (
                       <>
                         <span className="whitespace-nowrap">{placeRange(runner)}</span>
-                        {bet === 'place' && (
-                          <span className="block whitespace-nowrap text-2xs text-muted-foreground">
-                            見込 {formatOdds(runner.place_payout)}
-                          </span>
+                        {showFinal && (
+                          <Final>
+                            {entry.odds_place
+                              ? placeRange({ place_low: entry.odds_place[0], place_high: entry.odds_place[1] })
+                              : '—'}
+                          </Final>
                         )}
                       </>
                     )}
@@ -275,6 +284,11 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                 {edge ? (
                   <Num className={cn(view && view.ev >= 1 ? 'font-bold text-primary' : 'text-muted-foreground')}>
                     {view && formatRatio(view.ev)}
+                    {runner && bet === 'place' && (
+                      <span className="block whitespace-nowrap text-2xs font-normal text-muted-foreground">
+                        見込 {formatOdds(runner.place_payout)}
+                      </span>
+                    )}
                   </Num>
                 ) : (
                   <Num>{entry.popularity}</Num>
@@ -302,6 +316,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       {edge && (
         <p className="mt-2 max-w-3xl text-2xs text-muted-foreground">
           オッズと人気は、{oddsTime(edge)}の値です。
+          {showFinal && 'オッズの下段は、締切後の確定オッズです。予測と期待値の計算には使用していません。'}
           {bet === 'place'
             ? '複勝のオッズは、ともに3着以内に入る馬によって払戻が変わるため、下限と上限の幅で発表されます。「見込」は、的中した場合に払戻が何倍になるかを、下限と上限から過去の払戻の傾向を基に推定した値です。期待値は、AI の予測に見込を掛けて計算します。'
             : '期待値は、AI の予測に単勝オッズを掛けて計算します。'}
@@ -317,6 +332,16 @@ function oddsTime(edge: EdgeRace): string {
   if (edge.odds === 'confirmed') return '締切後';
   if (edge.odds_at) return `${clockOf(edge.odds_at)} 時点`;
   return edge.minutes_before == null ? '発走前' : `発走の約 ${edge.minutes_before} 分前`;
+}
+
+/** 確定オッズ。上段の、発走前のオッズと並べる。 */
+function Final({ children }: { children: ReactNode }) {
+  return (
+    <span className="block whitespace-nowrap text-2xs text-muted-foreground">
+      <span className="sr-only">確定 </span>
+      {children}
+    </span>
+  );
 }
 
 function Num({ className, children }: { className?: string; children: ReactNode }) {
@@ -433,6 +458,12 @@ function Factors({ runner, bet }: { runner: EdgeRunner; bet: EdgeBet }) {
             </dd>
           ))}
         </dl>
+      )}
+      {items.length > 0 && (
+        <p className="mt-1 text-2xs text-muted-foreground">
+          ＋と−は、成績の良し悪しではなく、オッズに織り込まれた評価を上げたか下げたかを表します。着順が良い馬は、人気になりすぎる分だけ
+          − になることがあります。
+        </p>
       )}
     </div>
   );

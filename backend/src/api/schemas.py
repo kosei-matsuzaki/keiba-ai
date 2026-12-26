@@ -30,6 +30,8 @@ class EntrySummary(BaseModel):
     horse_weight: int | None = None
     horse_weight_diff: int | None = None
     odds_win: float | None
+    #: 締切後の複勝オッズの下限と上限。発走前なら None
+    odds_place: tuple[float, float] | None = None
     popularity: int | None
     finish_position: int | None
 
@@ -255,28 +257,23 @@ class BetRecordIn(BaseModel):
     notes: str | None = None
 
 
-class BetComboIn(BaseModel):
-    """一括登録の 1 点（買い目）。"""
+class BetPointIn(BaseModel):
+    """まとめて登録する馬券の 1 点。"""
+    bet_type: BetType
     combo: str
     stake: int = Field(ge=1)
+    source: Literal["recommendation", "manual"]
 
 
 class BetRecordBulkIn(BaseModel):
-    """POST /api/bets/bulk リクエストボディ。
-
-    流し / ボックス / フォーメーションなど一つの買い方を、展開後の各点
-    (combo, stake) のリストとして受け取り、1 トランザクションでまとめて登録する。
-    各点は独立した bet_record として保存し、それぞれその場で結果との照合を試みる。
-    """
+    """POST /api/bets/bulk リクエストボディ。1 レースで購入した馬券。券種は混在してよい。"""
     race_id: str
-    bet_type: BetType
-    source: Literal["recommendation", "manual"]
     notes: str | None = None
-    combos: list[BetComboIn] = Field(min_length=1, max_length=1000)
+    points: list[BetPointIn] = Field(min_length=1, max_length=1000)
 
 
 class BetBulkDeleteIn(BaseModel):
-    """POST /api/bets/bulk_delete — 買い方単位などで複数 bet_record をまとめて削除。"""
+    """POST /api/bets/bulk_delete — 複数の購入記録をまとめて削除。"""
     ids: list[int] = Field(min_length=1, max_length=2000)
 
 
@@ -301,58 +298,11 @@ class BetRecordOut(BaseModel):
     notes: str | None
     #: この買い目を登録した時点の条件 (運用していたモデル)。
     conditions: dict | None = None
+    #: 開催日・競馬場・レース名など (services/bet_race.py)。
+    race: dict | None = None
 
 
 class BetRecordList(BaseModel):
     """GET /api/bets の一覧レスポンスのラッパー。"""
     total: int
     items: list[BetRecordOut]
-
-
-# ── Bet aggregation schemas ────────────────────────────────────────────────────
-
-class BetSummary(BaseModel):
-    """GET /api/bets/summary レスポンス。
-
-    - range_from / range_to は settled_at（確定日）の期間を示す。
-    - 期間フィルタは settled_at を基準とする。期間を指定すると未確定（pending）の bet は除外される。
-    """
-    total_bets: int
-    settled_bets: int
-    pending_bets: int          # 指定期間内で created かつ settled_at IS NULL の件数
-    total_invested: int        # 円
-    total_payout: int          # 円
-    total_profit: int          # 円
-    payback_rate: float        # 回収率 (1.0 = break-even)
-    hit_rate: float            # 確定済みのうち payout > 0 の割合
-    range_from: str | None     # settled_at フィルタの下限日 (YYYY-MM-DD)
-    range_to: str | None       # settled_at フィルタの上限日 (YYYY-MM-DD)
-
-
-class BetTimeseriesPoint(BaseModel):
-    date: str                 # ISO date / year-week / year-month
-    invested: int
-    payout: int
-    profit: int
-    cumulative_profit: int    # 累計損益
-    bets: int
-
-
-class BetTimeseries(BaseModel):
-    bucket: str               # 'day' | 'week' | 'month'
-    points: list[BetTimeseriesPoint]
-
-
-class BetBreakdownRow(BaseModel):
-    group_key: str            # 例 '馬連' / 'G1' / '2024-12' / 'recommendation'
-    bets: int
-    invested: int
-    payout: int
-    profit: int
-    payback_rate: float
-    hit_rate: float
-
-
-class BetBreakdown(BaseModel):
-    group_by: str
-    rows: list[BetBreakdownRow]

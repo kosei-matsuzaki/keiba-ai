@@ -3,11 +3,12 @@ import { AlertTriangle, SearchX } from 'lucide-react';
 
 import { EmptyState } from '@/components/EmptyState';
 import { InfoTip } from '@/components/InfoTip';
-import { MetricCard } from '@/components/MetricCard';
 import { PageHeader } from '@/components/PageHeader';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Chip, Segmented } from '@/components/ui/chip';
+import { Popover } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -17,7 +18,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { MetricTone } from '@/lib/metricStyles';
 
 /**
  * `/style` — 規定と実装が一致しているかを目視で確認する画面。
@@ -312,9 +312,9 @@ function Spacing() {
 
 // ── 部品 ──────────────────────────────────────────────────────────────────
 
-const TONES: MetricTone[] = ['default', 'positive', 'negative', 'muted'];
-
 function Components() {
+  const [on, setOn] = useState(true);
+  const [view, setView] = useState('roi');
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-3">
@@ -351,18 +351,23 @@ function Components() {
       </div>
 
       <div className="flex flex-col gap-3">
-        <SectionHeading level={3}>MetricCard — 1 画面 1〜3 枚まで</SectionHeading>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {TONES.map((tone) => (
-            <MetricCard
-              key={tone}
-              label={`単勝回収率 (${tone})`}
-              value="0.907"
-              tone={tone}
-              hint="1.00 = 収支トントン。控除率 20% があるので 1.0 未満は平均で負け越し。"
-              note={<span className="font-mono">実測 / 2024-10-28 〜 2026-08-23 / 6,244 レース</span>}
-            />
-          ))}
+        <SectionHeading level={3}>Chip・Segmented・Popover — 区分の選択</SectionHeading>
+        <div className="flex flex-wrap items-center gap-6">
+          <Chip on={on} onClick={() => setOn(!on)}>
+            複数選べる
+          </Chip>
+          <Segmented
+            label="指標"
+            options={[
+              { value: 'roi', label: '1 つだけ' },
+              { value: 'profit', label: '選べる' },
+            ]}
+            value={view}
+            onChange={setView}
+          />
+          <Popover label="枠を開く" title="枠の見本">
+            {() => <p className="text-sm">枠の外を押すか、Esc で閉じる。</p>}
+          </Popover>
         </div>
       </div>
 

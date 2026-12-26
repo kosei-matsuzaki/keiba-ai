@@ -23,3 +23,13 @@ export function formatMinutes(minutes: number): string {
   if (h === 0) return `${m}分`;
   return m === 0 ? `${h}時間` : `${h}時間${m}分`;
 }
+
+/** UTC で保存された日時を、日本時間の `2026-12-26 16:47` に直す。 */
+export function jstDateTime(iso: string): string {
+  return new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+/** 日本時間での日付 (`YYYY-MM-DD`)。 */
+export function jstDate(now: number): string {
+  return new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
+}

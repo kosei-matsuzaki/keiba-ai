@@ -1,80 +1,81 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, Trash2 } from 'lucide-react';
+import { ExternalLink, Plus } from 'lucide-react';
 
-import { AddBetDialog } from '@/components/AddBetDialog';
+import { BetLog, SumColumns } from '@/components/BetLog';
+import { BetRecorder, type RecordTarget } from '@/components/BetRecorder';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
+import { PickResult } from '@/components/PickList';
+import { RaceCalendar } from '@/components/RaceCalendar';
 import { SectionHeading } from '@/components/SectionHeading';
 import { TrioNumbers } from '@/components/TrioList';
 import { Umaban } from '@/components/Umaban';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Popover } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
-import { toStake, useBuyPlan } from '@/hooks/useBuyPlan';
-import { useCreateBet } from '@/hooks/useCreateBet';
-import { useDeleteBets } from '@/hooks/useDeleteBets';
+import { useBetList } from '@/hooks/useBetList';
+import { useEdgeReport } from '@/hooks/useEdge';
 import { useHealth, useIsOwner } from '@/hooks/useHealth';
 import { useNow } from '@/hooks/useNow';
-import {
-  fetchBetList,
-  fetchEdgeDay,
-  fetchRacesByDate,
-  fetchUpcomingRaces,
-} from '@/lib/api';
+import { useRaceDays } from '@/hooks/useRaceDays';
+import { racesByDate } from '@/hooks/useRacesByDate';
+import { fetchEdgeDay } from '@/lib/api';
+import { formatCombo } from '@/lib/betCombos';
 import { cn } from '@/lib/cn';
-import { BET_LABEL, DECIDE_MINUTES, picksOf, placeRange, type Pick } from '@/lib/edge';
-import { formatCount, formatOdds, formatRatio, formatYen } from '@/lib/formatters';
-import { clockOf, formatMinutes, minutesSince, timeOf } from '@/lib/raceTime';
+import {
+  BET_LABEL,
+  DECIDE_MINUTES,
+  KNOWS_RESULT_NOTE,
+  knowsResult,
+  picksOf,
+  placeRange,
+  recentRoi,
+  type Pick,
+} from '@/lib/edge';
+import { formatOdds, formatPercent, formatRatio, formatYen } from '@/lib/formatters';
+import { groupByRace, sumOf } from '@/lib/ledger';
+import { clockOf, formatMinutes, jstDate, minutesSince, timeOf } from '@/lib/raceTime';
 import { formatDayLabel, raceNumber, splitGrade } from '@/lib/races';
-import type { BetRecordOut, EdgeTrio, RaceSummary } from '@/types/api';
+import type { BetRecordOut, EdgeRace, RaceSummary } from '@/types/api';
 
-/** 予想と購入記録は、開いている間も自動で読み直す。 */
+/** 今日以降の予想は、開いている間も自動で読み直す。 */
 const LIVE = { refetchInterval: 60_000, refetchOnWindowFocus: true, staleTime: 0 } as const;
 /** これより古いオッズと更新は、購入前に確認するよう知らせる。 */
 const OLD_MINUTES = 90;
 const SOON_MINUTES = 15;
+/** 近年の成績として示す年数。 */
+const RECENT_YEARS = 4;
 const IPAT = 'https://www.ipat.jra.go.jp/';
 
-function raceLabel(race: RaceSummary): string {
-  return `${race.course}${raceNumber(race.race_id) ?? ''}R`;
-}
+const raceLabel = (race: RaceSummary) => `${race.course}${raceNumber(race.race_id) ?? ''}R`;
 
-/** 購入 — 当日の購入候補を発走順に並べ、購入した馬券を記録する画面。 */
+/** 購入 — その日の購入候補を発走順に並べ、購入した馬券を記録する画面。過去の開催日も開ける。 */
 export function Buy() {
   const now = useNow();
   const owner = useIsOwner();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [plan, updatePlan] = useBuyPlan();
+  const [params, setParams] = useSearchParams();
+  const [target, setTarget] = useState<RecordTarget | null>(null);
+  const { today, days, initial, isPending, isError } = useRaceDays();
+  const date = params.get('date') ?? initial ?? '';
+  const select = (value: string) => setParams({ date: value }, { replace: true });
 
-  const upcoming = useQuery({
-    queryKey: ['races', 'upcoming'],
-    queryFn: () => fetchUpcomingRaces(7),
-    refetchOnWindowFocus: true,
-  });
-  // 公開用の応答は PC が送った時点のものなので、過ぎた日をここで除く
-  const days = useMemo(() => {
-    const today = new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
-    return [...new Set((upcoming.data?.races ?? []).map((r) => r.date))]
-      .filter((d) => d >= today)
-      .sort();
-  }, [upcoming.data, now]);
-  const date = chosen && days.includes(chosen) ? chosen : (days[0] ?? '');
-
+  const live = date >= today ? LIVE : {};
   const racesQuery = useQuery({
     queryKey: ['races', 'by_date', date],
-    queryFn: () => fetchRacesByDate(date),
+    queryFn: () => racesByDate(date),
     enabled: date !== '',
-    ...LIVE,
+    ...live,
   });
   const edgeQuery = useQuery({
     queryKey: ['edge', 'day', date],
     queryFn: () => fetchEdgeDay(date),
     enabled: date !== '',
     retry: false,
-    ...LIVE,
+    ...live,
   });
+  const betsQuery = useBetList();
   const races = useMemo(
     () =>
       [...(racesQuery.data?.races ?? [])].sort((a, b) =>
@@ -82,75 +83,58 @@ export function Buy() {
       ),
     [racesQuery.data]
   );
-  const raceIds = races.map((r) => r.race_id).join(',');
-  const betsQuery = useQuery({
-    queryKey: ['bets', 'list', { race_ids: raceIds }],
-    queryFn: () => fetchBetList({ race_ids: raceIds }),
-    enabled: owner && raceIds !== '',
-    refetchOnWindowFocus: true,
-  });
+  const bets = useMemo(() => {
+    const ids = new Set(races.map((r) => r.race_id));
+    return (betsQuery.data?.items ?? []).filter((b) => ids.has(b.race_id));
+  }, [betsQuery.data, races]);
 
-  if (upcoming.isPending) {
-    return (
-      <div className="flex flex-col gap-6 p-4 sm:p-6">
-        <PageHeader title="購入" />
-        <Skeleton className="h-96 w-full" />
-      </div>
-    );
-  }
   if (!date) {
     return (
       <div className="flex flex-col gap-6 p-4 sm:p-6">
         <PageHeader title="購入" />
-        <EmptyState
-          message={upcoming.isError ? 'レースを読み込めませんでした' : '7日先までの出馬表はまだありません'}
-          description={
-            upcoming.isError
-              ? '通信の状態を確認して、再度開いてください。'
-              : '出馬表を取り込むと、購入候補を発走の早い順に表示します。'
-          }
-        >
-          <Button asChild variant="outline">
-            <Link to="/race">過去のレースを確認</Link>
-          </Button>
-        </EmptyState>
+        {isPending ? (
+          <Skeleton className="h-96 w-full" />
+        ) : (
+          <EmptyState
+            message={isError ? 'レースを読み込めませんでした' : '出馬表はまだありません'}
+            description={
+              isError
+                ? '通信の状態を確認して、再度開いてください。'
+                : '出馬表が決まると、購入候補を発走の早い順に表示します。'
+            }
+          />
+        )}
       </div>
     );
   }
 
-  const picks = new Map<string, Pick[]>();
-  for (const p of picksOf(edgeQuery.data?.races ?? [])) {
-    picks.set(p.raceId, [...(picks.get(p.raceId) ?? []), p]);
-  }
-  const trios = new Map((edgeQuery.data?.races ?? []).map((r) => [r.race_id, r.trio ?? []]));
   const edges = new Map((edgeQuery.data?.races ?? []).map((r) => [r.race_id, r]));
-  const bets = betsQuery.data?.items ?? [];
-  const spent = bets.reduce((sum, b) => sum + b.stake, 0);
-
-  const withPicks = races.filter((r) => picks.has(r.race_id) || trios.get(r.race_id)?.length);
-  const started = (r: RaceSummary) => r.post_time != null && timeOf(r.post_time) <= now;
+  const picks = picksOf(edgeQuery.data?.races ?? []);
+  const started = (r: RaceSummary) =>
+    r.date < today || (r.post_time != null && timeOf(r.post_time) <= now);
+  const withPicks = races.filter(
+    (r) => picks.some((p) => p.raceId === r.race_id) || edges.get(r.race_id)?.trio?.length
+  );
   const open = withPicks.filter((r) => !started(r));
   const closed = withPicks.filter(started);
-  const ready = edgeQuery.data?.races.length ?? 0;
-  const waiting = races.filter((r) => !started(r) && !edges.has(r.race_id)).length;
+  const ahead = races.filter((r) => !started(r));
+  const waiting = ahead.filter((r) => !edges.has(r.race_id)).length;
   const loading = racesQuery.isPending || edgeQuery.isPending;
 
-  const row = (race: RaceSummary) => (
-    <RaceRow
+  const card = (race: RaceSummary) => (
+    <RaceCard
       key={race.race_id}
       race={race}
-      picks={picks.get(race.race_id) ?? []}
-      trio={trios.get(race.race_id) ?? []}
-      oddsAt={edges.get(race.race_id)?.odds_at ?? null}
-      fixed={edges.get(race.race_id)?.odds === 'fixed'}
+      edge={edges.get(race.race_id)!}
+      picks={picks.filter((p) => p.raceId === race.race_id)}
       bets={bets.filter((b) => b.race_id === race.race_id)}
-      stake={owner ? plan.stake : null}
+      open={!started(race)}
       now={now}
     />
   );
 
   return (
-    <div className="flex max-w-3xl flex-col gap-8 p-4 sm:p-6">
+    <div className="flex min-w-0 flex-col gap-8 p-4 sm:p-6">
       <PageHeader title={`${formatDayLabel(date)} の購入候補`} description={<Updated now={now} date={date} />}>
         {days.length > 1 &&
           days.map((d) => (
@@ -159,65 +143,138 @@ export function Buy() {
               size="sm"
               variant={d === date ? 'default' : 'outline'}
               aria-pressed={d === date}
-              onClick={() => setChosen(d)}
+              onClick={() => select(d)}
             >
               {formatDayLabel(d)}
             </Button>
           ))}
+        <Popover label="ほかの開催日" title="開催日を選ぶ" align="end" className="w-80">
+          {(close) => (
+            <RaceCalendar
+              value={date}
+              onChange={(d) => {
+                select(d);
+                close();
+              }}
+            />
+          )}
+        </Popover>
       </PageHeader>
 
-      {owner && <PlanBar plan={plan} spent={spent} onChange={updatePlan} />}
+      <div className={cn('grid gap-x-10 gap-y-8', owner && 'xl:grid-cols-[minmax(0,1fr)_minmax(0,32rem)]')}>
+        <div className="flex min-w-0 flex-col gap-8">
+          {loading ? (
+            <Skeleton className="h-96 w-full" />
+          ) : racesQuery.isError ? (
+            <EmptyState message="レースを読み込めませんでした" description="通信の状態を確認してください。" />
+          ) : races.length === 0 ? (
+            <EmptyState message="この日の開催はありません" description="「ほかの開催日」から、開催のある日を選んでください。" />
+          ) : (
+            <>
+              {ahead.length > 0 && (
+                <section className="flex flex-col gap-3">
+                  <SectionHeading
+                    aside={
+                      <Button asChild variant="outline" size="sm">
+                        <a href={IPAT} target="_blank" rel="noreferrer">
+                          即PATを開く
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        </a>
+                      </Button>
+                    }
+                  >
+                    発走前
+                  </SectionHeading>
+                  {open.length > 0 ? (
+                    <ul className="flex flex-col gap-2">{open.map(card)}</ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {waiting === ahead.length
+                        ? '単勝と複勝のオッズがまだ揃っていません。発売開始後に、購入候補をここに表示します。'
+                        : '発走前のレースに、期待値が基準以上の馬はいません。'}
+                    </p>
+                  )}
+                  {waiting > 0 && waiting < ahead.length && (
+                    <p className="text-2xs text-muted-foreground">
+                      発走前のレースのうち {waiting} レースは、オッズが揃った時点で計算します。
+                    </p>
+                  )}
+                  <p className="text-2xs text-muted-foreground">
+                    購入候補は、発走 {DECIDE_MINUTES} 分前のオッズで確定します。それまでの候補は暫定で、オッズの変動により入れ替わります。
+                    <Record />
+                    三連複も試験中です。検証では、回収率が 100% を上回ると言えるだけの結果はまだ得られていません。
+                  </p>
+                </section>
+              )}
+              {ahead.length < races.length && (
+                <section className="flex flex-col gap-3">
+                  <SectionHeading aside={<PickResult picks={picks} />}>発走済み</SectionHeading>
+                  {closed.length > 0 ? (
+                    <ul className="flex flex-col gap-2">{closed.map(card)}</ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {edges.size === 0
+                        ? '単勝と複勝のオッズが揃っていないため、期待値を計算できません。'
+                        : '発走済みのレースに、購入候補はありませんでした。'}
+                    </p>
+                  )}
+                  {edgeQuery.data?.races.some(knowsResult) && (
+                    <p className="text-sm font-bold">{KNOWS_RESULT_NOTE}</p>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+        </div>
 
-      <section className="flex flex-col gap-3">
-        <SectionHeading
-          aside={
-            <Button asChild variant="outline" size="sm">
-              <a href={IPAT} target="_blank" rel="noreferrer">
-                即PATを開く
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            </Button>
-          }
-        >
-          発走前のレース
-        </SectionHeading>
-        {loading ? (
-          <Skeleton className="h-64 w-full" />
-        ) : open.length > 0 ? (
-          <ul className="flex flex-col gap-3">{open.map(row)}</ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {ready === 0
-              ? '単勝と複勝のオッズがまだ揃っていません。発売開始後に、購入候補をここに表示します。'
-              : '発走前のレースに、期待値が基準以上の馬はいません。'}
-          </p>
+        {owner && (
+          <section className="flex min-w-0 flex-col gap-3">
+            <SectionHeading
+              aside={
+                <Button variant="outline" size="sm" onClick={() => setTarget({ date })}>
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  購入を記録
+                </Button>
+              }
+            >
+              購入した馬券
+            </SectionHeading>
+            {bets.length > 0 ? (
+              <>
+                <div className="flex justify-end px-4">
+                  <SumColumns sum={sumOf(bets)} />
+                </div>
+                <BetLog
+                  races={groupByRace(bets)}
+                  onAdd={(race) => setTarget({ date: race.date, raceId: race.raceId })}
+                />
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                この日の記録はありません。即PATなどで購入した後に記録すると、払戻をレースの確定後に自動で反映します。
+              </p>
+            )}
+          </section>
         )}
-        {!loading && waiting > 0 && ready > 0 && (
-          <p className="text-2xs text-muted-foreground">
-            発走前のレースのうち {waiting} レースは、オッズが揃った時点で計算します。
-          </p>
-        )}
-        <p className="text-2xs text-muted-foreground">
-          購入候補は、発走 {DECIDE_MINUTES} 分前のオッズで確定します。それまでの候補は暫定で、オッズの変動により入れ替わります。直近 1 年の検証では、発走の約 6 分前のオッズで購入候補を選ぶと、回収率は単勝
-          82%、複勝 88% でした（一部の券種のオッズは推定）。購入しても利益が出るとは言えません。三連複も試験中です。検証では、回収率が
-          100% を上回ると言えるだけの結果はまだ得られていません。
-        </p>
-      </section>
-
-      {closed.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <SectionHeading>発走済みのレース</SectionHeading>
-          <ul className="flex flex-col gap-3">{closed.map(row)}</ul>
-        </section>
-      )}
-
-      {owner && (
-        <section className="flex flex-col gap-3">
-          <SectionHeading aside={<AddBetDialog />}>購入した馬券</SectionHeading>
-          <BetList bets={bets} races={races} />
-        </section>
-      )}
+      </div>
+      {target && <BetRecorder target={target} onClose={() => setTarget(null)} />}
     </div>
+  );
+}
+
+/** 過去の検証で、同じ条件で選んだ場合の回収率。 */
+function Record() {
+  const { data: report } = useEdgeReport();
+  const bets = report?.variants[report.main]?.bets;
+  if (!report || !bets) return null;
+  const [win, place] = [recentRoi(bets.win.years, RECENT_YEARS), recentRoi(bets.place.years, RECENT_YEARS)];
+  return (
+    <>
+      発走の約 {report.minutes} 分前のオッズで選んだ検証では、回収率は {report.first_year}年以降の合計で単勝{' '}
+      {formatPercent(bets.win.chosen.roi, 0)}、複勝 {formatPercent(bets.place.chosen.roi, 0)} でしたが、{win.from}
+      年以降では単勝 {formatPercent(win.roi, 0)}、複勝 {formatPercent(place.roi, 0)}
+      です。購入しても利益が出るとは言えません。
+    </>
   );
 }
 
@@ -226,9 +283,8 @@ function Updated({ now, date }: { now: number; date: string }) {
   const { data } = useHealth();
   if (!data?.synced_at) return null;
   const minutes = Math.max(minutesSince(data.synced_at, now), 0);
-  const today = new Date(now + 9 * 3_600_000);
-  const racing = today.toISOString().slice(0, 10) === date && today.getUTCHours() >= 9 && today.getUTCHours() < 17;
-  const stopped = racing && minutes >= OLD_MINUTES;
+  const hour = new Date(now + 9 * 3_600_000).getUTCHours();
+  const stopped = jstDate(now) === date && hour >= 9 && hour < 17 && minutes >= OLD_MINUTES;
   return (
     <span className={cn(stopped && 'text-warning')}>
       {minutes < 1 ? '1分以内に更新しました' : `${formatMinutes(minutes)}前に更新しました`}
@@ -237,245 +293,114 @@ function Updated({ now, date }: { now: number; date: string }) {
   );
 }
 
-function PlanBar({
-  plan,
-  spent,
-  onChange,
-}: {
-  plan: { stake: number; budget: number };
-  spent: number;
-  onChange: (patch: { stake?: number; budget?: number }) => void;
-}) {
-  const left = plan.budget - spent;
-  return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 block-surface sm:grid-cols-4">
-      <YenField label="1点の金額" value={plan.stake} onChange={(stake) => onChange({ stake })} />
-      <YenField label="1日の予算" value={plan.budget} onChange={(budget) => onChange({ budget })} />
-      <div>
-        <dt className="text-2xs text-muted-foreground">購入金額</dt>
-        <dd className="mt-1 font-mono text-base font-bold leading-10 tabular-nums">{formatYen(spent)}</dd>
-      </div>
-      <div>
-        <dt className="text-2xs text-muted-foreground">{left < 0 ? '予算を超えた金額' : '残り'}</dt>
-        <dd
-          className={cn(
-            'mt-1 font-mono text-base font-bold leading-10 tabular-nums',
-            left < 0 && 'text-destructive'
-          )}
-        >
-          {formatYen(Math.abs(left))}
-        </dd>
-      </div>
-    </dl>
-  );
-}
-
-/** 入力の途中では値を直さず、欄を離れたときに 100 円単位にそろえる。 */
-function YenField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  function commit() {
-    if (draft !== null) onChange(toStake(Number(draft), value));
-    setDraft(null);
-  }
-  return (
-    <div>
-      <dt className="text-2xs text-muted-foreground">{label}</dt>
-      <dd className="mt-1 flex items-center gap-1.5">
-        <Input
-          aria-label={label}
-          inputMode="numeric"
-          value={draft ?? String(value)}
-          onChange={(e) => setDraft(e.target.value.replace(/\D/g, ''))}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          // 16px 未満にすると、iPhone で入力時に画面が拡大される
-          className="h-10 max-w-28 text-right font-mono text-base tabular-nums"
-        />
-        <span className="text-sm">円</span>
-      </dd>
-    </div>
-  );
-}
-
-function RaceRow({
+function RaceCard({
   race,
+  edge,
   picks,
-  trio,
-  oddsAt,
-  fixed,
   bets,
-  stake,
+  open,
   now,
 }: {
   race: RaceSummary;
+  edge: EdgeRace;
   picks: Pick[];
-  trio: EdgeTrio[];
-  oddsAt: string | null;
-  /** 判断する時点のオッズで固定した候補か。 */
-  fixed: boolean;
   bets: BetRecordOut[];
-  /** 1 点の金額。記録できない人には null を渡し、ボタンを出さない。 */
-  stake: number | null;
+  open: boolean;
   now: number;
 }) {
   const left = race.post_time ? -minutesSince(race.post_time, now) : null;
-  const open = left === null || left > 0;
   const boughtOf = (type: string, combo: string) =>
     bets.filter((b) => b.bet_type === type && b.combo === combo).reduce((sum, b) => sum + b.stake, 0);
   const { label } = splitGrade(race.name ?? '', race.race_class ?? '');
+  const to = `/race/${race.race_id}?date=${race.date}`;
+  const at = clockOf(edge.odds_at ?? null);
   return (
-    <li className="rounded-sm bg-card px-3 py-3 sm:px-4">
-      <div className="flex items-baseline gap-3">
+    <li className="rounded-sm bg-card px-4 py-3">
+      <div className="flex items-center gap-3">
         <span className="font-mono text-base font-bold tabular-nums">
           {clockOf(race.post_time) ?? '時刻未定'}
         </span>
         <Link
-          to={`/race/${race.race_id}?date=${race.date}`}
+          to={to}
           className="min-w-0 flex-1 truncate text-sm font-bold underline-offset-2 hover:underline"
         >
           {raceLabel(race)} {label}
         </Link>
         {left !== null && open && (
-          <span
-            className={cn(
-              'shrink-0 text-xs',
-              left <= SOON_MINUTES ? 'font-bold text-warning' : 'text-muted-foreground'
-            )}
-          >
+          <span className={cn('shrink-0 text-xs', left <= SOON_MINUTES ? 'font-bold text-warning' : 'text-muted-foreground')}>
             発走まで{formatMinutes(left)}
           </span>
         )}
+        <Button asChild variant="outline" size="sm" className="h-9 shrink-0">
+          <Link to={to} aria-label={`${raceLabel(race)} の詳細`}>
+            詳細
+          </Link>
+        </Button>
       </div>
-      <ul className="mt-1 divide-y divide-border">
+      <ul className="mt-2 divide-y divide-border border-t border-border">
         {picks.map((p) => (
-          <PickRow
+          <CandidateRow
             key={`${p.bet}-${p.runner.post_position}`}
-            pick={p}
-            stake={stake}
+            bet={BET_LABEL[p.bet]}
+            ev={p.ev}
+            paid={p.paid}
             bought={boughtOf(BET_LABEL[p.bet], String(p.runner.post_position))}
-          />
+          >
+            <Umaban n={p.runner.post_position} runners={p.runners} />
+            <div className="min-w-0">
+              <div className="truncate text-sm font-bold">{p.runner.horse_name}</div>
+              <div className="truncate text-2xs text-muted-foreground">
+                オッズ {p.bet === 'place' ? placeRange(p.runner) : formatOdds(p.odds)}倍
+              </div>
+            </div>
+          </CandidateRow>
         ))}
-        {trio.map((t) => (
-          <TrioRow
-            key={t.numbers.join('-')}
-            trio={t}
-            race={race}
-            stake={stake}
-            bought={boughtOf('三連複', t.numbers.join('-'))}
-          />
-        ))}
+        {(edge.trio ?? []).map((t) => {
+          const combo = formatCombo(t.numbers, '三連複');
+          return (
+            <CandidateRow key={combo} bet="三連複" note="試験中" ev={t.ev} paid={t.paid} bought={boughtOf('三連複', combo)}>
+              <div>
+                <TrioNumbers numbers={t.numbers} runners={race.n_runners ?? 18} />
+                <div className="mt-1 text-2xs text-muted-foreground">オッズ {formatOdds(t.odds)}倍</div>
+              </div>
+            </CandidateRow>
+          );
+        })}
       </ul>
-      {oddsAt && open && (
-        <p
-          className={cn(
-            'text-2xs',
-            minutesSince(oddsAt, now) >= OLD_MINUTES ? 'text-warning' : 'text-muted-foreground'
-          )}
-        >
-          {fixed
-            ? `${clockOf(oddsAt)} 時点のオッズで確定した候補`
-            : `${clockOf(oddsAt)} 時点のオッズで計算した暫定の候補（発走 ${DECIDE_MINUTES} 分前に確定）`}
+      {open && at && edge.odds_at && (
+        <p className={cn('mt-1 text-2xs', minutesSince(edge.odds_at, now) >= OLD_MINUTES ? 'text-warning' : 'text-muted-foreground')}>
+          {edge.odds === 'fixed'
+            ? `${at} 時点のオッズで確定した候補`
+            : `${at} 時点のオッズで計算した暫定の候補（発走 ${DECIDE_MINUTES} 分前に確定）`}
+        </p>
+      )}
+      {!open && edge.odds !== 'fixed' && (
+        <p className="mt-1 text-2xs text-warning">
+          発走 {DECIDE_MINUTES} 分前のオッズの記録が無いため、発走前に選べた候補とは異なります。
         </p>
       )}
     </li>
   );
 }
 
-function PickRow({ pick, stake, bought }: { pick: Pick; stake: number | null; bought: number }) {
-  const { runner } = pick;
-  return (
-    <CandidateRow
-      bet={BET_LABEL[pick.bet] as '単勝' | '複勝'}
-      raceId={pick.raceId}
-      combo={String(runner.post_position)}
-      name={`${runner.post_position}番 ${runner.horse_name}`}
-      ev={pick.ev}
-      stake={stake}
-      bought={bought}
-    >
-      <Umaban n={runner.post_position} runners={pick.runners} />
-      <div className="min-w-0">
-        <div className="truncate text-sm font-bold">{runner.horse_name}</div>
-        <div className="truncate text-2xs text-muted-foreground">
-          オッズ {pick.bet === 'place' ? placeRange(runner) : formatOdds(pick.odds)}倍
-        </div>
-      </div>
-    </CandidateRow>
-  );
-}
-
-function TrioRow({
-  trio,
-  race,
-  stake,
-  bought,
-}: {
-  trio: EdgeTrio;
-  race: RaceSummary;
-  stake: number | null;
-  bought: number;
-}) {
-  const combo = trio.numbers.join('-');
-  return (
-    <CandidateRow
-      bet="三連複"
-      note="試験中"
-      raceId={race.race_id}
-      combo={combo}
-      name={combo}
-      ev={trio.ev}
-      stake={stake}
-      bought={bought}
-    >
-      <div>
-        <TrioNumbers numbers={trio.numbers} runners={race.n_runners ?? 18} />
-        <div className="mt-1 text-2xs text-muted-foreground">オッズ {formatOdds(trio.odds)}倍</div>
-      </div>
-    </CandidateRow>
-  );
-}
-
-/** 購入候補 1 点。金額が決まっていれば、購入を記録するボタンを付ける。 */
+/** 購入候補 1 点。右端に、確定していれば結果を、購入していればその金額を示す。 */
 function CandidateRow({
   bet,
   note,
-  raceId,
-  combo,
-  name,
   ev,
-  stake,
+  paid,
   bought,
   children,
 }: {
-  bet: '単勝' | '複勝' | '三連複';
+  bet: string;
   note?: string;
-  raceId: string;
-  combo: string;
-  /** 読み上げ用の、購入する対象の名前。 */
-  name: string;
   ev: number;
-  stake: number | null;
+  paid: number | null;
   bought: number;
   children: ReactNode;
 }) {
-  const create = useCreateBet();
   return (
-    <li
-      className={cn(
-        'grid items-center gap-x-2 py-2',
-        stake === null
-          ? 'grid-cols-[2.75rem_minmax(0,1fr)_3rem]'
-          : 'grid-cols-[2.75rem_minmax(0,1fr)_2.5rem_4rem]'
-      )}
-    >
+    <li className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.5rem_4.5rem] items-center gap-x-2 py-2">
       <span className="whitespace-nowrap text-sm font-bold">
         {bet}
         {note && <span className="block text-2xs font-normal text-warning">{note}</span>}
@@ -487,83 +412,14 @@ function CandidateRow({
           {formatRatio(ev)}
         </div>
       </div>
-      {stake === null ? null : bought > 0 ? (
-        <span className="text-right">
-          <span className="block font-mono text-sm font-bold tabular-nums">{formatCount(bought)}円</span>
-          <span className="block text-2xs text-muted-foreground">記録済み</span>
-        </span>
-      ) : (
-        <Button
-          variant="outline"
-          className="h-11 px-2"
-          aria-label={`${bet} ${name}の購入を記録`}
-          disabled={create.isPending}
-          onClick={() =>
-            create.mutate({ race_id: raceId, bet_type: bet, combo, stake, source: 'recommendation' })
-          }
-        >
-          記録
-        </Button>
-      )}
+      <div className="text-right">
+        {paid !== null && (
+          <div className={cn('font-mono text-sm tabular-nums', paid > 0 ? 'font-bold text-success' : 'text-muted-foreground')}>
+            {paid > 0 ? formatYen(paid) : '不的中'}
+          </div>
+        )}
+        {bought > 0 && <div className="text-2xs text-muted-foreground">{formatYen(bought)}購入</div>}
+      </div>
     </li>
-  );
-}
-
-function BetList({ bets, races }: { bets: BetRecordOut[]; races: RaceSummary[] }) {
-  const remove = useDeleteBets();
-  if (bets.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        まだ記録がありません。即PATなどで馬券を購入した後、ここに記録してください。
-      </p>
-    );
-  }
-  const byId = new Map(races.map((r) => [r.race_id, r]));
-  const settled = bets.some((b) => b.settled_at);
-  return (
-    <>
-      <ul className="divide-y divide-border rounded-sm bg-card">
-        {bets.map((b) => {
-          const race = byId.get(b.race_id);
-          return (
-            <li
-              key={b.id}
-              className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto_2.75rem] items-center gap-x-3 py-1 pl-3"
-            >
-              <span className="text-sm">{race ? raceLabel(race) : ''}</span>
-              <span className="truncate text-sm font-bold">
-                {b.bet_type} <span className="font-mono tabular-nums">{b.combo}</span>
-              </span>
-              <span className="text-right font-mono text-sm tabular-nums">
-                {formatCount(b.stake)}円
-                {b.settled_at && (
-                  <span
-                    className={cn(
-                      'ml-3',
-                      (b.payout ?? 0) > 0 ? 'font-bold text-primary' : 'text-muted-foreground'
-                    )}
-                  >
-                    {(b.payout ?? 0) > 0 ? `払戻 ${formatCount(b.payout)}円` : '不的中'}
-                  </span>
-                )}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-11 w-11"
-                aria-label={`${race ? raceLabel(race) : ''} ${b.bet_type} ${b.combo} の記録を削除`}
-                disabled={remove.isPending}
-                onClick={() => remove.mutate([b.id])}
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-      {!settled && (
-        <p className="text-2xs text-muted-foreground">払戻は翌朝に結果を取り込んだ後に表示します。</p>
-      )}
-    </>
   );
 }

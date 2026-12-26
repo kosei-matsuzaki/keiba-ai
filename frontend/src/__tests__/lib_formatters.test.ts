@@ -3,7 +3,6 @@ import { describe, it, expect } from 'vitest';
 import {
   formatCount,
   formatDate,
-  formatDateTime,
   formatOdds,
   formatPercent,
   formatRatio,
@@ -71,7 +70,7 @@ describe('formatCount', () => {
 
 describe('formatYen', () => {
   it('appends 円 with grouping', () => {
-    expect(formatYen(12560)).toBe('12,560 円');
+    expect(formatYen(12560)).toBe('12,560円');
   });
   it('placeholder for invalid', () => {
     expect(formatYen(null)).toBe(PLACEHOLDER);
@@ -86,18 +85,6 @@ describe('formatOdds', () => {
   it('placeholder for invalid', () => {
     expect(formatOdds(null)).toBe(PLACEHOLDER);
     expect(formatOdds(undefined)).toBe(PLACEHOLDER);
-  });
-});
-
-describe('formatDateTime', () => {
-  it('converts ISO 8601 to space-separated form', () => {
-    expect(formatDateTime('2024-12-28T10:00:00Z')).toBe('2024-12-28 10:00');
-    expect(formatDateTime('2024-12-28T10:30:45.123Z')).toBe('2024-12-28 10:30');
-  });
-  it('placeholder for too-short string', () => {
-    expect(formatDateTime('2024-12-28')).toBe(PLACEHOLDER);
-    expect(formatDateTime('')).toBe(PLACEHOLDER);
-    expect(formatDateTime(null)).toBe(PLACEHOLDER);
   });
 });
 
