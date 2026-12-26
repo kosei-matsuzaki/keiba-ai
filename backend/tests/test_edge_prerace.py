@@ -73,43 +73,74 @@ def test_old_odds_are_not_used():
     assert _odds(POST + timedelta(hours=1)) is None
 
 
-def test_finished_race_keeps_the_candidates_chosen_before_the_start(in_memory_engine, tmp_path, monkeypatch):
-    engine, odds_engine = in_memory_engine, make_odds_engine(tmp_path / "odds.db")
+class Model:
+    """使われたオッズを、AI の予測の代わりに返す。"""
+
+    def __init__(self, variant: str):
+        self.variant = variant
+
+    def predict(self, frame, *, explain):  # noqa: ANN001, ANN201
+        return frame.assign(
+            market_win=0.5, market_top3=0.9, p_win=0.5, p_top3=0.9, place_payout=1.0,
+            ev_win=frame["win_odds"] * 0.5, ev_place=0.9, variant=self.variant,
+        )
+
+
+@pytest.fixture()
+def predict(in_memory_engine, tmp_path, monkeypatch):
+    """確定オッズ 9.0 倍のレースを予測する関数。``missing`` は、時系列オッズが無いレース。"""
     from db.jravan_import import odds_rows, write_odds
     from db.odds_db import init_odds_db
 
+    odds_engine = make_odds_engine(tmp_path / "odds.db")
     init_odds_db(odds_engine)
     write_odds(odds_engine, odds_rows([_record(POST, 9.0)], "x"))  # 締切後のオッズ
-    _save(6, 4.0)
-    used = {}
-
-    class Model:
-        def predict(self, frame, *, explain):  # noqa: ANN001, ANN202
-            used[RACE] = float(frame["win_odds"].iloc[0])
-            return frame.assign(
-                market_win=0.5, market_top3=0.9, p_win=0.5, p_top3=0.9, place_payout=1.0,
-                ev_win=frame["win_odds"] * 0.5, ev_place=0.9,
-            )
-
     empty = pd.DataFrame(columns=["race_id", "minutes"])
     monkeypatch.setattr(service, "_folder", lambda: tmp_path)
-    monkeypatch.setattr(service, "_walkforward", lambda folder: (empty, {}, set()))
     monkeypatch.setattr(service, "_trio", lambda folder: None)
-    monkeypatch.setattr(service, "_model", lambda folder, variant: Model())
+    monkeypatch.setattr(service, "_model", lambda folder, variant: Model(variant))
     monkeypatch.setattr(service, "feature_table", lambda engine: None)
     monkeypatch.setattr(
         service, "with_race_day_values", lambda engine, f, ids: pd.DataFrame({"race_id": [RACE] * 2, "no": [1, 2]})
     )
-    race = service.predict_races(engine, odds_engine, [RACE])[RACE]
-    assert used[RACE] == 4.0
-    assert (race["odds"], race["minutes_before"]) == ("fixed", 7)
+
+    def run(missing: tuple[str, ...] = ()) -> dict | None:
+        monkeypatch.setattr(service, "_walkforward", lambda folder: (empty, {}, set(missing)))
+        return service.predict_races(in_memory_engine, odds_engine, [RACE]).get(RACE)
+
+    return run
+
+
+def test_finished_race_keeps_the_candidates_chosen_before_the_start(predict):
     # 発走前のオッズを記録していなければ、最新のオッズで計算し、固定した候補とは区別する
-    monkeypatch.setattr(service.prerace, "fixed_odds", lambda ids: None)
-    assert service.predict_races(engine, odds_engine, [RACE])[RACE]["odds"] == "live"
-    assert used[RACE] == 9.0
+    race = predict()
+    assert (race["odds"], race["runners"][0]["win_odds"]) == ("live", 9.0)
+    _save(6, 4.0)
+    race = predict()
+    assert (race["odds"], race["minutes_before"], race["runners"][0]["win_odds"]) == ("fixed", 7, 4.0)
+
+
+def test_race_without_past_odds_uses_only_the_odds_recorded_that_day(predict):
     # 発走前のオッズが無い過去のレースは、確定オッズの予測で埋めない
-    monkeypatch.setattr(service, "_walkforward", lambda folder: (empty, {}, {RACE}))
-    assert service.predict_races(engine, odds_engine, [RACE]) == {}
+    assert predict(missing=(RACE,)) is None
+    _save(6, 4.0)
+    assert predict(missing=(RACE,))["odds"] == "fixed"
+
+
+def test_win_and_place_use_the_validated_model_even_with_all_odds(predict, monkeypatch):
+    """全券種を使う型は、三連複の計算にだけ使う。"""
+    monkeypatch.setattr(service, "usable_variant", lambda signals: None if signals.empty else "full")
+    monkeypatch.setattr(service, "_trio", lambda folder: {"model": None})
+    monkeypatch.setattr(service.trio, "load_odds", lambda s, race_id, *, confirmed: {"三連複": {}})
+    monkeypatch.setattr(
+        service.trio, "trio_picks",
+        lambda model, odds, rows: [{"numbers": [1, 2, 3], "variant": rows["variant"].iloc[0]}],
+    )
+    used = []
+    runners = service._runners
+    monkeypatch.setattr(service, "_runners", lambda rows: used.append(rows["variant"].iloc[0]) or runners(rows))
+    race = predict()
+    assert (used, race["variant"], race["trio"][0]["variant"]) == (["win_place"], "win_place", "full")
 
 
 def test_report_can_be_built_from_the_win_place_model():

@@ -5,6 +5,9 @@
 
 購入候補は、判断する時点 (発走の約 6 分前) のオッズで選んだものに固定する。終わったレースを確定オッズで
 計算すると、購入できなかった候補の成績になる (``ai/edge/prerace.py``)。
+
+単勝・複勝の候補は、検証と同じく単勝・複勝のオッズだけを使う型で計算する。全券種を使う型は、発走前のオッズの
+過去の推移が無く、成績を確かめられない。三連複 (試験中) の計算にだけ使う。
 """
 
 from __future__ import annotations
@@ -183,10 +186,10 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
         for r in race_ids
         if r in rows_of
     }
-    left = [r for r in race_ids if r not in result and r not in missing]
+    left = [r for r in race_ids if r not in result]
     decided = prerace.fixed_odds(left)
     fixed_engine, posts = decided or (None, {})
-    groups: dict[str, list[pd.DataFrame]] = {}
+    parts: list[pd.DataFrame] = []
     state: dict[str, str] = {}
     taken: dict[str, dict] = {}  # 発走前のオッズの時点
     pools: dict[str, dict] = {}  # 三連複の計算に使うオッズ
@@ -194,12 +197,12 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
     def read(s: Session, race_id: str, name: str, *, confirmed: bool) -> bool:
         """予測に使うオッズを集める。揃っていなければ False。"""
         signals = load_signals(s, race_id, confirmed=confirmed)
-        variant = usable_variant(signals)
-        if variant is None:
+        usable = usable_variant(signals)
+        if usable is None:
             return False
-        groups.setdefault(variant, []).append(signals)
+        parts.append(signals)
         state[race_id] = name
-        odds = trio.load_odds(s, race_id, confirmed=confirmed) if combos and variant == "full" else None
+        odds = trio.load_odds(s, race_id, confirmed=confirmed) if combos and usable == "full" else None
         if odds is not None:
             pools[race_id] = odds
         if not confirmed:
@@ -218,22 +221,26 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
         fixed_engine.dispose()
     with odds_session_scope(odds_engine) as s:
         for race_id in left:
-            read(s, race_id, "confirmed", confirmed=True) or read(s, race_id, "live", confirmed=False)
-    if not groups:
+            if race_id not in missing:
+                read(s, race_id, "confirmed", confirmed=True) or read(s, race_id, "live", confirmed=False)
+    if not parts:
         return result
     with _lock:  # 特徴量の作り直しは 1〜2 分かかるため、同時に 2 本走らせない
         features = with_race_day_values(engine, feature_table(engine), list(state))
-    for variant, parts in groups.items():
-        frame = pd.concat(parts, ignore_index=True).merge(features, on=KEYS)
-        if frame.empty:
-            continue
-        pred = _model(str(folder), variant).predict(frame, explain=True)
-        for race_id, rows in pred.groupby("race_id"):
-            result[race_id] = {
-                "source": "model", "variant": variant, "odds": state[race_id],
-                **taken.get(race_id, {}), "runners": _runners(rows),
-                "trio": trio.trio_picks(combos["model"], pools[race_id], rows) if race_id in pools else [],
-            }
+    frame = pd.concat(parts, ignore_index=True).merge(features, on=KEYS)
+    if frame.empty:
+        return result
+    pred = _model(str(folder), prerace.VARIANT).predict(frame, explain=True)
+    # 三連複の係数は、全券種を使う型の予測に合わせて求めてある
+    with_all = frame[frame["race_id"].isin(pools)]
+    full = _model(str(folder), "full").predict(with_all, explain=False) if len(with_all) else with_all
+    combo_rows = dict(iter(full.groupby("race_id")))
+    for race_id, rows in pred.groupby("race_id"):
+        result[race_id] = {
+            "source": "model", "variant": prerace.VARIANT, "odds": state[race_id],
+            **taken.get(race_id, {}), "runners": _runners(rows),
+            "trio": trio.trio_picks(combos["model"], pools[race_id], combo_rows[race_id]) if race_id in combo_rows else [],
+        }
     return result
 
 

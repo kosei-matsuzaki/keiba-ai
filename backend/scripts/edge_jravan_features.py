@@ -57,6 +57,7 @@ ARMS = {
     "bloodline": ("base", "bloodline"), "all": ("base", "workout,mining,career,bloodline"),
     # 個別の効果を見る組。ブリンカーは career にも含まれるため、all との組み合わせは馬場別の成績だけを足す
     "blinker": ("base", "blinker"), "going": ("base", "going"),
+    "turn": ("base", "turn"),
     "all_going": ("base", "workout,mining,career,bloodline,going"),
 }
 
@@ -285,18 +286,35 @@ def _going(runs: pd.DataFrame) -> pd.DataFrame:
     df = runs.merge(going, on="race_id", how="left").reset_index(drop=True)
     df["wet"] = (df["going"] != "良").astype("float32").where(df["going"].notna())
     df["footing"] = (df["surface"].astype(str) + df["wet"].astype(str)).where(df["wet"].notna())
+    return _own_record(df, "footing", ["surface"], "horse_going")
+
+
+def _turn(runs: pd.DataFrame) -> pd.DataFrame:
+    """馬自身の、当日と同じ回り (右・左) での成績。直線だけの新潟芝 1000m と、地方のレースは含めない。"""
+    con = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True, timeout=60)
+    distance = pd.read_sql_query("SELECT race_id, distance FROM races WHERE date >= ?", con, params=(runs["date"].min(),))
+    con.close()
+    df = runs.merge(distance, on="race_id", how="left").reset_index(drop=True)
+    place = df["race_id"].str[4:6]
+    straight = (place == "04") & (df["surface"] == "芝") & (df["distance"] == 1000)
+    left = place.isin(["04", "05", "07"])  # 新潟、東京、中京
+    df["turn"] = np.where(left, "左", "右")
+    df["turn"] = df["turn"].where((place <= "10") & ~straight)
+    return _own_record(df, "turn", [], "horse_turn")
+
+
+def _own_record(df: pd.DataFrame, condition: str, usual: list[str], name: str) -> pd.DataFrame:
+    """``condition`` が当日と同じだった過去のレースの成績と、``usual`` だけをそろえた成績との差 (得意・不得意)。"""
     out = df[KEYS].copy()
-    keys = ["horse_id", "footing"]
-    out["horse_going_win"] = _past_mean(df, keys, "beat_win", 4)["mean"].to_numpy()
+    keys = ["horse_id", condition]
+    out[f"{name}_win"] = _past_mean(df, keys, "beat_win", 4)["mean"].to_numpy()
     top3 = _past_mean(df, keys, "beat_top3", 4)
-    out["horse_going_top3"], out["horse_going_n"] = top3["mean"].to_numpy(), top3["n"].to_numpy()
-    # 馬場を問わない成績との差。道悪の得意・不得意を表す
-    usual = _past_mean(df, ["horse_id", "surface"], "beat_top3", 4)["mean"].to_numpy()
-    out["horse_going_gap"] = out["horse_going_top3"] - usual
+    out[f"{name}_top3"], out[f"{name}_n"] = top3["mean"].to_numpy(), top3["n"].to_numpy()
+    out[f"{name}_gap"] = out[f"{name}_top3"] - _past_mean(df, ["horse_id", *usual], "beat_top3", 4)["mean"].to_numpy()
     return out
 
 
-GROUPS = {"today": _today, "blinker": _blinker, "going": _going, "workout": _workouts, "mining": _mining, "career": _career, "bloodline": _bloodline}
+GROUPS = {"today": _today, "blinker": _blinker, "going": _going, "turn": _turn, "workout": _workouts, "mining": _mining, "career": _career, "bloodline": _bloodline}
 
 
 def build_extra(names: list[str]) -> None:
