@@ -3,9 +3,10 @@
 発走前のオッズで選んだ場合の回収率を検証するために使う (比較は ``python -m ai.edge.timing``)。
 新しいレースから順に取得し、保存済みのレースは飛ばす。途中で止めても、同じコマンドで続きから始まる。
 
-既定では最新の 1 開催日分 (最大 36 レース) だけを取得する。``--all`` は、時系列オッズの提供期間である
-直近 1 年分を取得する。**無料体験の期間中は、これより前の分を取得しない。** サーバーに負荷をかけないよう、
-1 件ごとに 1 秒の間隔を空ける。
+既定では最新の 1 開催日分 (最大 36 レース) だけを取得する。``--all`` は、時系列オッズの提供が保証されている
+直近 1 年分を取得する。それより前も 2003 年 10 月まで取得できるが、提供は保証されていない。取得するには
+``--start`` で日付を指定する (docs/jra-van-migration.md)。サーバーに負荷をかけないよう、1 件ごとに 1 秒の
+間隔を空ける。開催中は当日の更新を優先して休む。
 解約時は ``data/jravan.db`` を含む取得データをすべて削除する (docs/jra-van-migration.md)。
 
 停止するには Ctrl-C を使う。``KEIBA_SCRAPER_STOP=1`` なら実行しない。
@@ -15,13 +16,13 @@ CLI:
     python -m jobs.fetch_jravan_odds                     # 最新の 1 開催日分 (単勝・複勝)
     python -m jobs.fetch_jravan_odds --all               # 直近 1 年分
     python -m jobs.fetch_jravan_odds --all --quinella    # 馬連も取得する
+    python -m jobs.fetch_jravan_odds --all --start 2003-10-04    # 提供されている全期間
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import re
 import sys
 import threading
 import time
@@ -31,7 +32,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import Engine, select
 
 from core.logging import configure_logging, get_logger
-from core.paths import db_path, raw_dir
+from core.paths import db_path
 from db.jravan_db import make_jravan_engine, parse_win_place, save_series, saved_races
 from db.models.race import Race, is_central_race
 from db.odds_db import odds_session_scope
@@ -41,10 +42,11 @@ from scraper.jvlink import QUINELLA, WIN_PLACE, JVLink, JVLinkError, JVLinkUnava
 
 log = get_logger(__name__)
 
-_POST_TIME = re.compile(r"発走\s*:\s*(\d{1,2}):(\d{2})")
 _EMPTY_DAYS = 5  # 1 レースも取得できない開催日がこれだけ続いたら、提供期間の外とみなす
+_RACING_HOURS = range(9, 17)
 _PAUSE = 1.0  # 1 件ごとの間隔。運営が短時間の大量のリクエストを控えるよう求めている
 _RETRIES = 3
+_BUSY_SECONDS = 60.0
 _RETRY_SECONDS = 30.0
 _HANG_SECONDS = 180.0  # JV-Link が応答しなくなった場合に終了するまでの時間
 
@@ -64,15 +66,23 @@ def latest_day(races: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return [x for x in races if x[1] == races[0][1]]
 
 
-def post_time(race_id: str, date: str) -> datetime | None:
-    """保存済みの結果のページから発走時刻を読む。過去のレースはデータベースに発走時刻が無いため。"""
-    path = raw_dir() / race_id[:4] / race_id[4:6] / f"{race_id}.html"
-    if not path.exists():
-        return None
-    m = _POST_TIME.search(path.read_text(encoding="utf-8", errors="replace"))
-    if m is None:
-        return None
-    return datetime.fromisoformat(date) + timedelta(hours=int(m[1]), minutes=int(m[2]))
+def post_times(engine: Engine, races: list[tuple[str, str]]) -> dict[str, datetime]:
+    """race_id → 発走時刻 (日本時間、タイムゾーンなし)。"""
+    with session_scope(engine) as s:
+        rows = s.execute(
+            select(Race.race_id, Race.post_time).where(
+                Race.post_time.is_not(None), Race.date >= min(d for _, d in races), Race.date <= max(d for _, d in races)
+            )
+        )
+        return {r: datetime.fromisoformat(p).replace(tzinfo=None) for r, p in rows}
+
+
+def racing_now(engine: Engine, now: datetime) -> bool:
+    """開催中か。この間は当日の更新を優先し、過去のデータは取得しない。"""
+    if now.hour not in _RACING_HOURS:
+        return False
+    with session_scope(engine) as s:
+        return s.scalar(select(Race.race_id).where(is_central_race(), Race.date == now.date().isoformat()).limit(1)) is not None
 
 
 class _Watchdog:
@@ -110,13 +120,15 @@ def _fetch(link: JVLink, dataspec: str, key: str, sleep: Callable[[float], None]
 def run_fetch(
     link: JVLink,
     races: list[tuple[str, str]],
+    posts: dict[str, datetime],
     store: Engine,
     dataspecs: tuple[str, ...] = (WIN_PLACE,),
     *,
     pause: float = _PAUSE,
     sleep: Callable[[float], None] = time.sleep,
+    busy: Callable[[], bool] = lambda: False,
 ) -> dict[str, int]:
-    """``races`` は新しい順。提供期間より前に達したら終了する。"""
+    """``races`` は新しい順。提供期間より前に達したら終了する。``busy`` の間は待つ。"""
     counts = {"saved": 0, "no_data": 0, "no_post_time": 0}
     with odds_session_scope(store) as s:
         done = {spec: saved_races(s, spec) for spec in dataspecs}
@@ -127,6 +139,8 @@ def run_fetch(
             log.info("停止の指示があったため終了します")
             break
         if date != day:
+            while busy() and not stop_flag.is_stopped():
+                sleep(_BUSY_SECONDS)
             empty_days = 0 if day_found else empty_days + 1
             if empty_days >= _EMPTY_DAYS:
                 log.info("%s 以前のデータは提供されていないため終了します", day)
@@ -137,7 +151,7 @@ def run_fetch(
             day_found = True
         if not todo:
             continue
-        at = post_time(race_id, date)
+        at = posts.get(race_id)
         if at is None:
             counts["no_post_time"] += 1
             day_found = True  # 提供の有無を確かめていないので、空の日とは数えない
@@ -158,10 +172,10 @@ def run_fetch(
     return counts
 
 
-def check(link: JVLink, races: list[tuple[str, str]]) -> bool:
+def check(link: JVLink, races: list[tuple[str, str]], posts: dict[str, datetime]) -> bool:
     """最新の 1 レースを取得し、内容を表示する。"""
     for race_id, date in races:
-        at = post_time(race_id, date)
+        at = posts.get(race_id)
         records = _fetch(link, WIN_PLACE, race_key(race_id, date), time.sleep) if at else []
         series = [x for r in records if (x := parse_win_place(r, at)) is not None]
         if not series:
@@ -187,17 +201,21 @@ def main() -> int:
     configure_logging()
     start = args.start or (datetime.now() - timedelta(days=364)).date().isoformat()
     yesterday = (datetime.now() - timedelta(days=1)).date().isoformat()
-    races = target_races(make_engine(db_path()), start, yesterday)
+    engine = make_engine(db_path())
+    races = target_races(engine, start, yesterday)
     if not args.all:
         races = latest_day(races)
+    posts = post_times(engine, races) if races else {}
     try:
         with _Watchdog(_HANG_SECONDS):
             link = JVLink()
         if args.check:
-            return 0 if check(link, races) else 1
+            return 0 if check(link, races, posts) else 1
         specs = (WIN_PLACE, QUINELLA) if args.quinella else (WIN_PLACE,)
         log.info("対象 %d レース", len(races))
-        counts = run_fetch(link, races, make_jravan_engine(), specs)
+        counts = run_fetch(
+            link, races, posts, make_jravan_engine(), specs, busy=lambda: racing_now(engine, datetime.now())
+        )
     except (JVLinkUnavailable, JVLinkError) as e:
         print(e, file=sys.stderr)
         return 1

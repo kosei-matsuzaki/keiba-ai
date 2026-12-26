@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable
 from itertools import islice
 from pathlib import Path
 
-from db.jravan_records import _n, _s, division, kind, race_id
+from db.jravan_records import DELETED, _n, _s, division, kind, race_id
 
 _BATCH = 20_000
 
@@ -172,7 +172,9 @@ def store(con: sqlite3.Connection, records: Iterable[bytes]) -> int:
     it, total = iter(records), 0
     while chunk := list(islice(it, _BATCH)):
         table, parse = PARSERS[kind(chunk[0])]
-        rows = [row for r in chunk if division(r) not in "09" for row in parse(r)]
+        # 馬の情報の 9 は登録抹消で、削除ではない。捨てると、のちに引退した馬だけが欠けて結果が漏れる
+        deleted = {"0"} if kind(chunk[0]) == "UM" else DELETED
+        rows = [row for r in chunk if division(r) not in deleted for row in parse(r)]
         if rows:
             with con:
                 con.executemany(f"INSERT OR REPLACE INTO {table} VALUES ({','.join('?' * len(rows[0]))})", rows)

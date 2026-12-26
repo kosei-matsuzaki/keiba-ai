@@ -67,7 +67,7 @@ def update(
 ) -> int:  # fmt: skip
     """取得したファイルの数を返す。反映まで終わったときだけ、更新の時刻を進める。"""
     began, state = datetime.now(UTC), _state(out)
-    last = datetime.fromisoformat(state.read_text(encoding="utf-8")) if state.exists() else None
+    last = datetime.fromisoformat(state.read_text(encoding="utf-8").strip()) if state.exists() else None
     back = days if days is not None else ((began - last).days + _OVERLAP_DAYS if last else _MAX_DAYS)
     store = make_raw_engine(raw)
     try:

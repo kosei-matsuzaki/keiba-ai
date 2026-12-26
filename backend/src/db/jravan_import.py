@@ -212,10 +212,12 @@ def import_live(engine: Engine, odds_engine: Engine, records: list[bytes]) -> Co
         chunk = [r for r in records if kind(r) == k]
         if chunk:
             counts[k] += import_kind(engine, odds_engine, k, chunk)
-    # 馬番の発表後に出走馬名表から外れた馬を消す
+    # 馬番の発表後に出走馬名表から外れた馬を消す。レース直後の速報 (3・4) は 3 着か 5 着までの馬だけ区分が変わり、
+    # 全頭が揃っているとは限らないため、消す判断には使わない
     lineup: dict[str, set[str]] = {}
+    early = {race_id(r) for r in records if kind(r) == "SE" and division(r) in "34"}
     for r in records:
-        if kind(r) == "SE" and division(r) not in "019B":
+        if kind(r) == "SE" and division(r) not in "019B" and race_id(r) not in early:
             lineup.setdefault(race_id(r), set()).add(r[30:40].decode("ascii"))
     with engine.begin() as con:
         for rid, horses in lineup.items():

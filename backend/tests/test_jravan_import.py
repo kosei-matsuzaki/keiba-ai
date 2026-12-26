@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import subprocess
+import sys
+import time
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -165,6 +169,19 @@ def test_import_results(dbs):
         assert s.scalars(select(Entry.finish_position).order_by(Entry.post_position)).all() == [1, 2]
 
 
+@pytest.mark.parametrize("early", ["3", "4"])
+def test_early_results_with_only_the_placed_horses_keep_the_others(dbs, early):
+    """レース直後の速報には 3 着か 5 着までの馬しか載らない。載っていない馬を取消とみなさない。"""
+    engine, odds = dbs
+    import_live(engine, odds, [ra("2"), se("2021105519", "03", division="2"), se("2021105520", "05", division="2")])
+    first = se("2021105519", "03", "01", division=early)
+    counts = import_live(engine, odds, [ra(early), first])
+    counts += import_live(engine, odds, [first, se("2021105520", "05", division="2")])  # 残りの馬は元の区分のまま
+    assert counts["removed"] == 0
+    with session_scope(engine) as s:
+        assert set(s.execute(select(Entry.horse_id, Entry.finish_position)).tuples()) == {("2021105519", 1), ("2021105520", None)}
+
+
 def test_live_records_do_not_erase_and_drop_withdrawn_horses(dbs):
     engine, odds = dbs
     import_live(engine, odds, [ra("1"), se("2021105519", "00", division="1"), se("2021105520", "00", division="1")])
@@ -259,7 +276,7 @@ def test_update_applies_only_new_files_and_retries_after_a_failure(tmp_path, mon
             jravan_update.update(lambda: JVLink(com), raw, out)
     assert not (out / "updated-at.txt").exists()
     before = datetime.now(UTC) - timedelta(minutes=1)
-    (out / "updated-at.txt").write_text(before.isoformat(), encoding="utf-8")
+    (out / "updated-at.txt").write_text(f"{before.isoformat()}\n", encoding="utf-8")  # 手で書いた改行も読める
     assert jravan_update.update(lambda: JVLink(com), raw, out) == 0  # 前回取得した分は取得し直さない
     assert courses() == [(RID, 2500)]  # 反映はする
     first_day = com.opens[-1][1]
@@ -298,6 +315,10 @@ def test_extra_tables(tmp_path):
     mining = rec("DM", "7", 303, {28: "1500", 32: "03" + "23150" + "0050" + "0060"})
     assert jravan_extra.store(con, [mining]) == 1
     assert con.execute("SELECT no, time, error_plus, error_minus FROM mining_time").fetchone() == (3, 15150, 50, 60)
+    # 登録抹消 (9) の馬も血統を残す。削除 (0) は書き込まない
+    horses = [rec("UM", d, 1609, {12: h, 251: "母"}) for d, h in (("1", "2021100001"), ("9", "2021100002"), ("0", "2021100003"))]
+    assert jravan_extra.store(con, horses) == 2
+    assert con.execute("SELECT horse_id FROM pedigrees ORDER BY 1").fetchall() == [("2021100001",), ("2021100002",)]
     con.close()
 
 
@@ -319,18 +340,26 @@ def test_raceday_updates_lineups_odds_and_settles(dbs, tmp_path):
         return sum(spec == ALL_ODDS for spec, _ in com.calls)
 
     assert run.tick(POST - timedelta(minutes=60))
-    assert run.tick(POST - timedelta(minutes=50))
-    assert odds_calls() == 1  # 発走 10 分前までは 20 分おき
+    assert run.tick(POST - timedelta(minutes=56))
+    assert odds_calls() == 1  # 発走 10 分前までは 5 分おき
+    assert run.tick(POST - timedelta(minutes=55))
+    assert odds_calls() == 2
+    with store.connect() as con:  # 前回と同じオッズは保存しない
+        assert con.execute(text("SELECT count(*) FROM odds_live")).scalar() == 1
+    assert run.publish_interval(POST - timedelta(minutes=55)) == timedelta(minutes=3)
+    assert run.publish_interval(POST - timedelta(minutes=6)) == timedelta(minutes=1)
+    assert run.publish_interval(POST + timedelta(minutes=1)) == timedelta(minutes=3)
+    assert run.publish_interval(POST - timedelta(hours=3)) == timedelta(minutes=30)
     assert run.tick(POST - timedelta(minutes=10))
     assert run.tick(POST - timedelta(minutes=9))
-    assert odds_calls() == 3
+    assert odds_calls() == 4
     with session_scope(engine) as s:
         s.add(BetRecord(created_at="2026-12-20T15:00:00", race_id=RID, bet_type="単勝", combo="3", stake=100, source="manual"))
     com.answers[ALL_ODDS, race_key(RID, DAY)] = _live_odds("4")
     assert run.tick(POST + timedelta(minutes=2))
     com.answers["0B15", "20261220"] = [ra(), se("2021105519", "03", "01"), se("2021105520", "05", "02"), hr()]
     assert run.tick(POST + timedelta(minutes=20))
-    assert odds_calls() == 4  # 最終オッズのあとは取得しない
+    assert odds_calls() == 5  # 最終オッズのあとは取得しない
     with session_scope(engine) as s:
         assert s.scalars(select(BetRecord.payout)).one() == 250
     assert not run.tick(POST + timedelta(minutes=61))
@@ -369,6 +398,17 @@ def test_raceday_writes_only_changes(dbs, tmp_path, monkeypatch):
         assert s.scalars(select(Entry.jockey_id)).one() == "00660"
 
 
+def test_a_changed_race_is_passed_with_all_its_horses(dbs, tmp_path):
+    """着順の出た馬だけ区分が変わっても、同じレースの残りの馬も一緒に渡す。"""
+    waiting = se("2021105520", "05", division="2")
+    com = FakeCom({("0B15", "20261220"): [ra("2"), se("2021105519", "03", division="2"), waiting]})
+    run = raceday.RaceDay(lambda: JVLink(com), *dbs, make_jravan_engine(tmp_path / "jravan.db"), [DAY])
+    run._changed("0B15", DAY)
+    first = se("2021105519", "03", "01", division="4")
+    com.answers["0B15", "20261220"] = [ra("2"), first, waiting]
+    assert run._changed("0B15", DAY) == [first, waiting]
+
+
 def test_catch_up_fetches_missing_confirmed_odds(dbs, tmp_path):
     engine, odds = dbs
     com = FakeCom({
@@ -390,14 +430,37 @@ def test_publisher_runs_one_process_at_a_time(monkeypatch):
 
     started = []
     monkeypatch.setattr(raceday.subprocess, "Popen", lambda *_, **__: started.append(Process()) or started[-1])
-    publisher, now = raceday.Publisher(), datetime(2026, 12, 26, 10)
-    publisher.tick(now, True)
-    publisher.tick(now + timedelta(minutes=1), True)
-    publisher.tick(now + timedelta(minutes=4), True)  # 前の送信が終わっていない
+    publisher, now, every = raceday.Publisher(), datetime(2026, 12, 26, 10), timedelta(minutes=3)
+    publisher.tick(now, every)
+    publisher.tick(now + timedelta(minutes=1), every)
+    publisher.tick(now + timedelta(minutes=4), every)  # 前の送信が終わっていない
     assert len(started) == 1
     started[0].done = 0
-    publisher.tick(now + timedelta(minutes=5), True)
+    publisher.tick(now + timedelta(minutes=5), every)
     assert len(started) == 2
     started[1].done = 0
-    publisher.tick(now + timedelta(minutes=10), False)  # 開催の時間帯の外
-    assert len(started) == 2
+    publisher.tick(now + timedelta(minutes=6), timedelta(minutes=1))  # 発走が近い
+    assert len(started) == 3
+
+
+def test_features_are_warmed_while_the_worker_watches_its_parent(tmp_path):
+    """標準入力を読んでいる間に起動した子プロセスが、起動の途中で止まらないこと。"""
+    code = (
+        "import threading, time\n"
+        "from jobs import jravan_raceday as r\n"
+        "threading.Thread(target=r._exit_with_parent, daemon=True).start()\n"
+        "time.sleep(0.5)\n"
+        "r._WARM_SECONDS = 60\n"
+        "r.warm_features()\n"  # DB が無いので失敗するが、待たされずに戻る
+        "print('returned', flush=True)\n"
+    )
+    env = {**os.environ, "KEIBA_DATA_DIR": str(tmp_path), "KEIBA_DB_DIR": str(tmp_path)}
+    child = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+    try:
+        start = time.monotonic()
+        assert b"returned" in child.stdout.readline()
+        assert time.monotonic() - start < 50
+    finally:
+        child.stdin.close()
+        child.stdout.close()
+        child.wait(10)

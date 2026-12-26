@@ -55,6 +55,9 @@ ARMS = {
     "A": ("base", ""), "old": ("old", ""),
     "workout": ("base", "workout"), "mining": ("base", "mining"), "career": ("base", "career"),
     "bloodline": ("base", "bloodline"), "all": ("base", "workout,mining,career,bloodline"),
+    # 個別の効果を見る組。ブリンカーは career にも含まれるため、all との組み合わせは馬場別の成績だけを足す
+    "blinker": ("base", "blinker"), "going": ("base", "going"),
+    "all_going": ("base", "workout,mining,career,bloodline,going"),
 }
 
 
@@ -182,12 +185,123 @@ def _bloodline(runs: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-GROUPS = {"workout": _workouts, "mining": _mining, "career": _career, "bloodline": _bloodline}
+_SETTLED = 25  # 発走からこの分数が過ぎたレースだけを使う。判断する時点 (発走約 6 分前) で結果が確定している
 
 
-def build_extra() -> None:
+def _today(runs: pd.DataFrame) -> pd.DataFrame:
+    """同じ日・同じ競馬場で、すでに確定したレースから分かる馬場の偏りと、騎手の当日の成績。
+
+    特徴量は対象日より前の情報だけで作る決まりの例外で、検証に限ってユーザーの了承を得ている (2026-12-26)。
+    偏りは、市場の見積もりを上回った分が枠や位置取りとどれだけ連動したかで測る。前日の同じ競馬場の値も別に持つ。
+    """
+    con = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True, timeout=60)
+    sql = (
+        "SELECT e.race_id, e.post_position AS no, e.jockey_id AS jockey, e.passing, r.post_time FROM entries e"
+        " JOIN races r USING (race_id) WHERE e.post_position IS NOT NULL AND r.date >= ?"
+    )
+    chunks = pd.read_sql_query(sql, con, params=(runs["date"].min(),), chunksize=300_000)
+    more = pd.concat([_share_strings(c) for c in chunks], ignore_index=True).drop_duplicates(KEYS)
+    con.close()
+    # 地方のレースは市場の見積もりが無いので使わない
+    df = runs[runs["beat_top3"].notna()].merge(more, on=KEYS, how="left")
+    field = df.groupby("race_id")["no"].transform("size")
+    df["draw_x"] = df.groupby("race_id")["no"].rank() / field - 0.5
+    df["early_x"] = pd.to_numeric(df["passing"].str.split("-").str[0], errors="coerce") / field - 0.5
+    df["turf"] = df["surface"] == "芝"
+    post = pd.to_datetime(df["post_time"].str[:16])
+    df["minute"] = post.dt.hour * 60 + post.dt.minute
+    df["place"] = df["race_id"].str[4:6]
+    for x in ("draw", "early"):
+        ok = df[f"{x}_x"].notna()
+        df[f"{x}_xy"] = (df[f"{x}_x"] * df["beat_top3"]).where(ok, 0.0)
+        df[f"{x}_xx"] = (df[f"{x}_x"] ** 2).where(ok, 0.0)
+    sums = ["draw_xy", "draw_xx", "early_xy", "early_xx"]
+    races = df.groupby("race_id").agg(
+        day=("day", "first"), place=("place", "first"), turf=("turf", "first"), minute=("minute", "first"),
+        **{c: (c, "sum") for c in sums},
+    )  # fmt: skip
+    races["surprise"] = -np.log((df["win_share"].where(df["win"] > 0)).groupby(df["race_id"]).max().clip(lower=1e-3))
+    out: dict[str, list] = {}
+    for _, g in races.groupby(["day", "place"], sort=False):
+        done = g["minute"].to_numpy()[None, :] <= g["minute"].to_numpy()[:, None] - _SETTLED
+        same = done & (g["turf"].to_numpy()[None, :] == g["turf"].to_numpy()[:, None])
+        for c in sums:
+            out.setdefault(c, []).append(same @ g[c].to_numpy())
+        seen = done.sum(1)
+        out.setdefault("today_races", []).append(seen)
+        out.setdefault("today_surprise", []).append(done @ g["surprise"].fillna(2.0).to_numpy() / np.maximum(seen, 1))
+        out.setdefault("race_id", []).append(g.index.to_numpy())
+    now = pd.DataFrame({k: np.concatenate(v) for k, v in out.items()})
+    whole = races.groupby(["place", "turf", "day"])[sums].sum().reset_index()
+    before = whole.assign(day=whole["day"] + pd.Timedelta(days=1))  # 翌日のレースから見た前日
+    now = now.merge(races[["day", "place", "turf"]], left_on="race_id", right_index=True)
+    now = now.merge(before, on=["place", "turf", "day"], how="left", suffixes=("", "_eve"))
+    prior = 4.0  # 約 3 レース分
+    for x in ("draw", "early"):
+        for tail, name in (("", "today"), ("_eve", "eve")):
+            now[f"{name}_{x}"] = now[f"{x}_xy{tail}"] / (now[f"{x}_xx{tail}"] + prior)
+    names = ["today_draw", "eve_draw", "today_early", "eve_early"]
+    df = df.merge(now[["race_id", "today_races", "today_surprise", *names]], on="race_id", how="left")
+    # 前に行く馬かどうかは、過去のレースの位置取り (その日より前) で見る
+    for name in ("today", "eve"):
+        df[f"{name}_draw_fit"] = df[f"{name}_draw"] * df["draw_x"]
+        df[f"{name}_early_fit"] = df[f"{name}_early"] * (df["avg_early"] - 0.5)
+    # 騎手の、その日の確定したレースでの成績
+    df = df.sort_values(["day", "jockey", "minute"], kind="stable").reset_index(drop=True)
+    ride = df[["race_id", "no", "day", "jockey", "minute", "beat_top3", "beat_win"]].dropna(subset=["jockey", "minute"])
+    g = ride.groupby(["day", "jockey"], sort=False)
+    total = pd.DataFrame({"n": g.cumcount() + 1, "t": g["beat_top3"].cumsum(), "w": g["beat_win"].cumsum()})
+    past = pd.concat([ride[["day", "jockey", "minute"]], total], axis=1).assign(key=lambda d: d["day"] + pd.to_timedelta(d["minute"], "min"))
+    ask = ride[[*KEYS, "day", "jockey"]].assign(key=ride["day"] + pd.to_timedelta(ride["minute"] - _SETTLED, "min"))
+    got = pd.merge_asof(ask.sort_values("key"), past.sort_values("key").drop(columns="minute"), on="key", by=["day", "jockey"])
+    got["today_jockey_n"] = got["n"].fillna(0)
+    got["today_jockey_top3"] = got["t"].fillna(0) / (got["today_jockey_n"] + 8)
+    got["today_jockey_win"] = got["w"].fillna(0) / (got["today_jockey_n"] + 8)
+    extra = ["today_jockey_n", "today_jockey_top3", "today_jockey_win"]
+    df = df.merge(got[[*KEYS, *extra]], on=KEYS, how="left")
+    fits = [f"{n}_{x}_fit" for n in ("today", "eve") for x in ("draw", "early")]
+    return df[[*KEYS, "today_races", "today_surprise", *names, *fits, *extra]]
+
+
+def _blinker(runs: pd.DataFrame) -> pd.DataFrame:
+    """ブリンカーの有無と、前走からの着脱。出馬表の確定時に公表される。"""
+    d = _read("SELECT race_id, horse_id, blinker FROM entry_details")
+    df = runs[[*KEYS, "horse_id", "day"]].merge(d, on=["race_id", "horse_id"], how="left")
+    df = df.sort_values(["day", "race_id"], kind="stable")
+    before = df.groupby("horse_id", sort=False)["blinker"].shift(1)
+    return df[[*KEYS, "blinker"]].assign(blinker_changed=(df["blinker"] - before).where(before.notna()))
+
+
+def _going(runs: pd.DataFrame) -> pd.DataFrame:
+    """馬自身の、当日と同じ馬場状態での成績 (その日より前の、市場の見積もりを上回った分の平均)。
+
+    稍重・重・不良は件数が少ないため「道悪」にまとめ、芝とダートは分ける。
+    """
+    con = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True, timeout=60)
+    going = pd.read_sql_query(
+        "SELECT race_id, track_condition AS going FROM races WHERE date >= ?", con, params=(runs["date"].min(),)
+    )
+    con.close()
+    df = runs.merge(going, on="race_id", how="left").reset_index(drop=True)
+    df["wet"] = (df["going"] != "良").astype("float32").where(df["going"].notna())
+    df["footing"] = (df["surface"].astype(str) + df["wet"].astype(str)).where(df["wet"].notna())
+    out = df[KEYS].copy()
+    keys = ["horse_id", "footing"]
+    out["horse_going_win"] = _past_mean(df, keys, "beat_win", 4)["mean"].to_numpy()
+    top3 = _past_mean(df, keys, "beat_top3", 4)
+    out["horse_going_top3"], out["horse_going_n"] = top3["mean"].to_numpy(), top3["n"].to_numpy()
+    # 馬場を問わない成績との差。道悪の得意・不得意を表す
+    usual = _past_mean(df, ["horse_id", "surface"], "beat_top3", 4)["mean"].to_numpy()
+    out["horse_going_gap"] = out["horse_going_top3"] - usual
+    return out
+
+
+GROUPS = {"today": _today, "blinker": _blinker, "going": _going, "workout": _workouts, "mining": _mining, "career": _career, "bloodline": _bloodline}
+
+
+def build_extra(names: list[str]) -> None:
     """``table`` で作った中で最も古い年からの表に合わせて作る。"""
-    tables = [pd.read_pickle(x)[[*KEYS, "date", "win", "win_share", "top3", "trio_any"]] for x in home().glob("table-*.pkl")]
+    tables = [pd.read_pickle(x)[[*KEYS, "date", "win", "win_share", "top3", "trio_any", "avg_early"]] for x in home().glob("table-*.pkl")]
     base = min(tables, key=lambda t: t["date"].min())
     del tables
     con = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True, timeout=60)
@@ -199,15 +313,15 @@ def build_extra() -> None:
     chunks = pd.read_sql_query(sql, con, params=(base["date"].min(),), chunksize=300_000)
     runs = pd.concat([_share_strings(c) for c in chunks], ignore_index=True)
     con.close()
-    beat = base[KEYS].copy()
+    beat = base[[*KEYS, "win", "win_share", "avg_early"]].copy()
     beat["beat_win"], beat["beat_top3"] = base["win"] - base["win_share"], base["top3"] - base["trio_any"]
     keep = base[KEYS]
     del base
     runs["day"] = pd.to_datetime(runs["date"])
     runs = runs.drop_duplicates(KEYS).merge(beat, on=KEYS, how="left")
-    for name, make in GROUPS.items():
-        wait_for_memory()
-        part = make(runs).merge(keep, on=KEYS)
+    for name in names:
+        wait_for_memory(1.2)
+        part = GROUPS[name](runs).merge(keep, on=KEYS)
         cols = [c for c in part.columns if c not in KEYS]
         part[cols] = part[cols].astype("float32")
         part.to_pickle(home() / f"extra-{name}.pkl")
@@ -294,10 +408,10 @@ def plan() -> None:
     table, groups = arms.pop("A")
     step("run", "A", "--table", table, "--groups", groups)
     if not (home() / "table-old.pkl").exists():
-        wait_for_memory(4.5)
+        wait_for_memory(3.0)
         step("table", "old", since="2004")
-    if not all((home() / f"extra-{g}.pkl").exists() for g in GROUPS):
-        step("extra")
+    if missing := [g for g in GROUPS if not (home() / f"extra-{g}.pkl").exists()]:
+        step("extra", *missing)
     for arm, (table, groups) in arms.items():
         step("run", arm, "--table", table, "--groups", groups)
     compare(list(ARMS))
@@ -342,7 +456,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("table").add_argument("name")
-    sub.add_parser("extra")
+    sub.add_parser("extra").add_argument("groups", nargs="*", default=list(GROUPS))
     sub.add_parser("plan")
     r = sub.add_parser("run")
     r.add_argument("arm")
@@ -361,7 +475,7 @@ def main() -> None:
         df.to_pickle(home() / f"table-{args.name}.pkl")
         log.info("%s: %d レース、%d 頭、%s から", args.name, df["race_id"].nunique(), len(df), df["date"].min())
     elif args.command == "extra":
-        build_extra()
+        build_extra(args.groups)
     elif args.command == "plan":
         plan()
     elif args.command == "run":

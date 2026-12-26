@@ -3,9 +3,9 @@
 起動すると、直近 1 週間の結果と先の開催の出馬表を取り込み、当日は最終レースの結果が出るまで動き続ける。
 
 - 1 分おき: 出馬表の変更、馬体重、天候と馬場状態、結果
-- 発走 10 分前から最終オッズまで 1 分おき: 全券種のオッズ。それより前は 20 分おき
+- 発走 10 分前から最終オッズまで 1 分おき: 全券種のオッズ。それより前は 5 分おき
 - 前日の 18 時から 1 時間おき: 翌日のレースのオッズ (前日発売)
-- 開催中は 3 分おき: 公開用の画面への送信 (``jobs/publish.py``)
+- 開催中は 3 分おき、発走まで 10 分以内のレースがある間は 1 分おき: 公開用の画面への送信 (``jobs/publish.py``)
 
 予想は画面を開いた時点のオッズで計算するため、ここでは計算しない。受け取ったオッズは変換せずに
 ``data/jravan.db`` にも保存し、締切直前の変動の検証に使う。
@@ -29,7 +29,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import Engine, select, text
@@ -56,7 +55,7 @@ _REFRESH = timedelta(minutes=1)
 _IDLE_REFRESH = timedelta(minutes=30)  # 開催の時間帯の外
 _NEAR = timedelta(minutes=10)
 _NEAR_INTERVAL = timedelta(minutes=1)
-_FAR_INTERVAL = timedelta(minutes=20)
+_FAR_INTERVAL = timedelta(minutes=5)
 _EVE_INTERVAL = timedelta(hours=1)
 _EVE_HOUR = 18  # 前日発売のオッズを読み始める時刻
 _AFTER_LAST = timedelta(minutes=60)  # 最終レースの結果を待つ時間
@@ -64,8 +63,10 @@ _ACTIVE_BEFORE = timedelta(hours=2)
 _PAST_DAYS = 7  # 速報の提供期間は 1 週間
 _AHEAD_DAYS = 3
 _PUBLISH_INTERVAL = timedelta(minutes=3)
+_NEAR_PUBLISH_INTERVAL = timedelta(minutes=1)  # 発走 6 分前に確定する候補を、締切までに画面へ出す
 _POLL_SECONDS = 2.0
 _HANG_SECONDS = 60.0
+_WARM_SECONDS = 900.0  # 特徴量の計算を待つ上限。超えたらオッズの取得を優先する
 
 
 class RaceDay:
@@ -77,6 +78,7 @@ class RaceDay:
         self._link: JVLink | None = None
         self._refreshed = datetime.min
         self._odds_at: dict[str, datetime] = {}
+        self._last_odds: dict[str, list[bytes]] = {}
         self._done: set[str] = set()
         self._last: dict[tuple[str, str], set[bytes]] = {}  # 前回と同じレコードは書き込まない
         self.posts: dict[str, datetime] = {}
@@ -94,15 +96,16 @@ class RaceDay:
     def _changed(self, dataspec: str, day: str) -> list[bytes]:
         """1 日分のうち前回から変わったレコード。
 
-        出走馬は、変わったレースの全頭をまとめて返す (取り消された馬の判定に使う)。
+        出走馬は、変わったレースの全頭をまとめて返す (取り消された馬の判定に使う)。区分は馬ごとに変わるため、
+        まとめる単位に含めない。
         """
         key = (dataspec, day.replace("-", ""))
         records = self._fetch(*key)
         if not records:
             return []
         before, self._last[key] = self._last.get(key, set()), set(records)
-        new = {r[:3] + r[11:27] for r in records if r not in before}
-        return [r for r in records if r[:3] + r[11:27] in new]
+        new = {r[:2] + r[11:27] for r in records if r not in before}
+        return [r for r in records if r[:2] + r[11:27] in new]
 
     def refresh(self, dates: list[str]) -> None:
         """出馬表、馬体重、馬場、結果。結果が出たレースは購入記録も確定する。"""
@@ -160,6 +163,9 @@ class RaceDay:
         records = [r for r in records if race_date(r) == post.date().isoformat()]
         if not records:
             return
+        if post - now > _NEAR and records == self._last_odds.get(race_id):
+            return
+        self._last_odds[race_id] = records
         with odds_session_scope(self._store) as s:
             save_live(s, race_id, post, now, records)
         self._import_odds(records)
@@ -170,6 +176,11 @@ class RaceDay:
 
     def active(self, now: datetime) -> bool:
         return any(p - _ACTIVE_BEFORE <= now <= p + _AFTER_LAST for p in self.posts.values())
+
+    def publish_interval(self, now: datetime) -> timedelta:
+        if any(timedelta() <= p - now <= _NEAR for p in self.posts.values()):
+            return _NEAR_PUBLISH_INTERVAL
+        return _PUBLISH_INTERVAL if self.active(now) else _IDLE_REFRESH
 
     def tick(self, now: datetime) -> bool:
         """時刻が来た取得を行う。対象の日がすべて終わっていれば False。"""
@@ -223,12 +234,13 @@ def _warm() -> None:
 def warm_features() -> None:
     """過去のレースから計算する特徴量を保存しておき、画面を開いたときに待たせない。
 
-    計算に約 3GB のメモリを使うため、別のプロセスで行って解放する。
+    計算に約 3GB のメモリを使うため、別のプロセスで行って解放する。標準入力は親が監視に使っている。
+    引き継ぐと (multiprocessing は引き継ぐ) 子プロセスが起動の途中で止まるため、必ず切り離す。
     """
+    code = "from jobs.jravan_raceday import _warm; _warm()"
     try:
-        with ProcessPoolExecutor(1) as pool:
-            pool.submit(_warm).result()
-    except Exception as e:  # 失敗しても、画面を開いたときに計算される
+        subprocess.run([sys.executable, "-c", code], stdin=subprocess.DEVNULL, timeout=_WARM_SECONDS, check=True)
+    except (OSError, subprocess.SubprocessError) as e:  # 失敗しても、画面を開いたときに計算される
         log.warning("特徴量を先に計算できませんでした: %s", e)
 
 
@@ -239,8 +251,8 @@ class Publisher:
         self._process: subprocess.Popen | None = None
         self._at = datetime.min
 
-    def tick(self, now: datetime, active: bool) -> None:
-        if now - self._at < (_PUBLISH_INTERVAL if active else _IDLE_REFRESH):
+    def tick(self, now: datetime, interval: timedelta) -> None:
+        if now - self._at < interval:
             return
         if self._process is not None and self._process.poll() is None:
             return
@@ -272,7 +284,7 @@ def work(dates: list[str], once: bool, race_ids: list[str] | None = None) -> int
                 log.info("対象の開催は終わりました")
                 break
             keep_awake(runner.active(now))
-            publisher.tick(now, runner.active(now))
+            publisher.tick(now, runner.publish_interval(now))
             time.sleep(_POLL_SECONDS)
     except JVLinkUnavailable as e:
         log.error("%s", e)

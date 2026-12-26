@@ -125,14 +125,14 @@ def _races(days: int, per_day: int = 2) -> list[tuple[str, str]]:
 
 
 def test_run_fetch_saves_resumes_and_stops_outside_the_period(store, monkeypatch):
-    monkeypatch.setattr(job, "post_time", lambda _r, d: datetime.fromisoformat(d + "T15:40:00"))
     races = _races(12)
+    posts = {r: datetime.fromisoformat(d + "T15:40:00") for r, d in races}
     record = o1("12201531", {1: ("0024", "0011", "0015")})
     com = FakeCom({(WIN_PLACE, race_key(r, d)): [record] for r, d in races[:4]})
-    assert job.run_fetch(JVLink(com), races, store, pause=0)["saved"] == 4
+    assert job.run_fetch(JVLink(com), races, posts, store, pause=0)["saved"] == 4
     assert len(com.calls) == 4 + 2 * job._EMPTY_DAYS  # 残りの開催日は問い合わせない
     com.calls.clear()
-    job.run_fetch(JVLink(com), races, store, pause=0)
+    job.run_fetch(JVLink(com), races, posts, store, pause=0)
     assert not {k for _, k in com.calls} & {race_key(r, d) for r, d in races[:4]}
     with odds_session_scope(store) as s:
         assert saved_races(s, WIN_PLACE) == {r for r, _ in races[:4]}
@@ -146,31 +146,36 @@ def test_without_all_only_the_latest_day_is_requested():
 
 
 def test_run_fetch_obeys_the_stop_flag(store, monkeypatch):
-    monkeypatch.setattr(job, "post_time", lambda _r, _d: POST)
     com = FakeCom({})
     stop_flag.set_stopped()
-    job.run_fetch(JVLink(com), _races(2), store, pause=0)
+    job.run_fetch(JVLink(com), _races(2), {r: POST for r, _ in _races(2)}, store, pause=0)
     assert com.calls == []
 
 
 def test_transient_errors_are_retried_and_others_are_not(store, monkeypatch):
-    monkeypatch.setattr(job, "post_time", lambda _r, _d: POST)
     waits = []
     for code, calls in ((-421, job._RETRIES), (-301, 1)):
         com = FakeCom({(WIN_PLACE, race_key(RID, "2026-12-20")): code})
         with pytest.raises(JVLinkError):
-            job.run_fetch(JVLink(com), [(RID, "2026-12-20")], store, sleep=waits.append)
+            job.run_fetch(JVLink(com), [(RID, "2026-12-20")], {RID: POST}, store, sleep=waits.append)
         assert len(com.calls) == calls
     assert len(waits) == job._RETRIES - 1
 
 
-def test_post_time_is_read_from_the_saved_page(tmp_path, monkeypatch):
-    monkeypatch.setenv("KEIBA_DATA_DIR", str(tmp_path))
-    folder = tmp_path / "raw" / "2026" / "06"
-    folder.mkdir(parents=True)
-    (folder / f"{RID}.html").write_text("<span>天候 : 晴&nbsp;/&nbsp;発走 : 15:40</span>", encoding="utf-8")
-    assert job.post_time(RID, "2026-12-20") == POST
-    assert job.post_time("202606050812", "2026-12-20") is None
+def test_post_times_come_from_the_database_and_racing_hours_are_avoided(tmp_path, store):
+    engine = make_engine(tmp_path / "k.db")
+    Base.metadata.create_all(engine)
+    with session_scope(engine) as s:
+        s.add(Race(race_id=RID, date="2026-12-20", course="中山", surface="芝", distance=2500, post_time="2026-12-20T15:40:00+09:00"))
+        s.commit()
+    assert job.post_times(engine, [(RID, "2026-12-20")]) == {RID: POST}
+    assert job.racing_now(engine, datetime(2026, 12, 20, 9))
+    assert not job.racing_now(engine, datetime(2026, 12, 20, 17))
+    assert not job.racing_now(engine, datetime(2026, 12, 21, 12))
+
+    com, answers, waits = FakeCom({}), [True, True, False], []
+    job.run_fetch(JVLink(com), [(RID, "2026-12-20")], {RID: POST}, store, sleep=waits.append, busy=lambda: answers.pop(0))
+    assert waits.count(job._BUSY_SECONDS) == 2 and len(com.calls) == 1
 
 
 def test_snapshots_use_only_odds_announced_by_the_decision_time(store):

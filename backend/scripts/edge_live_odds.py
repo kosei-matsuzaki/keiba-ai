@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from edge_jravan_features import home, wait_for_memory
 
 from ai.edge.features import KEYS
-from ai.edge.model import EdgeModel, softmax_by
+from ai.edge.model import VARIANTS, EdgeModel, softmax_by
 from ai.edge.stats import interval
 from ai.edge.timing import at_snapshot, snapshots
 from ai.edge.train import MAX_WIN_ODDS, RULES
@@ -44,34 +44,41 @@ log = get_logger(__name__)
 
 OFFSETS = (5, 10)  # 使える値は、平均で発走の約 6 分前と約 11 分前
 _BINS = 20
+_WIN_PLACE = VARIANTS["win_place"]
 
 
-def moves(final: pd.DataFrame, snap: pd.DataFrame) -> tuple[np.ndarray, list[np.ndarray]]:
-    """確定時の単勝の支持率で分けた帯ごとの、発走前との対数比 (単勝の支持率、複勝の下限、上限)。"""
-    m = final[[*KEYS, "win_share", "place_low", "place_high"]].merge(
-        snap[[*KEYS, "win_share", "place_low", "place_high"]], on=KEYS, suffixes=("", "_s")
-    )
-    d = np.column_stack([np.log(m[f"{c}_s"] / m[c]) for c in ("win_share", "place_low", "place_high")])
+def moves(final: pd.DataFrame, snap: pd.DataFrame, columns: list[str] = _WIN_PLACE) -> tuple[np.ndarray, list[np.ndarray]]:
+    """確定時の単勝の支持率で分けた帯ごとの、発走前との対数比。1 頭分の ``columns`` は組のまま持つ。"""
+    m = final[[*KEYS, *columns]].merge(snap[[*KEYS, *columns]], on=KEYS, suffixes=("", "_s"))
+    d = np.column_stack([np.log(m[f"{c}_s"] / m[c]) for c in columns])
     edges = np.quantile(m["win_share"], np.linspace(0, 1, _BINS + 1)[1:-1])
     band = np.searchsorted(edges, m["win_share"])
     return edges, [d[band == b] for b in range(_BINS)]
 
 
-def shake(df: pd.DataFrame, moved: tuple[np.ndarray, list[np.ndarray]], seed: int) -> pd.DataFrame:
+def shake(
+    df: pd.DataFrame, moved: tuple[np.ndarray, list[np.ndarray]], seed: int, columns: list[str] = _WIN_PLACE
+) -> pd.DataFrame:
     """確定オッズの表を、実際の動き方で発走前の値に戻す。"""
     edges, pool = moved
     rng = np.random.default_rng(seed)
     band = np.searchsorted(edges, df["win_share"])
-    d = np.empty((len(df), 3))
+    d = np.empty((len(df), len(columns)))
     for b in range(_BINS):
         at = np.flatnonzero(band == b)
         d[at] = pool[b][rng.integers(0, len(pool[b]), len(at))]
     out = df.copy()
-    share = out["win_share"] * np.exp(d[:, 0])
-    out["win_share"] = (share / share.groupby(out["race_id"]).transform("sum")).astype("float32")
+    move = {c: np.exp(d[:, i]) for i, c in enumerate(columns)}
+    race = out["race_id"]
+    for c in columns:
+        if c.startswith("place_"):
+            continue
+        share = out[c] * move[c]  # 支持率の合計は変えない (馬連は 1 レースで 2)
+        total = out.groupby("race_id")[c].transform("sum")
+        out[c] = (share / share.groupby(race).transform("sum") * total).astype("float32")
     out["win_odds"] = df["win_odds"] * df["win_share"] / out["win_share"]
-    out["place_low"] = (out["place_low"] * np.exp(d[:, 1])).clip(lower=1.0).astype("float32")
-    out["place_high"] = np.maximum(out["place_high"] * np.exp(d[:, 2]), out["place_low"]).astype("float32")
+    out["place_low"] = (out["place_low"] * move["place_low"]).clip(lower=1.0).astype("float32")
+    out["place_high"] = np.maximum(out["place_high"] * move["place_high"], out["place_low"]).astype("float32")
     return out
 
 
