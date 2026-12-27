@@ -510,8 +510,18 @@ def test_restarted_worker_skips_the_slow_preparation(monkeypatch):
     raceday.work([DAY], once=False, resumed=True)
     assert done == ["tick"]
     done.clear()
+    asked = []
+    monkeypatch.setattr(raceday.RaceDay, "has_races", lambda _, days: bool(asked.append(days) or days == [DAY]))
     raceday.work([DAY], once=False)
     assert done == ["catch_up", "refresh", "warm", "tick"]
+
+    # 夜の準備は翌日の開催を見る。無ければ、メモリを使う計算を省く
+    done.clear()
+    monkeypatch.setattr(raceday.RaceDay, "refresh_odds", lambda *_: done.append("odds"))
+    raceday.work([DAY], once=True)
+    tomorrow = (raceday.date.today() + raceday.timedelta(days=1)).isoformat()
+    assert asked == [[DAY], [tomorrow]]
+    assert done == ["catch_up", "refresh", "odds"]
 
 
 def test_features_are_warmed_while_the_worker_watches_its_parent(tmp_path):

@@ -131,6 +131,11 @@ class RaceDay:
             if n := settle_all_pending(s):
                 log.info("購入記録 %d 件を確定しました", n)
 
+    def has_races(self, days: list[str]) -> bool:
+        """``days`` のどれかに、中央の出馬表があるか。"""
+        with session_scope(self._engine) as s:
+            return s.scalar(select(Race.race_id).where(is_central_race(), Race.date.in_(days)).limit(1)) is not None
+
     def catch_up(self, today: date) -> None:
         """直近 1 週間の結果と確定オッズのうち、まだ無いものを取り込む。"""
         for back in range(1, _PAST_DAYS + 1):
@@ -290,7 +295,9 @@ def work(dates: list[str], once: bool, race_ids: list[str] | None = None, resume
             runner.refresh(sorted({*ahead(today), *dates}))
         if once:
             runner.refresh_odds(datetime.now(), race_ids or [])
-        if not race_ids and not resumed:
+        # 計算は約 3GB のメモリを使う。開催が無ければ、次の開催の前日の夜まで行わない
+        upcoming = ahead(date.today())[1:2] if once else dates
+        if not race_ids and not resumed and runner.has_races(upcoming):
             warm_features()
         if once:
             return 0
