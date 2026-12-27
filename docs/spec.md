@@ -312,6 +312,7 @@ CREATE TABLE race_odds_snapshots (
 | メソッド | パス | ステータス | 概要 |
 |---|---|---|---|
 | GET | `/api/races/calendar?from=&to=` | 200 | 日ごとの取り込み状況と重賞。取り込んだレースがない日は含まない |
+| GET | `/api/races/schedule` | 200 | 今日以降の開催日程（12 日分）と重賞。出馬表の発表前の日を含む。JRA-VAN のデータがない場合は空 |
 | GET | `/api/races/by_date?date=` | 200 | その日のレース一覧。レースがない場合は空 |
 | GET | `/api/races/coverage` | 200 | 取り込み済みデータの期間と件数 |
 | GET | `/api/races/this_weekend` | 200 | 今週の土日のレース一覧 |

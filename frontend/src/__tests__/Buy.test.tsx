@@ -17,6 +17,7 @@ vi.mock('../lib/api', () => ({
   fetchRaceDetail: vi.fn(),
   fetchRacesByDate: vi.fn(),
   fetchRacesCalendar: vi.fn().mockResolvedValue({ days: [] }),
+  fetchSchedule: vi.fn().mockResolvedValue({ days: [] }),
   fetchUpcomingRaces: vi.fn(),
   formatErrorMessage: vi.fn().mockResolvedValue('エラー'),
   isNotFoundError: vi.fn().mockReturnValue(false),

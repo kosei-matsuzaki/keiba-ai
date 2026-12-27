@@ -14,6 +14,7 @@ import { getApiBaseUrl } from './api-base';
 import { isRemote } from './remote';
 import type {
   CalendarResponse,
+  ScheduleResponse,
   DataCoverage,
   BetRecordBulkIn,
   BetRecordList,
@@ -85,6 +86,11 @@ export function fetchRacesCalendar(from: string, to: string): Promise<CalendarRe
   return getClient().then((c) =>
     c.get('races/calendar', { searchParams: { from, to } }).json<CalendarResponse>()
   );
+}
+
+/** 今日以降の開催日程。 */
+export function fetchSchedule(): Promise<ScheduleResponse> {
+  return getClient().then((c) => c.get('races/schedule').json<ScheduleResponse>());
 }
 
 /** 取込済みデータ全体の状況 (期間・レース数・結果の有無)。 */

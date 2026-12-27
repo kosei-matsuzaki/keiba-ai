@@ -5,6 +5,7 @@ import { DataCoverageBand } from '@/components/DataCoverageBand';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { RaceCalendar } from '@/components/RaceCalendar';
+import { RacelessDay } from '@/components/RacelessDay';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useRaceDays } from '@/hooks/useRaceDays';
@@ -107,10 +108,7 @@ export function Races() {
             description={isRemote ? '通信の状態を確認してください。' : 'API が起動しているか確認してください。'}
           />
         ) : races.length === 0 ? (
-          <EmptyState
-            message="この日のレースはありません"
-            description="開催が無い日か、出馬表がまだ決まっていない日です。"
-          />
+          <RacelessDay date={date} onSelect={select} />
         ) : (
           <div className="grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-2 xl:grid-cols-3">
             {sections.map((section) => (

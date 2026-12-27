@@ -7,7 +7,7 @@
 CLI:
     python -m jobs.publish              # 直近の開催日と今後の開催日。過去のレースの送信を始めていれば、その続きも送る
     python -m jobs.publish --archive    # 過去のレースの送信を始める。1 回に送るのは約 3 万行まで
-    python -m jobs.publish --recent     # 過去のレースは送らない (開催中の更新用)
+    python -m jobs.publish --recent     # 過去のレースは送らない (開催中の更新用)。--limit で、打ち切るまでの秒数を指定する
     python -m jobs.publish --dry-run    # 送らずに、件数と大きさだけを表示する
 """
 
@@ -16,7 +16,9 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import sys
+import threading
 from collections.abc import Callable
 from urllib.parse import urlencode
 
@@ -40,6 +42,7 @@ AHEAD_DAYS = 7
 EXAMPLE_RACE = "202609050407"  # frontend/src/components/EdgeExplainer.tsx の計算の例
 _CHUNK_BYTES = 900_000  # D1 の 1 つの値の上限 (2MB) に余裕を持たせる
 _BET_CHUNK = 2_000
+EXPIRED = 3  # 打ち切ったときの終了コード
 
 Fetch = Callable[[str], dict | None]
 
@@ -90,7 +93,7 @@ def build_snapshots(fetch: Fetch, engine: Engine, today: datetime.date) -> dict[
 
     add("races/upcoming", days=AHEAD_DAYS)
     for path in (
-        "races/this_weekend", "races/coverage", "edge/report", "edge/simulation", f"edge/races/{EXAMPLE_RACE}",
+        "races/schedule", "races/this_weekend", "races/coverage", "edge/report", "edge/simulation", f"edge/races/{EXAMPLE_RACE}",
     ):
         add(path)
     for first, last in _month_ranges(today):
@@ -227,13 +230,24 @@ def publish(*, dry_run: bool = False, archive: bool = False, recent: bool = Fals
             save()  # 途中で失敗しても、送れた分は次回に送り直さない
 
 
+def _expire(seconds: float) -> None:
+    log.error("公開用の画面への送信が %.0f 秒で終わらないため、打ち切ります", seconds)
+    os._exit(EXPIRED)  # メモリ不足で止まった処理は、例外では終わらない
+
+
 def cli_main() -> int:
     parser = argparse.ArgumentParser(description="予想と購入記録を公開用の画面と同期する")
     parser.add_argument("--archive", action="store_true", help="過去のレースの送信を始める")
     parser.add_argument("--recent", action="store_true", help="過去のレースは送らない")
     parser.add_argument("--dry-run", action="store_true", help="送らずに件数と大きさを表示する")
+    parser.add_argument("--limit", type=float, help="打ち切るまでの秒数")
     args = parser.parse_args()
     configure_logging()
+    if args.limit:
+        # 起動した側が落ちても残らないよう、時間は送る側で計る
+        timer = threading.Timer(args.limit, _expire, [args.limit])
+        timer.daemon = True
+        timer.start()
     result = publish(dry_run=args.dry_run, archive=args.archive, recent=args.recent)
     print(json.dumps(result))
     return 0

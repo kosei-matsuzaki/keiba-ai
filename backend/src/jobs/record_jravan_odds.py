@@ -126,8 +126,11 @@ def work(dates: list[str]) -> int:
     return 0
 
 
-def supervise(module: str, argv: list[str]) -> int:
-    """子プロセスが異常終了したら起動し直す。親が終了すると、標準入力が閉じて子も終了する。"""
+def supervise(module: str, argv: list[str], again: tuple[str, ...] = ()) -> int:
+    """子プロセスが異常終了したら起動し直す。親が終了すると、標準入力が閉じて子も終了する。
+
+    ``again`` は、起動し直すときだけ加える引数。
+    """
     while True:
         child = subprocess.Popen(
             [sys.executable, "-m", module, "--worker", *argv], stdin=subprocess.PIPE
@@ -137,6 +140,7 @@ def supervise(module: str, argv: list[str]) -> int:
             return 0
         log.error("取得のプロセスが終了しました (%d)。%.0f 秒後に起動し直します", code, _RESTART_SECONDS)
         time.sleep(_RESTART_SECONDS)
+        argv = [*argv, *(a for a in again if a not in argv)]
 
 
 def _exit_with_parent() -> None:

@@ -31,7 +31,7 @@ import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Engine, select
 
 from core.logging import configure_logging, get_logger
 from core.paths import db_path
@@ -40,9 +40,10 @@ from db.jravan_db import make_jravan_engine, save_live
 from db.jravan_import import import_announcements, import_kind, import_live
 from db.jravan_records import kind, race_date
 from db.models.race import Race, is_central_race
-from db.odds_db import init_odds_db, make_odds_engine, odds_session_scope
+from db.odds_db import RaceOdds, init_odds_db, make_odds_engine, odds_session_scope
 from db.session import make_engine, session_scope
 from jobs.fetch_jravan_odds import _Watchdog
+from jobs.publish import EXPIRED
 from jobs.record_jravan_odds import is_final, post_times, supervise
 from scraper import stop_flag
 from scraper.jvlink import ALL_ODDS, JVLink, JVLinkError, JVLinkUnavailable, race_key
@@ -64,6 +65,7 @@ _PAST_DAYS = 7  # 速報の提供期間は 1 週間
 _AHEAD_DAYS = 3
 _PUBLISH_INTERVAL = timedelta(minutes=3)
 _NEAR_PUBLISH_INTERVAL = timedelta(minutes=1)  # 発走 6 分前に確定する候補を、締切までに画面へ出す
+_PUBLISH_SECONDS, _MAX_PUBLISH_SECONDS = 360, 1440  # 送信を打ち切るまでの時間。通常は 1〜5 分で終わる
 _POLL_SECONDS = 2.0
 _HANG_SECONDS = 60.0
 _WARM_SECONDS = 900.0  # 特徴量の計算を待つ上限。超えたらオッズの取得を優先する
@@ -145,7 +147,10 @@ class RaceDay:
                 )
             ).all()  # fmt: skip
         with odds_session_scope(self._odds_engine) as s:
-            have = set(s.scalars(text("SELECT race_id FROM race_odds WHERE bet_type = '三連複' AND is_confirmed = 1")))
+            # レースを絞らないと 2GB 近い表を端から読み、メモリが足りないときに 10 分以上止まる
+            have = set(s.scalars(select(RaceOdds.race_id).where(
+                RaceOdds.race_id.in_([r for r, _ in races]), RaceOdds.bet_type == "三連複", RaceOdds.is_confirmed == 1,
+            )))
         missing = [(r, d) for r, d in races if r not in have]
         for race_id, day in missing:
             self._import_odds(self._fetch(ALL_ODDS, race_key(race_id, day)))
@@ -245,35 +250,47 @@ def warm_features() -> None:
 
 
 class Publisher:
-    """公開用の画面へ、別のプロセスで送る。送信に時間がかかっても、オッズの取得を遅らせない。"""
+    """公開用の画面へ、別のプロセスで送る。送信に時間がかかっても、オッズの取得を遅らせない。
+
+    止まった送信は打ち切られ (``jobs.publish --limit``)、すぐに次を始める。時間のかかる計算を
+    繰り返し打ち切らないよう、上限は打ち切るたびに倍にし、終わったら戻す。
+    """
 
     def __init__(self) -> None:
         self._process: subprocess.Popen | None = None
         self._at = datetime.min
+        self._limit = _PUBLISH_SECONDS
 
     def tick(self, now: datetime, interval: timedelta) -> None:
-        if now - self._at < interval:
+        code = self._process.poll() if self._process is not None else 0
+        if code is None:
             return
-        if self._process is not None and self._process.poll() is None:
+        if code == EXPIRED:
+            self._limit = min(self._limit * 2, _MAX_PUBLISH_SECONDS)
+        elif now - self._at < interval:
             return
+        else:
+            self._limit = _PUBLISH_SECONDS
         self._at = now
         # 標準入力は親が監視に使っているため渡さない
         self._process = subprocess.Popen(
-            [sys.executable, "-m", "jobs.publish", "--recent"], stdin=subprocess.DEVNULL
+            [sys.executable, "-m", "jobs.publish", "--recent", "--limit", str(self._limit)], stdin=subprocess.DEVNULL
         )
 
 
-def work(dates: list[str], once: bool, race_ids: list[str] | None = None) -> int:
+def work(dates: list[str], once: bool, race_ids: list[str] | None = None, resumed: bool = False) -> int:
+    """``resumed`` は途中で落ちて起動し直したとき。初めの起動で済ませた準備を省き、オッズの取得をすぐに再開する。"""
     odds_engine = make_odds_engine()
     init_odds_db(odds_engine)
     runner = RaceDay(JVLink, make_engine(db_path()), odds_engine, make_jravan_engine(), dates)
     try:
-        today = date.today()
-        runner.catch_up(today)
-        runner.refresh(sorted({*ahead(today), *dates}))
+        if not resumed:
+            today = date.today()
+            runner.catch_up(today)
+            runner.refresh(sorted({*ahead(today), *dates}))
         if once:
             runner.refresh_odds(datetime.now(), race_ids or [])
-        if not race_ids:
+        if not race_ids and not resumed:
             warm_features()
         if once:
             return 0
@@ -300,6 +317,7 @@ def main() -> int:
     parser.add_argument("--once", action="store_true", help="取り込みを 1 回だけ行って終わる")
     parser.add_argument("--races", help="--once でオッズを取得する race_id (カンマ区切り)")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--resumed", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     configure_logging()
     if stop_flag.is_stopped():
@@ -309,9 +327,9 @@ def main() -> int:
         return work(dates, once=True, race_ids=args.races.split(",") if args.races else None)
     if not args.worker:
         log.info("対象 %s、書き込み先 %s、プロセス %d", args.dates, db_path(), os.getpid())
-        return supervise("jobs.jravan_raceday", ["--dates", args.dates])
+        return supervise("jobs.jravan_raceday", ["--dates", args.dates], again=("--resumed",))
     threading.Thread(target=_exit_with_parent, daemon=True).start()
-    return work(dates, once=False)
+    return work(dates, once=False, resumed=args.resumed)
 
 
 def _exit_with_parent() -> None:

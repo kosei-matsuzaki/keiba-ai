@@ -46,8 +46,7 @@ REASONS: list[tuple[str, tuple[str, ...]]] = [
     ("脚質・展開", ("last_early", "last2_early", "avg_early", "rel_avg_early", "last_late", "front_runners")),
     ("枠順", ("draw",)),
     ("競馬場の実績", ("horse_course",)),
-    ("距離の実績", ("horse_dist",)),
-    ("距離変更", ("d_distance", "last_distance")),
+    ("距離適性", ("horse_dist", "d_distance", "last_distance")),
     ("芝・ダートの実績", ("horse_surf",)),
     ("芝・ダート替わり", ("surface_changed",)),
     ("馬場状態", ("going", "sire_going")),
@@ -72,8 +71,8 @@ REASONS: list[tuple[str, tuple[str, ...]]] = [
 ]
 # 馬自身の過去走から作るまとまり。初出走の馬には値が無く、「無いこと」による分だけが付く
 _FROM_PAST_RUNS = {
-    "過去の人気", "前走の着順", "近走の着順", "走破時計", "上がり3ハロン", "脚質・展開", "競馬場の実績", "距離の実績",
-    "距離変更", "芝・ダートの実績", "芝・ダート替わり", "乗り替わり", "出走間隔", "出走回数",
+    "過去の人気", "前走の着順", "近走の着順", "走破時計", "上がり3ハロン", "脚質・展開", "競馬場の実績", "距離適性",
+    "芝・ダートの実績", "芝・ダート替わり", "乗り替わり", "出走間隔", "出走回数",
 }
 _NO_PAST_RUNS = "過去走なし"
 OTHER_REASON = "その他"

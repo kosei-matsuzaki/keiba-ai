@@ -6,6 +6,7 @@ import { ExternalLink, Plus } from 'lucide-react';
 import { BetLog, SumColumns } from '@/components/BetLog';
 import { BetRecorder, type RecordTarget } from '@/components/BetRecorder';
 import { EmptyState } from '@/components/EmptyState';
+import { RacelessDay } from '@/components/RacelessDay';
 import { PageHeader } from '@/components/PageHeader';
 import { PickResult } from '@/components/PickList';
 import { RaceDayPopover } from '@/components/RaceDayPopover';
@@ -155,7 +156,7 @@ export function Buy() {
           ) : racesQuery.isError ? (
             <EmptyState message="レースを読み込めませんでした" description="通信の状態を確認してください。" />
           ) : races.length === 0 ? (
-            <EmptyState message="この日の開催はありません" description="「ほかの開催日」から、開催のある日を選んでください。" />
+            <RacelessDay date={date} onSelect={select} />
           ) : (
             <>
               {ahead.length > 0 && (

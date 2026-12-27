@@ -19,6 +19,7 @@ from api.schemas import (
     PayoutEntry,
     RaceDetail,
     RaceSummary,
+    ScheduleResponse,
     UpcomingRacesResponse,
 )
 from core.bet_types import normalize_combo
@@ -29,6 +30,7 @@ from db.models.jockey import Jockey
 from db.models.payout import Payout
 from db.models.race import Race, is_central_race
 from services.place_odds import final_place_odds
+from services.race_schedule import upcoming_days
 
 router = APIRouter()
 
@@ -270,6 +272,12 @@ def _calendar_order(race: Race) -> tuple[int, str]:
     構成で、**同じ場のレースが連続する**ため。レース番号順ではない。
     """
     return (_class_rank(race.race_class), race.race_id)
+
+
+@router.get("/races/schedule", response_model=ScheduleResponse)
+def get_schedule() -> ScheduleResponse:
+    """今日以降の開催日程。出馬表が決まる前の開催日と重賞も返す。"""
+    return ScheduleResponse(days=upcoming_days(date.today()))
 
 
 @router.get("/races/calendar", response_model=CalendarResponse)

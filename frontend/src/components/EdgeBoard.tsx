@@ -244,16 +244,30 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                 {edge && (
                   <div
                     role="cell"
-                    className="order-last col-span-full pl-10 pr-2 pt-1 md:order-none md:col-span-1 md:p-0"
+                    className="order-last col-span-full flex items-center gap-4 pl-10 pt-1 md:order-none md:col-span-1 md:block md:p-0"
                   >
                     {view && (
-                      <Lane
-                        ai={view.ai}
-                        market={view.market}
-                        max={max}
-                        no={entry.post_position}
-                        runners={entries.length}
-                      />
+                      <>
+                        <div className="min-w-0 flex-1">
+                          <Lane
+                            ai={view.ai}
+                            market={view.market}
+                            max={max}
+                            no={entry.post_position}
+                            runners={entries.length}
+                          />
+                        </div>
+                        {/* 狭い画面では確率の列の代わりに、レーンの横に示す。読み上げはレーンの名前で足りる */}
+                        <div
+                          aria-hidden="true"
+                          className="flex shrink-0 gap-3 text-right font-mono text-2xs tabular-nums text-muted-foreground md:hidden"
+                        >
+                          <span className="w-14">
+                            AI <span className="font-bold text-foreground">{formatPercent(view.ai)}</span>
+                          </span>
+                          <span className="w-16">市場 {formatPercent(view.market)}</span>
+                        </div>
+                      </>
                     )}
                   </div>
                 )}

@@ -112,6 +112,25 @@ class CalendarDay(BaseModel):
     highlight_class: str | None = None
 
 
+class ScheduledRace(BaseModel):
+    name: str
+    grade: str
+    course: str
+
+
+class ScheduleDay(BaseModel):
+    """開催日程の 1 日分。出馬表が決まる前の日も含む。"""
+
+    date: str
+    courses: list[str]
+    #: その日の重賞。格の高い順
+    graded: list[ScheduledRace] = []
+
+
+class ScheduleResponse(BaseModel):
+    days: list[ScheduleDay]
+
+
 class CalendarResponse(BaseModel):
     """期間内で 1 レース以上取り込み済みの日のみを返す (無い日は含めない)。"""
     days: list[CalendarDay]

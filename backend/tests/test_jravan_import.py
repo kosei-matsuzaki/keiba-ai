@@ -443,6 +443,77 @@ def test_publisher_runs_one_process_at_a_time(monkeypatch):
     assert len(started) == 3
 
 
+def test_publisher_starts_over_after_an_expired_send(monkeypatch):
+    class Process:
+        done = None
+
+        def poll(self):
+            return self.done
+
+    started, limits = [], []
+
+    def popen(args, **_):
+        limits.append(int(args[args.index("--limit") + 1]))
+        started.append(Process())
+        return started[-1]
+
+    monkeypatch.setattr(raceday.subprocess, "Popen", popen)
+    publisher, now, every = raceday.Publisher(), datetime(2026, 12, 26, 10), timedelta(minutes=3)
+    publisher.tick(now, every)
+    for code in (raceday.EXPIRED, raceday.EXPIRED, raceday.EXPIRED):
+        started[-1].done = code
+        publisher.tick(now, every)  # 打ち切ったら、間隔を待たずに始める
+    started[-1].done = 0
+    publisher.tick(now, every)  # 終わったので、次の時刻まで待つ
+    assert limits == [360, 720, 1440, 1440]
+    publisher.tick(now + every, every)
+    assert limits[-1] == 360
+
+
+def test_send_ends_itself_when_it_hangs(tmp_path):
+    code = (
+        "import sys, time\n"
+        "from jobs import publish\n"
+        "publish.publish = lambda **_: time.sleep(60)\n"
+        "sys.argv = ['publish', '--recent', '--limit', '1']\n"
+        "publish.cli_main()\n"
+    )
+    env = {**os.environ, "KEIBA_DATA_DIR": str(tmp_path)}
+    done = subprocess.run([sys.executable, "-c", code], stdin=subprocess.DEVNULL, env=env, timeout=50)
+    assert done.returncode == raceday.EXPIRED
+
+
+def test_restarted_worker_skips_the_slow_preparation(monkeypatch):
+    from jobs import record_jravan_odds as recorder
+
+    codes, calls = iter([3, 3, 0]), []
+
+    class Child:
+        def __init__(self, args, **_):
+            calls.append(args[4:])
+
+        def wait(self):
+            return next(codes)
+
+    monkeypatch.setattr(recorder.subprocess, "Popen", Child)
+    monkeypatch.setattr(recorder.time, "sleep", lambda _: None)
+    assert recorder.supervise("jobs.jravan_raceday", ["--dates", DAY], again=("--resumed",)) == 0
+    assert calls == [["--dates", DAY], ["--dates", DAY, "--resumed"], ["--dates", DAY, "--resumed"]]
+
+    done = []
+    for name in ("make_odds_engine", "make_engine", "make_jravan_engine", "init_odds_db", "keep_awake"):
+        monkeypatch.setattr(raceday, name, lambda *_: None)
+    monkeypatch.setattr(raceday, "warm_features", lambda: done.append("warm"))
+    monkeypatch.setattr(raceday.RaceDay, "catch_up", lambda *_: done.append("catch_up"))
+    monkeypatch.setattr(raceday.RaceDay, "refresh", lambda *_: done.append("refresh"))
+    monkeypatch.setattr(raceday.RaceDay, "tick", lambda *_: done.append("tick"))  # None を返して終わる
+    raceday.work([DAY], once=False, resumed=True)
+    assert done == ["tick"]
+    done.clear()
+    raceday.work([DAY], once=False)
+    assert done == ["catch_up", "refresh", "warm", "tick"]
+
+
 def test_features_are_warmed_while_the_worker_watches_its_parent(tmp_path):
     """標準入力を読んでいる間に起動した子プロセスが、起動の途中で止まらないこと。"""
     code = (

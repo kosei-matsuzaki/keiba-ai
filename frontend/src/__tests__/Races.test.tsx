@@ -12,6 +12,8 @@ vi.mock('../lib/api', () => ({
   fetchRacesByDate: vi.fn(),
   fetchRacesCalendar: vi.fn(),
   fetchDataCoverage: vi.fn(),
+  fetchSchedule: vi.fn(),
+  isNotFoundError: vi.fn().mockReturnValue(false),
   formatErrorMessage: vi.fn().mockResolvedValue('エラーが発生しました'),
 }));
 
@@ -20,6 +22,7 @@ import {
   fetchRacesByDate,
   fetchRacesCalendar,
   fetchDataCoverage,
+  fetchSchedule,
 } from '../lib/api';
 
 const WEEKEND_DATE = '2099-06-06';
@@ -83,6 +86,7 @@ beforeEach(() => {
   vi.mocked(fetchUpcomingRaces).mockResolvedValue(mockWeekend);
   vi.mocked(fetchRacesByDate).mockResolvedValue(mockDayRaces);
   vi.mocked(fetchRacesCalendar).mockResolvedValue({ days: [] });
+  vi.mocked(fetchSchedule).mockResolvedValue({ days: [] });
   vi.mocked(fetchDataCoverage).mockResolvedValue({
     first_date: '2015-01-04',
     last_date: '2026-08-22',
@@ -141,6 +145,64 @@ describe('Races', () => {
     renderRaces();
     await screen.findByText('日本ダービー');
     expect(screen.queryByRole('button', { name: /取り?込|更新|取得/ })).not.toBeInTheDocument();
+  });
+
+  describe('レースの無い日', () => {
+    const graded = (race_id: string, name: string, course: string) => ({ race_id, name, race_class: 'G1', course });
+    const day = (date: string, extra: object = {}) => ({
+      date, race_count: 24, result_count: 24, courses: ['中山', '阪神'], graded: [],
+      highlight_race_id: null, highlight_name: null, highlight_class: null, ...extra,
+    });
+
+    beforeEach(() => {
+      vi.mocked(fetchRacesByDate).mockResolvedValue({ races: [] });
+      vi.mocked(fetchSchedule).mockResolvedValue({
+        days: [
+          { date: '2099-01-04', courses: ['中山', '京都'], graded: [{ name: '中山金杯', grade: 'GIII', course: '中山' }] },
+          { date: '2099-01-10', courses: ['中山'], graded: [{ name: '見本ステークス', grade: 'GIII', course: '中山' }] },
+        ],
+      });
+      vi.mocked(fetchRacesCalendar).mockImplementation(async (from) => ({
+        days: from === '2098-12-01'
+          ? [day('2098-12-20'), day('2098-12-27', { graded: [graded('209806050811', '第1回有馬記念(GI)', '中山')] })]
+          : [],
+      }));
+    });
+
+    it('次の開催と、このあとの重賞、直近の開催を示す', async () => {
+      const user = userEvent.setup();
+      renderRaces('/race?date=2098-12-28');
+      expect(await screen.findByText('次の開催')).toBeInTheDocument();
+      expect(screen.getByText('1/4 (日)')).toBeInTheDocument();
+      expect(screen.getByText('中山・京都')).toBeInTheDocument();
+      expect(screen.getByText('見本ステークス')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'レースを見る' })).not.toBeInTheDocument(); // 出馬表がまだ無い
+      expect(screen.getByRole('link', { name: '第1回有馬記念' })).toHaveAttribute(
+        'href', '/race/209806050811?date=2098-12-27'
+      );
+      await user.click(screen.getByRole('button', { name: '全レース' }));
+      expect(await screen.findByRole('heading', { name: '12/27 (土)' })).toBeInTheDocument();
+    });
+
+    it('間の日からは、次の開催のレースへ移れる', async () => {
+      const user = userEvent.setup();
+      renderRaces('/race?date=2098-12-23');
+      await user.click(await screen.findByRole('button', { name: 'レースを見る' }));
+      expect(await screen.findByRole('heading', { name: '12/27 (土)' })).toBeInTheDocument();
+    });
+
+    it('開催予定の日は、出馬表の発表前であることを示す', async () => {
+      renderRaces('/race?date=2099-01-04');
+      expect(await screen.findByText('出馬表の発表前')).toBeInTheDocument();
+      expect(screen.getByText('中山金杯')).toBeInTheDocument();
+    });
+
+    it('日程も過去の開催も無ければ、開催のない日とだけ示す', async () => {
+      vi.mocked(fetchSchedule).mockResolvedValue({ days: [] });
+      vi.mocked(fetchRacesCalendar).mockResolvedValue({ days: [] });
+      renderRaces('/race?date=2098-12-28');
+      expect(await screen.findByText('開催のない日')).toBeInTheDocument();
+    });
   });
 
   it('これからの開催が無ければ、最後の開催日を開く', async () => {

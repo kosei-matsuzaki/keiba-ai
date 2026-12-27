@@ -207,6 +207,20 @@ def parse_entry(r: bytes) -> dict:
 
 
 @lru_cache(maxsize=16_384)  # 三連単は 1 レースで 4,896 通りあり、同じ組が何万回も出てくる
+def parse_schedule(r: bytes) -> dict | None:
+    """開催日程 (YS)。1 件は 1 日 1 場で、重賞を 3 つまで持つ。中止と削除は None。"""
+    course = _s(r, 20, 2)
+    if division(r) in "09" or course not in CENTRAL_COURSES:
+        return None
+    graded = []
+    for i in range(3):
+        at = 27 + 118 * i
+        name, grade = unicodedata.normalize("NFKC", _s(r, at + 4, 60)), _s(r, at + 105, 1)
+        if name and grade in _GRADE_LABEL:
+            graded.append({"name": name, "grade": ("J" if grade in "FGH" else "") + _GRADE_LABEL[grade]})
+    return {"date": race_date(r), "course": COURSE_CODE_MAP.get(course, course), "graded": graded}
+
+
 def _combo(v: bytes, runners: int, separator: str) -> str:
     size = len(v) // runners
     return separator.join(str(int(v[i * size : (i + 1) * size])) for i in range(runners))

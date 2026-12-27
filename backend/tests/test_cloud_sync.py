@@ -97,6 +97,7 @@ def test_snapshot_paths_match_what_the_screen_requests(engine):
     assert "races/calendar?from=2027-01-01&to=2027-01-31" in out
     assert "edge/report" not in out  # 取得できなかったもの
     assert {"edge/report", "edge/simulation"} <= set(asked)  # モデル画面が読むもの
+    assert "races/schedule" in out  # 開催の無い日の画面が読むもの
 
 
 def test_config_rejects_plain_http(tmp_path, monkeypatch):

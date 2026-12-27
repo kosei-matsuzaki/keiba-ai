@@ -101,6 +101,16 @@ export interface CalendarResponse {
   days: CalendarDay[];
 }
 
+/** GET /api/races/schedule — 今日以降の開催日程。出馬表が決まる前の日も含む。 */
+export interface ScheduleResponse {
+  days: {
+    date: string;
+    courses: string[];
+    /** 重賞。格の高い順。 */
+    graded: { name: string; grade: string; course: string }[];
+  }[];
+}
+
 /** GET /api/races/coverage — 取り込み済みデータ全体の状況。 */
 export interface DataCoverage {
   first_date: string | null;

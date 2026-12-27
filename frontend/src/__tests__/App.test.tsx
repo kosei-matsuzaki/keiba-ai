@@ -25,6 +25,7 @@ vi.mock('../lib/api', () => ({
     recent_days_span: 90,
   }),
   fetchRacesCalendar: vi.fn().mockResolvedValue({ days: [] }),
+  fetchSchedule: vi.fn().mockResolvedValue({ days: [] }),
   // App シェルはマウント時に、ウォームアップとして fetchHealth() を呼び出す (応答は待たない)
   fetchHealth: vi.fn().mockResolvedValue({ status: 'ok', version: 'test', db_path: '' }),
   fetchUpcomingRaces: vi.fn().mockResolvedValue({ races: [] }),

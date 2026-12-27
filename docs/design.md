@@ -113,8 +113,8 @@ flowchart LR
 
 | 画面 | ルート | 判断すること | 主な API |
 |---|---|---|---|
-| 購入 | `/buy` | その日のレースで何を購入するか。購入した馬券もここで記録する | `/api/races/upcoming`、`/api/races/by_date`、`/api/edge/days/{date}`、`/api/bets` |
-| レース | `/race` | どの日の、どのレースを見るか | `/api/races/calendar`、`/api/races/by_date`、`/api/races/coverage` |
+| 購入 | `/buy` | その日のレースで何を購入するか。購入した馬券もここで記録する | `/api/races/upcoming`、`/api/races/by_date`、`/api/races/schedule`、`/api/edge/days/{date}`、`/api/bets` |
+| レース | `/race` | どの日の、どのレースを見るか | `/api/races/calendar`、`/api/races/schedule`、`/api/races/by_date`、`/api/races/coverage` |
 | レース詳細 | `/race/:race_id` | このレースで何を購入するか。購入候補になった理由は何か | `/api/races/{race_id}`、`/api/edge/races/{race_id}` |
 | 収支 | `/ledger` | 現在の購入方法を継続してよいか | `/api/bets` |
 | モデル | `/models` | Edge の予測をどの程度信頼できるか | `/api/edge/report`、`/api/edge/simulation` |
