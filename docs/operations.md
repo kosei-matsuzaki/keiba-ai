@@ -281,7 +281,6 @@ uv run keiba-backup --keep 14       # 残す世代数を変更する
 | `data/keiba.db` | 取り込みの直後と週 1 回 | 結果は再取得できるが、購入記録は復元できない |
 | `data/odds.db` | 取り込みの直後と開催日の後 | 確定オッズは再取得できるが、**発走前の値（`race_odds_snapshots`）は戻らない** |
 | `data/models/` | 再学習の後 | 再学習が必要になる |
-| `data/raw/`（HTML） | 任意 | 再取得できる |
 
 `keiba-backup` の対象はデータベースのみである。`data/models/` は手動でコピーする。
 

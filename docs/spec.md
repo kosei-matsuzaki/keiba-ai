@@ -87,7 +87,7 @@
 │   ├── jravan.db / jravan_raw.db    # JRA-VAN から受け取ったままのデータ
 │   ├── keiba.db / odds.db       # netkeiba から作成した以前のデータ
 │   ├── settings.json
-│   ├── raw/                     # HTML キャッシュ（data-pipeline.md「HTML キャッシュ戦略」）
+│   ├── raw/                     # netkeiba の HTML キャッシュ（2026-12-27 に削除。取得を停止しているため作成されない）
 │   ├── cache/                   # 特徴量などの計算結果
 │   └── models/                  # Edge は edge/<日時>/ と edge/current.txt。以前のモデルは <日時>-nn/
 ├── docs/

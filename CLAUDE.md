@@ -27,7 +27,7 @@ cd cloud && pnpm test
 - `data/` のパスは `core/paths.py` の `data_dir()` から組み立てる。`KEIBA_DATA_DIR` で場所が変わり、テストもこれで差し替えている
 - `backend/src/main.py` は wheel にコピーされる。router を足したら `cd backend && uv pip install -e . --no-deps --offline` で入れ直す。入れ直さないと pytest からは 404 のままになる
 - `lightgbm` は optional の `edge`、`torch` と `lightning` は `nn`、`pywin32` は `jravan` に入っている。`uv sync` に `--extra` を付けないと、入れてあっても消される
-- 以前のモデル (Set Transformer) は画面と API から外した。学習済みモデル (`data/models/*-nn`) と CLI (`ai/` の `edge` 以外、`features/`) は残してある。消さない、画面に戻さない
+- 以前のモデル (Set Transformer) は画面と API から外し、学習済みモデルも 2026-12-27 に削除した。CLI (`ai/` の `edge` 以外、`features/`) は残してある。画面に戻さない
 - API に認証は無い。uvicorn は `127.0.0.1` 以外にバインドしない。外から使うのは `cloud/` だけで、アイコンとログイン画面以外はすべてパスワードを確かめてから返す ([docs/cloud.md](docs/cloud.md))
 - 公開用の画面は `isRemote` (`frontend/src/lib/remote.ts`) で分ける。画面が新しい API を読むようにしたら、`jobs/publish.py` の送信対象にも足す。足さないと公開用だけ 404 になる。`races`・`edge`・`horses` の応答の形を変えたら `jobs/publish_archive.py` の `_FORMAT` を増やす。増やさないと、公開用の過去のレースだけ古い形のまま残る
 - `cloud/` と `frontend/` は main に push すると自動で公開される。テーブルの変更は自動では反映されないため、push の前に適用する ([docs/cloud.md](docs/cloud.md#自動公開の設定))

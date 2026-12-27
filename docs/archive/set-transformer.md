@@ -1,7 +1,8 @@
 # 記録 — Set Transformer（Edge への移行前のモデル）
 
 2026-12 まで使用していたニューラルネットワークの仕様と学習方法である。2026-12-25 に [Edge](../ai-model.md) へ完全に移行し、
-画面と API からは除いた。学習済みモデル（`data/models/<日時>-nn/`）と、学習・評価の CLI（`ai/training`、`ai/evaluation`、`features/`）は残している。
+画面と API からは除いた。学習・評価の CLI（`ai/training`、`ai/evaluation`、`features/`）は残している。
+学習済みモデル（`data/models/<日時>-nn/`）は 2026-12-27 に削除したため、評価の CLI を使用するには再学習が必要である。
 以下の本文は移行前の記述であり、画面、API、設定に関する説明は現在の実装には当てはまらない。
 
 ## Edge との比較

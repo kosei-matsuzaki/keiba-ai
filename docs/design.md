@@ -88,7 +88,7 @@ flowchart LR
 - **呼び出し側はモデルの内部を扱わない。** 予測と検証結果は、`ai/edge/service.py` を通して取得する
 - **運用モデルは `data/models/edge/current.txt` で指定する。** 学習が完了した時点で書き換える
 
-以前のモデル（Set Transformer）は 2026-12-25 に画面と API から除いた。学習済みモデルと学習・評価の CLI は残しており、
+以前のモデル（Set Transformer）は 2026-12-25 に画面と API から除いた。学習済みモデルは 2026-12-27 に削除し、学習・評価の CLI は残しており、
 仕様は [archive/set-transformer.md](archive/set-transformer.md) に記録している。
 
 ## データと状態の保存
