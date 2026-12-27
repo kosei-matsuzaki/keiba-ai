@@ -82,3 +82,37 @@ def test_run_backup_integrates_with_preexisting_generations(data_env):
     # one fresh online backup → 8 total → rotate down to 7
     backup_db.run_backup(["keiba"], keep=7)
     assert len(list(bdir.glob("keiba-*.db"))) == 7
+
+
+def test_full_backup_copies_everything_and_keeps_newest(data_env, tmp_path_factory):
+    root = tmp_path_factory.mktemp("drive")
+    (data_env / "jravan").mkdir()
+    _make_db(data_env / "jravan.db", rows=3)
+    _make_db(data_env / "jravan" / "keiba.db", rows=4)
+    (data_env / "models" / "edge" / "m1").mkdir(parents=True)
+    (data_env / "models" / "edge" / "current.txt").write_text("m1", encoding="utf-8")
+    for name in ("20260101-000000", "20260102-000000", "20260103-000000.partial", "写真"):
+        (root / name).mkdir()
+
+    dest = backup_db.full_backup(root, keep=2)
+
+    conn = sqlite3.connect(dest / "jravan" / "keiba.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 4
+    finally:
+        conn.close()
+    assert (dest / "jravan.db").exists() and (dest / "keiba.db").exists()
+    assert (dest / "models" / "edge" / "current.txt").read_text(encoding="utf-8") == "m1"
+    # 途中で失敗した分と 3 回前は消え、関係のないフォルダは残る
+    assert {p.name for p in root.iterdir()} == {"20260102-000000", dest.name, "写真"}
+
+
+def test_full_backup_failure_keeps_old_generations(data_env, tmp_path_factory, monkeypatch):
+    root = tmp_path_factory.mktemp("drive")
+    for name in ("20260101-000000", "20260102-000000"):
+        (root / name).mkdir()
+    sizes = iter([1, 2])
+    monkeypatch.setattr(backup_db, "_pages", lambda _: next(sizes))
+    with pytest.raises(OSError, match="一致しません"):
+        backup_db.full_backup(root, keep=1)
+    assert {"20260101-000000", "20260102-000000"} <= {p.name for p in root.iterdir()}

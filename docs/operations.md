@@ -267,22 +267,40 @@ uv run python -m jobs.ingest_odds --oldest-first --limit 100             # 古�
 
 ### バックアップ
 
+別のドライブに、全体のバックアップを毎週火曜 10:00 に作成する。PC が起動していなければ、次に起動した後に実行する。
+
+```powershell
+.\scripts\backup.ps1               # 今すぐ保存する
+.\scripts\backup.ps1 -Register     # 毎週の自動実行を登録する
+.\scripts\backup.ps1 -Unregister   # 登録を解除する
+```
+
+`D:\keiba-ai-backup\<日時>\` に保存し、最新の 2 回分を残す。保存先は `-To` で変更できる。ログは `data/logs/backup.log` に出力する。
+途中で失敗した場合は、以前の分を残す。
+
+| 対象 | 失った場合 |
+|---|---|
+| `data/jravan.db` | 1 年以上前の時系列オッズは提供が保証されていない。**開催中に記録したオッズは再取得できない** |
+| `data/jravan/` のデータベース | `data/jravan_raw.db` から作り直せる。購入記録は復元できない |
+| `data/jravan_raw.db` | 契約中は再取得できる |
+| `data/keiba.db`、`data/odds.db` | netkeiba からの取得を停止しているため、再取得できない |
+| `data/models/edge/`、`data/publish.json`、`data/settings.json`、`data/backups/` | 再学習、再設定が必要になる |
+
+復元するときは、API と取り込みをすべて停止し、`data/` の同じ場所にファイルを戻す。このとき、戻すデータベースと同じ名前の
+`-wal`、`-shm`、`-journal` のファイルは削除する。
+
+JRA-VAN のデータを含むため、解約時は保存先も削除する（[jra-van-migration.md](jra-van-migration.md#解約する場合)）。
+
+取り込みの前などに、使用中の `keiba.db` と `odds.db` のみを同じドライブに保存する場合は、次のコマンドを使用する。
+
 ```bash
-uv run keiba-backup                 # keiba.db と odds.db。それぞれ最新の 7 世代を残す
+uv run keiba-backup                 # それぞれ最新の 7 世代を残す
 uv run keiba-backup --db keiba      # keiba.db のみ
 uv run keiba-backup --keep 14       # 残す世代数を変更する
 ```
 
-`data/backups/<名前>-<YYYYMMDD-HHMMSS>.db` に保存する。取り込みの実行中でも安全に取得できる。
+`data/jravan/backups/<名前>-<YYYYMMDD-HHMMSS>.db` に保存する。取り込みの実行中でも安全に取得できる。
 **`cp` は使用しない。** 書き込み途中の状態をコピーするおそれがあるためで、使用する場合は、書き込むプロセスをすべて停止する。
-
-| 対象 | 頻度 | 失った場合 |
-|---|---|---|
-| `data/keiba.db` | 取り込みの直後と週 1 回 | 結果は再取得できるが、購入記録は復元できない |
-| `data/odds.db` | 取り込みの直後と開催日の後 | 確定オッズは再取得できるが、**発走前の値（`race_odds_snapshots`）は戻らない** |
-| `data/models/` | 再学習の後 | 再学習が必要になる |
-
-`keiba-backup` の対象はデータベースのみである。`data/models/` は手動でコピーする。
 
 ### 画面キャプチャの再撮影
 

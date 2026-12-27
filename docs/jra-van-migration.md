@@ -152,6 +152,7 @@ uv run python -m jobs.fetch_jravan_odds              # 最新の 1 開催日分�
 ```
 
 エラー -211、-301、-303 が表示された場合は、Windows の「サービス」で `JVLink64Agent` を開始してから再実行する。
+PC の起動直後は時間切れで開始に失敗することがある。管理者のターミナルで `sc.exe config JVLink64Agent start= delayed-auto` を実行すると、起動が落ち着いてから開始される。
 解消しない場合は、SDK に付属する「Data Lab.検証ツール」で同じデータを取得できるか確認する。
 
 **32 ビット版をアンインストールすると、64 ビット版と共有しているデータの保存先のフォルダも削除され、エラー -211 になる**
@@ -208,5 +209,5 @@ uv run python -m jobs.fetch_jravan_history --setup    # 1986 年以降の全期�
 
 ### 解約する場合
 
-`data/jravan/`（バックアップと特徴量のキャッシュを含む）、`data/jravan.db`、`data/jravan_raw.db`、JV-Link の保存先のデータを削除し、JV-Link をアンインストールする。
+`data/jravan/`（バックアップと特徴量のキャッシュを含む）、`data/jravan.db`、`data/jravan_raw.db`、バックアップ先の `D:\keiba-ai-backup`、JV-Link の保存先のデータを削除し、JV-Link をアンインストールする。
 公開先（D1）に送信したデータも削除の対象になる。学習済みモデルは残してよい。

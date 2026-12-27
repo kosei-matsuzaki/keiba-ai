@@ -91,7 +91,7 @@
 │   ├── cache/                   # 特徴量などの計算結果
 │   └── models/                  # Edge は edge/<日時>/ と edge/current.txt。以前のモデルは <日時>-nn/
 ├── docs/
-└── scripts/                     # dev.sh（起動）、raceday.ps1（開催日の自動更新）、capture-odds.ps1（発走前オッズの記録）
+└── scripts/                     # dev.sh（起動）、raceday.ps1（開催日の自動更新）、capture-odds.ps1（発走前オッズの記録）、backup.ps1（別のドライブへのバックアップ）
 ```
 
 画面と部品の対応は [design.md](design.md#ui-画面構成) にある。

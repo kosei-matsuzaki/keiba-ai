@@ -13,6 +13,7 @@ Usage:
   uv run keiba-backup                      # keiba + odds, keep 7
   uv run keiba-backup --db keiba           # keiba only
   uv run keiba-backup --keep 14            # keep 14 generations
+  uv run keiba-backup --to D:/keiba-ai-backup    # 別のドライブに、再取得できないものを含む全体を保存する (2 回分を残す)
 
 WSL での注意: `/mnt/c` (drvfs) 上の DB を WSL から開くと、WAL の mmap の問題で
 失敗することがある。バックアップは Windows 側 (`uv run keiba-backup`) から実行する
@@ -22,6 +23,7 @@ WSL での注意: `/mnt/c` (drvfs) 上の DB を WSL から開くと、WAL の m
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -29,11 +31,21 @@ from datetime import datetime
 from pathlib import Path
 
 from core.logging import configure_logging, get_logger
-from core.paths import db_dir, db_path, odds_db_path
+from core.paths import data_dir, db_dir, db_path, odds_db_path
 
 log = get_logger(__name__)
 
 DEFAULT_KEEP = 7
+
+# 別のドライブに保存する対象。無いものは飛ばす
+FULL_KEEP = 2
+FULL_DBS = (
+    "jravan.db", "jravan_raw.db", "jravan/keiba.db", "jravan/odds.db", "jravan/extra.db",
+    "keiba.db", "odds.db",  # netkeiba から作った以前のデータ。取り直せない
+)
+FULL_FILES = ("models/edge", "publish.json", "settings.json", "backups")
+_PARTIAL = ".partial"
+_GENERATION = re.compile(r"\d{8}-\d{6}")
 
 # DB に付随するサイドカーファイル (WAL モード / rollback journal)。
 _DB_SIDECARS = ("-wal", "-shm", "-journal")
@@ -128,6 +140,55 @@ def run_backup(targets: list[str], keep: int = DEFAULT_KEEP) -> list[Path]:
     return created
 
 
+def _pages(path: Path) -> int:
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        return conn.execute("PRAGMA page_count").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def full_backup(root: Path, keep: int = FULL_KEEP) -> Path:
+    """``root/<日時>/`` に全体を保存し、古い分を消す。
+
+    途中で失敗した分は ``.partial`` のまま残り、次に成功したときに消す。それまで以前の分は消さない。
+    JRA-VAN のデータを含むため、解約時は ``root`` も削除する (docs/jra-van-migration.md)。
+    """
+    src = data_dir()
+    dbs = [name for name in FULL_DBS if (src / name).exists()]
+    if not dbs:
+        raise FileNotFoundError(f"保存するデータベースがありません: {src}")
+    root.mkdir(parents=True, exist_ok=True)
+    need = sum((src / name).stat().st_size for name in dbs)
+    free = shutil.disk_usage(root).free
+    if free < need * 1.1:
+        raise OSError(f"{root} の空きが足りません (必要 {need / 1e9:.1f} GB、空き {free / 1e9:.1f} GB)")
+
+    dest = root / datetime.now().strftime("%Y%m%d-%H%M%S")
+    work = dest.with_name(dest.name + _PARTIAL)
+    for name in dbs:
+        out = work / name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        _online_backup(src / name, out)
+        if _pages(out) != _pages(src / name):
+            raise OSError(f"{name} の大きさが元と一致しません。保存中に書き込まれた可能性があります")
+        log.info("保存しました: %s (%.1f MB)", name, out.stat().st_size / 1e6)
+    for name in FULL_FILES:
+        path, out = src / name, work / name
+        if path.is_dir():
+            shutil.copytree(path, out)
+        elif path.exists():
+            shutil.copy2(path, out)
+    work.rename(dest)
+
+    done = sorted(p for p in root.iterdir() if p.is_dir() and _GENERATION.fullmatch(p.name))
+    stale = [p for p in root.iterdir() if p.is_dir() and _GENERATION.fullmatch(p.name.removesuffix(_PARTIAL)) and p not in done]
+    for old in [*done[:-max(keep, 1)], *stale]:
+        shutil.rmtree(old)
+        log.info("古い分を削除しました: %s", old.name)
+    return dest
+
+
 def cli_main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -139,14 +200,18 @@ def cli_main() -> None:
     parser.add_argument(
         "--keep",
         type=int,
-        default=DEFAULT_KEEP,
-        help=f"DB ごとに保持する世代数 (default: {DEFAULT_KEEP})",
+        help=f"残す世代数 (既定は {DEFAULT_KEEP}、--to では {FULL_KEEP})",
     )
+    parser.add_argument("--to", type=Path, help="全体を保存するフォルダ。別のドライブを指定する")
     args = parser.parse_args()
     configure_logging(log_name="backup_db")
+    if args.to is not None:
+        dest = full_backup(args.to, args.keep or FULL_KEEP)
+        log.info("完了しました: %s", dest)
+        return
 
     targets = ["keiba", "odds"] if args.db == "both" else [args.db]
-    created = run_backup(targets, keep=args.keep)
+    created = run_backup(targets, keep=DEFAULT_KEEP if args.keep is None else args.keep)
     if not created:
         log.warning("no backups were created")
     else:
