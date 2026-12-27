@@ -1,8 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 
 import { fetchHorseHistory } from '@/lib/api';
 import { formatOdds } from '@/lib/formatters';
 import { cn } from '@/lib/cn';
+import { isCentral, trackLabel } from '@/lib/races';
+import { isRemote, REMOTE_SINCE } from '@/lib/remote';
+import type { HorsePastRun } from '@/types/api';
 
 /**
  * その馬の**このレースより前**の成績。出走馬一覧の行を開くと表示する。
@@ -10,7 +14,7 @@ import { cn } from '@/lib/cn';
  * AI が履歴 GRU の入力に使用するのと同じ範囲 (前走まで) を、人も確認できるようにする。
  * 当日以降の成績は返らない (API 側で `before` より厳密に前のものに限定している)。
  *
- * 列は「いつ・どこで・どう走ったか」に限定する。馬体重や斤量まで並べると、
+ * 列は「いつ・どこで・誰が乗り・どう走ったか」に限定する。馬体重や斤量まで並べると、
  * 出走馬一覧の中に 2 つ目の表ができ、行を開く意味が薄れる。
  */
 interface HorsePastRunsProps {
@@ -49,6 +53,20 @@ function formatRaceTime(sec: number | null): string {
   return m > 0 ? `${m}:${rest.toFixed(1).padStart(4, '0')}` : rest.toFixed(1);
 }
 
+/** レース名。そのレースの画面があれば、リンクにする。 */
+function RaceName({ run }: { run: HorsePastRun }) {
+  const name = run.race_name ?? '·';
+  if (!isCentral(run.race_id) || (isRemote && run.date < REMOTE_SINCE)) return name;
+  return (
+    <Link
+      to={`/race/${run.race_id}?date=${run.date}`}
+      className="underline decoration-subtle-foreground underline-offset-2 hover:decoration-foreground"
+    >
+      {name}
+    </Link>
+  );
+}
+
 export function HorsePastRuns({ horseId, before, limit = 5 }: HorsePastRunsProps) {
   const query = useQuery({
     queryKey: ['horse-history', horseId, before, limit],
@@ -81,6 +99,7 @@ export function HorsePastRuns({ horseId, before, limit = 5 }: HorsePastRunsProps
           <th className="w-24 py-1 pr-3 font-normal">日付</th>
           <th className="py-1 pr-3 font-normal">レース</th>
           <th className="w-40 py-1 pr-3 font-normal">コース</th>
+          <th className="w-24 py-1 pr-3 font-normal">騎手</th>
           <th className="w-16 py-1 pr-3 text-right font-normal">着順</th>
           <th className="w-12 py-1 pr-3 text-right font-normal">人気</th>
           <th className="w-20 py-1 pr-3 text-right font-normal">オッズ</th>
@@ -94,18 +113,20 @@ export function HorsePastRuns({ horseId, before, limit = 5 }: HorsePastRunsProps
           <tr key={r.race_id} className="border-t border-border/60">
             <td className="py-1 pr-3 font-mono tabular-nums text-muted-foreground">{r.date}</td>
             <td className="truncate py-1 pr-3" title={r.race_name ?? ''}>
-              {r.race_name ?? '·'}
+              <RaceName run={r} />
               {r.race_class && (
                 <span className="ml-1 text-subtle-foreground">{r.race_class}</span>
               )}
             </td>
             <td className="truncate whitespace-nowrap py-1 pr-3 text-muted-foreground">
               {r.course}
-              {r.surface}
-              {r.distance ? `${r.distance}m` : ''}
+              {trackLabel(r)}
               {r.track_condition && (
                 <span className="ml-1 text-subtle-foreground">{r.track_condition}</span>
               )}
+            </td>
+            <td className="truncate py-1 pr-3" title={r.jockey_name ?? undefined}>
+              {r.jockey_name ?? '·'}
             </td>
             <td className="py-1 pr-3 text-right font-mono tabular-nums">
               <span className={rankMarker(r.finish_position)}>{r.finish_position ?? '·'}</span>

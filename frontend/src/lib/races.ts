@@ -22,6 +22,34 @@ export function raceNumber(raceId: string): number | null {
 export const raceLabel = (race: Pick<RaceSummary, 'course' | 'race_id'>) =>
   `${race.course}${raceNumber(race.race_id) ?? ''}R`;
 
+const LEFT = new Set(['新潟', '東京', '中京', '盛岡', '浦和', '船橋', '川崎']);
+const RIGHT = new Set([
+  '札幌', '函館', '福島', '中山', '京都', '阪神', '小倉',
+  '門別', '水沢', '大井', '金沢', '笠松', '名古屋', '園田', '姫路', '高知', '佐賀',
+]);
+
+/**
+ * コースの回り。データベースに列が無いため、競馬場から決める。
+ *
+ * 決められないものは空文字を返す。障害は 1 周の中で向きが変わるコースがあり、
+ * 大井の 1650m は 2021 年に左回りになった。新潟は 2001 年の改修まで右回りだった。
+ */
+export function turnOf(race: Pick<RaceSummary, 'course' | 'surface' | 'distance' | 'date'>): string {
+  const { course, surface, distance, date } = race;
+  if (surface === '障' || (course === '大井' && distance === 1650)) return '';
+  if (course === '新潟' && date < '2001-07-01') return '右';
+  if (course === '新潟' && surface === '芝' && distance === 1000) return '直線';
+  if (LEFT.has(course)) return '左';
+  return RIGHT.has(course) ? '右' : '';
+}
+
+/** 「芝右1600m」。 */
+export const trackLabel = (race: Parameters<typeof turnOf>[0]) =>
+  `${race.surface}${turnOf(race)}${race.distance ? `${race.distance}m` : ''}`;
+
+/** 競馬場コード (race_id の 5〜6 桁目) が中央 (01〜10) か。レースの画面があるのは中央だけ。 */
+export const isCentral = (raceId: string) => /^\d{4}(0[1-9]|10)\d{6}$/.test(raceId);
+
 /** 名前の末尾に付く格。「第69回日刊スポ賞中山金杯(GIII)」→ "GIII"。 */
 const GRADE_SUFFIX = /[(（](J?G(?:III|II|I))[)）]\s*$/;
 

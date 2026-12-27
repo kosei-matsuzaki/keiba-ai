@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { gradeClass, groupByCourse, isGraded, raceNumber, splitGrade } from '../lib/races';
+import { gradeClass, groupByCourse, isGraded, isCentral, raceNumber, splitGrade, turnOf } from '../lib/races';
 import type { RaceSummary } from '../types/api';
 
 function race(race_id: string, course: string): RaceSummary {
@@ -15,6 +15,30 @@ function race(race_id: string, course: string): RaceSummary {
     name: null,
   };
 }
+
+describe('turnOf', () => {
+  it.each([
+    ['中山', '芝', 1600, '2026-12-27', '右'],
+    ['東京', 'ダ', 1600, '2026-11-29', '左'],
+    ['新潟', '芝', 1000, '2026-08-02', '直線'],
+    ['新潟', 'ダ', 1200, '2026-08-02', '左'],
+    ['新潟', '芝', 1600, '1999-08-01', '右'],
+    ['中山', '障', 4100, '2026-12-26', ''],
+    ['大井', 'ダ', 1650, '2025-04-01', ''],
+    ['大井', 'ダ', 2000, '2025-12-29', '右'],
+    ['41', 'ダ', 1600, '2005-01-01', ''],
+  ])('%s%s%im (%s) は「%s」', (course, surface, distance, date, expected) => {
+    expect(turnOf({ course, surface, distance, date })).toBe(expected);
+  });
+});
+
+describe('isCentral', () => {
+  it('競馬場コードが 01〜10 のレースだけを中央とする', () => {
+    expect(isCentral('202606050812')).toBe(true);
+    expect(isCentral('202610010101')).toBe(true);
+    expect(isCentral('202645100511')).toBe(false);
+  });
+});
 
 describe('raceNumber', () => {
   it('末尾 2 桁を数値として返す', () => {

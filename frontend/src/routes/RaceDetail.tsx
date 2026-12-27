@@ -22,7 +22,7 @@ import { TrioList } from '@/components/TrioList';
 import { candidatesOf, KNOWS_RESULT_NOTE, knowsResult, oddsNote, picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
 import { groupByRace } from '@/lib/ledger';
-import { formatDayLabel, raceNumber, splitGrade } from '@/lib/races';
+import { formatDayLabel, raceNumber, splitGrade, trackLabel } from '@/lib/races';
 import { clockOf } from '@/lib/raceTime';
 import { isRemote } from '@/lib/remote';
 import type { EdgeRace, PayoutEntry, RaceDetail as Race } from '@/types/api';
@@ -106,7 +106,7 @@ export function RaceDetail() {
               {[
                 race.post_time && `${clockOf(race.post_time)} 発走`,
                 race.course,
-                `${race.surface}${race.distance}m`,
+                trackLabel(race),
                 race.track_condition && `馬場 ${race.track_condition}`,
                 race.weather,
                 `${race.n_runners ?? race.entries.length}頭`,

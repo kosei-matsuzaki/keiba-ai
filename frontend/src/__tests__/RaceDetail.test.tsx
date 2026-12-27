@@ -247,12 +247,34 @@ describe('RaceDetail', () => {
 
     await user.click(screen.getByText('テスト馬A'));
 
-    expect(await screen.findByText('前走レース')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: '前走レース' })).toHaveAttribute(
+      'href',
+      '/race/202405050101?date=2024-05-05'
+    );
+    expect(screen.getByText('テスト騎手')).toBeInTheDocument();
+    expect(screen.getByText(/京都芝右2000m/)).toBeInTheDocument();
     // **レース当日より前**のみを取得する (当日の結果は予想の根拠にできないため)
     expect(vi.mocked(fetchHorseHistory)).toHaveBeenCalledWith(
       '2019100001',
       expect.objectContaining({ before: '2024-06-01' })
     );
+  });
+});
+
+describe('過去走のレース名', () => {
+  it('地方のレースは画面が無いため、リンクにしない', async () => {
+    const history = await fetchHorseHistory('2019100001', {});
+    vi.mocked(fetchHorseHistory).mockResolvedValue({
+      ...history,
+      runs: [{ ...history.runs[0], race_id: '202445100511', course: '川崎', surface: 'ダ', distance: 2100 }],
+    });
+    renderRaceDetail();
+    await screen.findByRole('table', { name: '出馬表' });
+    await userEvent.setup().click(screen.getByText('テスト馬A'));
+
+    expect(await screen.findByText('前走レース')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '前走レース' })).not.toBeInTheDocument();
+    expect(screen.getByText(/川崎ダ左2100m/)).toBeInTheDocument();
   });
 });
 
