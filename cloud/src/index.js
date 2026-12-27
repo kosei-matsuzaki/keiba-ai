@@ -18,7 +18,9 @@ import { loginPage } from './login-page.js';
 import { handleSync } from './sync.js';
 
 // ホーム画面に追加するときに、端末が Cookie を付けずに読むファイル
-const PUBLIC_FILES = new Set(['/favicon.svg', '/apple-touch-icon.png', '/manifest.webmanifest']);
+const PUBLIC_FILES = new Set([
+  '/favicon.svg', '/logo.svg', '/apple-touch-icon.png', '/icon-maskable.png', '/manifest.webmanifest',
+]);
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy':

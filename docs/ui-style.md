@@ -323,15 +323,17 @@
 
 ### ブランド資産
 
-モチーフは馬蹄である。パスの座標は 3 か所で共有し、`viewBox` のみが異なる。
+モチーフは、競走馬の横顔と棒グラフである。細部まで描いた `logo.svg` と、小さく表示する場所のために線を太くした `favicon.svg` の 2 種類がある。地は紺（`#1B2738`）、絵は緑（`#43C163`）と白とし、画面の色の変数とは連動しない。
 
 | ファイル | 用途 |
 |---|---|
 | `src/components/BrandMark.tsx` | アプリ内。文字色に追従する。上端の帯では白で表示する |
-| `public/favicon.svg` | ブラウザのタブ。地は `--turf` の light の値、馬蹄は白 |
-| `public/logo.svg` | README や資料。`--primary` の dark の値。アプリ内では使用しない |
+| `public/favicon.svg` | ブラウザのタブ。`BrandMark.tsx` と同じ座標を使用する |
+| `public/logo.svg` | ホーム画面への追加、README、資料。アプリの画面内では使用しない。下の二つの PNG の元になる |
+| `public/apple-touch-icon.png` | スマートフォンのホーム画面（180px）。角は端末が丸めるため、四角のまま書き出す |
+| `public/icon-maskable.png` | Android のホーム画面（512px）。円形に切り抜かれても欠けないよう、絵を中央の円に収める |
 
-**`--turf` または `--primary` を変更したら、二つの SVG も修正する。** CSS 変数を参照できず、色を直書きしているためである。
+**絵を変えたら、`index.html`、`manifest.webmanifest`、`cloud/src/login-page.js` の `?v=` を上げる。** 上げないと、ブラウザに以前の画像が残る。
 
 ---
 

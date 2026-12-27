@@ -1,28 +1,30 @@
 import { cn } from '@/lib/cn';
 
 /**
- * ブランドマーク (馬蹄)。Topbar のロゴ。
+ * ブランドマーク。Topbar のロゴ。競走馬の横顔と棒グラフ。
  *
  * `<img src="/logo.svg" />` ではなく inline SVG にしているのは、色を `currentColor` で
- * 指定してテーマ (dark / light) に追従させるため。`<img>` 経由では CSS 変数も
- * currentColor も解決されず、HSL の直書きで固定するしかない。
+ * 指定して文字色に追従させるため。`<img>` 経由では CSS 変数も currentColor も解決されない。
  *
- * viewBox は 32x32 のタイル版 (`public/favicon.svg`) から馬蹄だけを正方形に切り出した
- * もので、パスの座標は favicon と同一。背景のタイルは含めない。ヘッダに app タイルを
- * 表示しないのは、globals.css の「箱をやめて罫線で区切る」に従うため。
+ * パスの座標は `public/favicon.svg` と同一で、背景のタイルは含めない。
  */
 export function BrandMark({ className }: { className?: string }) {
   return (
     <svg
-      viewBox="8 10.6 16 16"
-      fill="none"
+      viewBox="120 126 830 756"
+      fill="currentColor"
       aria-hidden="true"
       focusable="false"
       className={cn('shrink-0', className)}
     >
-      <path d="M10 21V14a6 6 0 0 1 12 0v7" stroke="currentColor" strokeWidth="2.4" />
-      <rect x="8.8" y="22.1" width="2.4" height="2.4" fill="currentColor" />
-      <rect x="20.8" y="22.1" width="2.4" height="2.4" fill="currentColor" />
+      {/* たてがみ */}
+      <path d="M560 250 C450 254 350 292 268 356 C322 344 372 341 424 344 C466 306 512 274 560 250 Z M392 372 C330 380 268 404 214 440 C194 466 180 492 170 520 C216 498 264 486 312 484 C334 444 360 406 392 372 Z M296 512 C242 534 196 566 158 604 C142 634 134 664 130 696 C168 666 206 646 246 636 C258 592 274 550 296 512 Z" />
+      {/* 耳から鼻先 */}
+      <path d="M560 320 C540 246 580 176 660 138 L664 190 L724 146 L700 250 L776 314 L786 342 L930 516 C940 530 940 552 934 572 C926 602 916 626 900 644 C882 662 856 668 826 666 L796 622 C824 626 846 620 858 606 C868 588 874 570 874 554 L640 290 C632 306 620 318 604 326 L612 226 C582 248 562 280 560 320 Z" />
+      {/* 頬から首 */}
+      <path d="M536 392 C500 456 510 524 554 566 C506 624 486 700 492 790 L548 790 C540 706 556 640 604 588 C646 606 694 600 734 566 C680 570 630 556 596 520 C558 480 540 440 536 392 Z" />
+      {/* 棒グラフ */}
+      <path d="M140 780 h74 v90 h-74 Z M246 730 h74 v140 h-74 Z M352 660 h74 v210 h-74 Z" />
     </svg>
   );
 }

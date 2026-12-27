@@ -32,7 +32,7 @@ export function Topbar() {
       className="z-30 flex h-14 shrink-0 items-stretch gap-1 bg-turf px-3 text-white sm:gap-10 sm:px-6"
     >
       <Link to="/race" aria-label="KEIBA AI" className="flex items-center gap-2">
-        <BrandMark className="h-5 w-5" />
+        <BrandMark className="h-7 w-7" />
         <span className="hidden text-base font-bold sm:inline">KEIBA AI</span>
       </Link>
       <nav aria-label="主要画面" className="flex flex-1 items-stretch sm:gap-2">

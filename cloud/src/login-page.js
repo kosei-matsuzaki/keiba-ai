@@ -14,8 +14,8 @@ export function loginPage(next, state) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ログイン | KEIBA AI</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4">
 <style>
   :root { color-scheme: light dark; --bg: #f4f6f4; --field: #fff; --text: #15231e; --line: #a5b4ac; --accent: #1a7553; --on: #fff; --bad: #c13425; }
   @media (prefers-color-scheme: dark) { :root { --bg: #141f1b; --field: #1d2a25; --text: #e8ede9; --line: #566b61; --accent: #5dcaa0; --on: #06180f; --bad: #ef8b7e; } }
