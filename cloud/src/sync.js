@@ -71,11 +71,16 @@ async function snapshots(env, text) {
   return json({ ok: true });
 }
 
-/** 送られなかった列 (予想だけを送り直したときの body など) は、前の値を残す。 */
+/**
+ * 送られなかった列 (予想だけを送り直したときの body など) は、前の値を残す。
+ * 16 進の文字列はバイナリに直して保存する。base64 の文字列は unhex が NULL を返すので、そのまま入る。
+ */
 async function archive(env, text) {
   await env.DB.prepare(
     `INSERT INTO archive (key, body, edge)
-     SELECT value ->> 'key', value ->> 'body', value ->> 'edge' FROM json_each(?1, '$.items') WHERE true
+     SELECT value ->> 'key', coalesce(unhex(value ->> 'body'), value ->> 'body'),
+            coalesce(unhex(value ->> 'edge'), value ->> 'edge')
+     FROM json_each(?1, '$.items') WHERE true
      ON CONFLICT (key) DO UPDATE SET
        body = coalesce(excluded.body, archive.body), edge = coalesce(excluded.edge, archive.edge)`
   ).bind(text).run();

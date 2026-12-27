@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import datetime as dt
 import gzip
 import json
@@ -39,7 +38,7 @@ def engine(tmp_path):
 
 def fetch(path):
     if path.startswith("edge/days/"):
-        return {"races": [{"race_id": RACE, "runners": []}]}
+        return {"races": [{"race_id": RACE, "runners": [{"post_position": 1, "factors": {"win": []}}]}]}
     if path.startswith("races/by_date"):
         return {"races": [{"race_id": RACE}]}
     return {"path": path}
@@ -51,7 +50,7 @@ def run(engine, state, status=200):
     def handler(req):
         for row in json.loads(req.content)["items"]:
             key = row.pop("key")
-            sent[key] = {k: json.loads(gzip.decompress(base64.b64decode(v))) for k, v in row.items()}
+            sent[key] = {k: json.loads(gzip.decompress(bytes.fromhex(v))) for k, v in row.items()}
         return httpx.Response(status, json={})
 
     client = httpx.Client(base_url="https://example.test", transport=httpx.MockTransport(handler))
@@ -68,6 +67,9 @@ def test_sends_only_what_changed(engine, monkeypatch, tmp_path):
         "horses/202110000",
     }
     assert set(sent[f"races/{RACE}"]) == {"body", "edge"}
+    # 補正の要因は、レースごとの予想にだけ付ける
+    assert sent[f"races/{RACE}"]["edge"]["runners"] == [{"post_position": 1, "factors": {"win": []}}]
+    assert sent["races/by_date?date=2026-12-13"]["edge"]["races"][0]["runners"] == [{"post_position": 1}]
     # 当日のレースは結果が出てから送る
     assert [r["race_id"] for r in sent["horses/202110000"]["body"][HORSE]] == [RACE]
     assert run(engine, state) == {}

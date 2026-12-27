@@ -31,7 +31,7 @@ from db.session import session_scope
 log = get_logger(__name__)
 
 # 送る API (races、edge、horses) の応答の形を変えたら 1 増やす。全件を送り直す
-_FORMAT = 3
+_FORMAT = 4
 SINCE = "2015-01-01"  # これより前も送ると、D1 の無料枠 (500 MB) を超える
 MAX_ROWS = 30_000  # 1 回に送る行数の目安。D1 の無料枠 (1 日 10 万行) を使い切ると、当日の予想を送れない
 _CHUNK_BYTES = 900_000  # D1 に渡せる 1 つの値の上限 (2MB) に余裕を持たせる
@@ -40,9 +40,27 @@ _BUCKETS_PER_QUERY = 50
 Fetch = Callable[[str], dict | None]
 
 
+def _compress(body: object) -> bytes:
+    return gzip.compress(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(), mtime=0)
+
+
 def pack(body: object) -> str:
-    text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
-    return base64.b64encode(gzip.compress(text.encode(), mtime=0)).decode()
+    """文字列のまま保存する形。大きい値は、バイナリより公開用サーバーが速く読める。"""
+    return base64.b64encode(_compress(body)).decode()
+
+
+def _pack_binary(body: object) -> str:
+    """公開用サーバーがバイナリに直して保存する形。base64 のまま保存するより 25% 小さい。"""
+    return _compress(body).hex()
+
+
+def _without_factors(day: dict) -> dict:
+    """日ごとの予想は候補の一覧にしか使わないため、容量の半分を占める補正の要因を省く。レースごとの予想には残る。"""
+    races = [
+        {**r, "runners": [{k: v for k, v in h.items() if k != "factors"} for h in r.get("runners", [])]}
+        for r in day["races"]
+    ]
+    return {**day, "races": races}
 
 
 class _Sender:
@@ -55,7 +73,7 @@ class _Sender:
         self.size = self.rows = 0
 
     def add(self, key: str, **columns: object) -> None:
-        row = {"key": key, **{k: pack(v) for k, v in columns.items() if v is not None}}
+        row = {"key": key, **{k: _pack_binary(v) for k, v in columns.items() if v is not None}}
         n = sum(map(len, row.values()))
         if self.size + n > _CHUNK_BYTES:
             self._post()
@@ -130,7 +148,7 @@ def sync_archive(
         edges = fetch(f"edge/days/{day}")
         by_race = {e["race_id"]: e for e in (edges or {}).get("races", [])}
         listing = fetch(f"races/by_date?date={day}") or {"races": []}
-        out.add(f"races/by_date?date={day}", body=listing if races_changed else None, edge=edges)
+        out.add(f"races/by_date?date={day}", body=listing if races_changed else None, edge=edges and _without_factors(edges))
         for race in listing["races"]:
             rid = race["race_id"]
             detail = fetch(f"races/{rid}") if races_changed else None

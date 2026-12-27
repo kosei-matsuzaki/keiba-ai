@@ -63,6 +63,24 @@ test('過去のレースと、レースより前の過去走を返す', async ()
   assert.equal((await get(site, `races/${old}`)).race_class, 'G2');
   assert.deepEqual(await get(site, `edge/races/${old}`), { runners: [2] });
 
+  // 16 進で送った行はバイナリで保存し、以前の base64 の行と同じように返す
+  const binary = (v) => gzipSync(JSON.stringify(v)).toString('hex');
+  await site.sync('archive', {
+    items: [
+      { key: `races/${old}`, body: binary({ race_id: old, race_class: 'G2' }), edge: binary({ runners: [3] }) },
+      { key: 'horses/201810000', body: binary({ 2018100001: runs.slice(1) }) },
+    ],
+  });
+  const kept = site.db.prepare('SELECT typeof(body) AS body, typeof(edge) AS edge FROM archive WHERE key = ?').get(`races/${old}`);
+  assert.deepEqual({ ...kept }, { body: 'blob', edge: 'blob' });
+  assert.equal((await get(site, `races/${old}`)).race_class, 'G2');
+  assert.deepEqual(await get(site, `edge/races/${old}`), { runners: [3] });
+  assert.equal((await history('2018100001')).runs.length, 2);
+
+  // 大きいシミュレーションのデータも、同じ表に圧縮して入れる
+  await site.sync('archive', { items: [{ key: 'edge/simulation', body: pack({ rows: [1] }) }] });
+  assert.deepEqual(await get(site, 'edge/simulation'), { rows: [1] });
+
   assert.equal((await site.call('/api/bets', { method: 'POST', body: bet({ race_id: old }) })).status, 201);
   assert.equal((await get(site, 'bets')).items[0].race.race_class, 'G2');
 });

@@ -1,9 +1,16 @@
 /** 過去のレース (archive テーブル)。書き込むのは backend/src/jobs/publish_archive.py。 */
 
-const inflate = (packed) => {
+/** `packed` は gzip のバイナリ (D1 は数値の配列で返す)。大きい値と以前の行は base64 の文字列。 */
+const bytesOf = (packed) => {
+  if (typeof packed !== 'string') return new Uint8Array(packed);
   const text = atob(packed);
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes;
+};
+
+const inflate = (packed) => {
+  const bytes = bytesOf(packed);
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')));
 };
 
