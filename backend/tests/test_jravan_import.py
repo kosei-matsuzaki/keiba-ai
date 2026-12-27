@@ -12,9 +12,10 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from sqlalchemy import select, text
 
+from core.paths import jravan_dir
 from db import jravan_extra
 from db.base import Base
-from db.jravan_db import make_jravan_engine
+from db.jravan_db import live_series, make_jravan_engine, series_records
 from db.jravan_import import import_announcements, import_kind, import_live
 from db.jravan_raw_db import make_raw_engine, save_file
 from db.jravan_records import (
@@ -34,7 +35,7 @@ from db.session import make_engine, session_scope
 from jobs import build_jravan_db as build
 from jobs import jravan_raceday as raceday
 from jobs import jravan_update
-from scraper.jvlink import ALL_ODDS, JVLink, race_key
+from scraper.jvlink import ALL_ODDS, WIN_PLACE, JVLink, race_key
 from tests.test_jravan import FakeCom
 from tests.test_jravan_history import FakeCom as StoredCom
 
@@ -85,6 +86,7 @@ def dbs(tmp_path):
     engine, odds = make_engine(tmp_path / "keiba.db"), make_odds_engine(tmp_path / "odds.db")
     Base.metadata.create_all(engine)
     init_odds_db(odds)
+    jravan_dir().mkdir(parents=True)
     return engine, odds
 
 
@@ -332,7 +334,11 @@ def _live_odds(division: str = "1") -> list[bytes]:
 def test_raceday_updates_lineups_odds_and_settles(dbs, tmp_path):
     engine, odds = dbs
     lineup = [ra("2", f888="000"), se("2021105519", "03", division="2"), se("2021105520", "05", division="2")]
-    com = FakeCom({("0B15", "20261220"): lineup, (ALL_ODDS, race_key(RID, DAY)): _live_odds()})
+    mining = rec("DM", "3", 303, {28: "1500", 32: "03" + "23150" + "0050" + "0060"})
+    com = FakeCom({
+        ("0B15", "20261220"): lineup, (ALL_ODDS, race_key(RID, DAY)): _live_odds(), ("0B13", "20261220"): [mining],
+        (WIN_PLACE, race_key(RID, DAY)): [o1(stamp="12192230"), o1(stamp="12201520")],
+    })  # fmt: skip
     store = make_jravan_engine(tmp_path / "jravan.db")
     run = raceday.RaceDay(lambda: JVLink(com), engine, odds, store, [DAY])
 
@@ -353,6 +359,14 @@ def test_raceday_updates_lineups_odds_and_settles(dbs, tmp_path):
     assert run.tick(POST - timedelta(minutes=10))
     assert run.tick(POST - timedelta(minutes=9))
     assert odds_calls() == 4
+    # オッズの推移と、JRA-VAN の予想、賞金などの詳しい情報も揃える
+    assert sum(spec == WIN_PLACE for spec, _ in com.calls) == 1
+    with odds_session_scope(store) as s:
+        assert len(live_series(s, RID, WIN_PLACE)) == 2
+        assert series_records(s, RID, WIN_PLACE) == []  # 途中までの値を、検証に使う分に混ぜない
+    with sqlite3.connect(jravan_dir() / "extra.db") as con:
+        assert con.execute("SELECT count(*) FROM mining_time").fetchone() == (1,)
+        assert con.execute("SELECT count(*) FROM entry_details").fetchone() == (2,)
     with session_scope(engine) as s:
         s.add(BetRecord(created_at="2026-12-20T15:00:00", race_id=RID, bet_type="単勝", combo="3", stake=100, source="manual"))
     com.answers[ALL_ODDS, race_key(RID, DAY)] = _live_odds("4")
@@ -413,10 +427,16 @@ def test_catch_up_fetches_missing_confirmed_odds(dbs, tmp_path):
     engine, odds = dbs
     com = FakeCom({
         ("0B12", "20261220"): [ra(), se("2021105519", "03", "01"), hr()],
-        (ALL_ODDS, race_key(RID, DAY)): _live_odds("5"),
+        (ALL_ODDS, race_key(RID, DAY)): _live_odds("5"), (WIN_PLACE, race_key(RID, DAY)): [o1()],
     })  # fmt: skip
-    run = raceday.RaceDay(lambda: JVLink(com), engine, odds, make_jravan_engine(tmp_path / "jravan.db"), [DAY])
+    store = make_jravan_engine(tmp_path / "jravan.db")
+    run = raceday.RaceDay(lambda: JVLink(com), engine, odds, store, [DAY])
+    mined = []
+    run.mine = mined.append
     run.catch_up(date(2026, 12, 22))
+    assert mined == [DAY]  # 結果のあった日だけ
+    with odds_session_scope(store) as s:
+        assert len(series_records(s, RID, WIN_PLACE)) == 1
     with odds.connect() as con:
         assert con.execute(text("SELECT count(*) FROM race_odds WHERE is_confirmed = 1")).scalar() == 3
 

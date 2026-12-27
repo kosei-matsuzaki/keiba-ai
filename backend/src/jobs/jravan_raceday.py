@@ -4,13 +4,15 @@
 
 - 1 分おき: 出馬表の変更、馬体重、天候と馬場状態、結果
 - 発走 10 分前から最終オッズまで 1 分おき: 全券種のオッズ。それより前は 5 分おき
+- 発走 12 分前に 1 回: 単勝・複勝・馬連の時系列オッズ (記録を始める前からの推移)
+- 5 分おき: JRA-VAN の予想 (発走の約 40〜80 分前に公表される)
 - 前日の 18 時から 1 時間おき: 翌日のレースのオッズ (前日発売)
 - 開催中は 3 分おき、発走まで 10 分以内のレースがある間は 1 分おき: 公開用の画面への送信 (``jobs/publish.py``)
 
 予想は画面を開いた時点のオッズで計算するため、ここでは計算しない。受け取ったオッズは変換せずに
 ``data/jravan.db`` にも保存し、締切直前の変動の検証に使う。
 
-書き込み先は ``data/jravan/`` の ``keiba.db`` と ``odds.db``。停止するには Ctrl-C を使う。
+書き込み先は ``data/jravan/`` の ``keiba.db``・``odds.db``・``extra.db``。停止するには Ctrl-C を使う。
 ``KEIBA_SCRAPER_STOP=1`` なら実行しない。
 
 CLI:
@@ -34,9 +36,10 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import Engine, select
 
 from core.logging import configure_logging, get_logger
-from core.paths import db_path
+from core.paths import db_path, jravan_dir
 from core.power import keep_awake
-from db.jravan_db import make_jravan_engine, save_live
+from db import jravan_extra
+from db.jravan_db import OddsSeries, make_jravan_engine, save_live, save_live_series, save_series
 from db.jravan_import import import_announcements, import_kind, import_live
 from db.jravan_records import kind, race_date
 from db.models.race import Race, is_central_race
@@ -46,12 +49,23 @@ from jobs.fetch_jravan_odds import _Watchdog
 from jobs.publish import EXPIRED
 from jobs.record_jravan_odds import is_final, post_times, supervise
 from scraper import stop_flag
-from scraper.jvlink import ALL_ODDS, JVLink, JVLinkError, JVLinkUnavailable, race_key
+from scraper.jvlink import (
+    ALL_ODDS,
+    QUINELLA,
+    WIN_PLACE,
+    JVLink,
+    JVLinkError,
+    JVLinkUnavailable,
+    race_key,
+)
 from services.bet_settlement import settle_all_pending
 
 log = get_logger(__name__)
 
 LINEUPS, WEIGHTS, CHANGES, RESULTS = "0B15", "0B11", "0B14", "0B12"
+MINING = ("0B13", "0B17")  # JRA-VAN の予想 (タイム型、対戦型)
+_MINING_INTERVAL = timedelta(minutes=5)
+_SERIES_BEFORE = timedelta(minutes=12)  # 候補を決める発走 6 分前までに、全レース分の取得が終わる時間
 _REFRESH = timedelta(minutes=1)
 _IDLE_REFRESH = timedelta(minutes=30)  # 開催の時間帯の外
 _NEAR = timedelta(minutes=10)
@@ -83,6 +97,8 @@ class RaceDay:
         self._last_odds: dict[str, list[bytes]] = {}
         self._done: set[str] = set()
         self._last: dict[tuple[str, str], set[bytes]] = {}  # 前回と同じレコードは書き込まない
+        self._mined = datetime.min
+        self._traced: set[str] = set()  # 時系列オッズを取得したレース
         self.posts: dict[str, datetime] = {}
 
     def _fetch(self, dataspec: str, key: str) -> list[bytes]:
@@ -116,6 +132,7 @@ class RaceDay:
             records = self._changed(LINEUPS, day)
             if records:
                 counts = import_live(self._engine, self._odds_engine, records)
+                self._store_extra(records)
                 settled |= counts["HR"] > 0
                 log.info("%s 出馬表・結果: %s", day, dict(counts))
             notes = self._changed(WEIGHTS, day) + self._changed(CHANGES, day)
@@ -125,6 +142,38 @@ class RaceDay:
         if settled:
             self._settle()
         self.posts = post_times(self._engine, self.dates)
+
+    def _store_extra(self, records: list[bytes]) -> None:
+        """賞金やブリンカー、JRA-VAN の予想など、``extra.db`` にだけ入れる項目。"""
+        groups: dict[str, list[bytes]] = {}
+        for r in records:
+            if kind(r) in ("RA", "SE", "DM", "TM"):
+                groups.setdefault(kind(r), []).append(r)
+        if not groups:
+            return
+        con = jravan_extra.connect(jravan_dir() / "extra.db")
+        try:
+            for part in groups.values():
+                jravan_extra.store(con, part)
+        finally:
+            con.close()
+
+    def mine(self, day: str) -> None:
+        """JRA-VAN の予想。レースごとに、発走の約 40〜80 分前に公表される。"""
+        records = [r for spec in MINING for r in self._changed(spec, day)]
+        if records:
+            self._store_extra(records)
+            log.info("%s JRA-VAN の予想: %d 件", day, len(records))
+
+    def _trace(self, race_id: str) -> None:
+        """前日からのオッズの推移。前日の最後のオッズなど、記録を始める前の値を補う。"""
+        self._traced.add(race_id)
+        post = self.posts[race_id]
+        for spec in (WIN_PLACE, QUINELLA):
+            records = self._fetch(spec, race_key(race_id, post.date().isoformat()))
+            if records:
+                with odds_session_scope(self._store) as s:
+                    save_live_series(s, race_id, spec, post, records)
 
     def _settle(self) -> None:
         with session_scope(self._engine) as s:
@@ -137,12 +186,13 @@ class RaceDay:
             return s.scalar(select(Race.race_id).where(is_central_race(), Race.date.in_(days)).limit(1)) is not None
 
     def catch_up(self, today: date) -> None:
-        """直近 1 週間の結果と確定オッズのうち、まだ無いものを取り込む。"""
+        """直近 1 週間の結果、確定オッズ、JRA-VAN の予想、時系列オッズのうち、まだ無いものを取り込む。"""
         for back in range(1, _PAST_DAYS + 1):
             day = (today - timedelta(days=back)).isoformat()
             records = self._changed(RESULTS, day)
             if records:
                 log.info("%s 結果: %s", day, dict(import_live(self._engine, self._odds_engine, records)))
+                self.mine(day)  # 毎日の更新には含まれない
         self._settle()
         with session_scope(self._engine) as s:
             races = s.execute(
@@ -161,6 +211,28 @@ class RaceDay:
             self._import_odds(self._fetch(ALL_ODDS, race_key(race_id, day)))
         if missing:
             log.info("確定オッズ: %d レース", len(missing))
+        self._catch_up_series([r for r, _ in races])
+
+    def _catch_up_series(self, race_ids: list[str]) -> None:
+        """終わったレースの時系列オッズ。開催中の記録が無いレースの候補と、次の学習に使う。"""
+        with odds_session_scope(self._store) as s:
+            have = set(s.execute(select(OddsSeries.race_id, OddsSeries.dataspec).where(OddsSeries.race_id.in_(race_ids))).tuples())
+        with session_scope(self._engine) as s:
+            posts = dict(s.execute(select(Race.race_id, Race.post_time).where(Race.race_id.in_(race_ids))).tuples().all())
+        saved = 0
+        for race_id in race_ids:
+            if stop_flag.is_stopped() or not posts[race_id]:
+                continue
+            post = datetime.fromisoformat(posts[race_id]).replace(tzinfo=None)
+            for spec in (WIN_PLACE, QUINELLA):
+                if (race_id, spec) in have:
+                    continue
+                if records := self._fetch(spec, race_key(race_id, post.date().isoformat())):
+                    with odds_session_scope(self._store) as s:
+                        save_series(s, race_id, spec, post, records)
+                    saved += 1
+        if saved:
+            log.info("時系列オッズ: %d 件", saved)
 
     def _import_odds(self, records: list[bytes]) -> None:
         for record in records:
@@ -197,6 +269,9 @@ class RaceDay:
         if now - self._refreshed >= (_REFRESH if self.active(now) else _IDLE_REFRESH):
             self._refreshed = now
             self.refresh([d for d in self.dates if d >= now.date().isoformat()])
+        if self.active(now) and now - self._mined >= _MINING_INTERVAL:
+            self._mined = now
+            self.mine(now.date().isoformat())
         last_day = max(self.dates)
         if last_day < now.date().isoformat():
             return False
@@ -210,6 +285,8 @@ class RaceDay:
             if now - self._odds_at.get(race_id, datetime.min) >= interval:
                 self._odds_at[race_id] = now
                 self._odds(race_id, now)
+            if race_id not in self._traced and timedelta() <= post - now <= _SERIES_BEFORE:
+                self._trace(race_id)
         return True
 
     @staticmethod
@@ -236,9 +313,12 @@ def ahead(today: date) -> list[str]:
 
 
 def _warm() -> None:
-    from ai.edge.features import feature_table  # 動き続ける側のメモリを増やさない
+    from ai.edge.extra import extra_table  # 動き続ける側のメモリを増やさない
+    from ai.edge.features import feature_table
 
-    feature_table(make_engine(db_path()))
+    engine = make_engine(db_path())
+    feature_table(engine)
+    extra_table(engine)
 
 
 def warm_features() -> None:

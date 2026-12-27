@@ -32,7 +32,7 @@ from core.paths import data_dir, db_path, uses_jravan
 from db.models.entry import Entry
 from db.models.race import Race, is_central_race
 from db.session import make_engine, session_scope
-from jobs.publish_archive import sync_archive
+from jobs.publish_archive import pack, sync_archive
 from services.cloud_sync import apply_changes, bet_rows, changed
 
 log = get_logger(__name__)
@@ -42,6 +42,7 @@ AHEAD_DAYS = 7
 EXAMPLE_RACE = "202609050407"  # frontend/src/components/EdgeExplainer.tsx の計算の例
 _CHUNK_BYTES = 900_000  # D1 の 1 つの値の上限 (2MB) に余裕を持たせる
 _BET_CHUNK = 2_000
+_PACKED = {"edge/simulation"}  # そのままでは D1 の上限を超えるため、過去のレースと同じ表に圧縮して入れる
 EXPIRED = 3  # 打ち切ったときの終了コード
 
 Fetch = Callable[[str], dict | None]
@@ -168,6 +169,13 @@ def sync(client: httpx.Client, engine: Engine, snapshots: dict[str, dict], state
     for uid in gone_bets:
         del sent_bets[uid]
 
+    sent_packed = state.setdefault("packed", {})
+    new_packed, _ = changed({p: b for p, b in snapshots.items() if p in _PACKED}, sent_packed)
+    for path in new_packed:
+        call("POST", "/sync/archive", json={"items": [{"key": path, "body": pack(snapshots[path])}]})
+        sent_packed[path] = new_packed[path]
+
+    snapshots = {p: b for p, b in snapshots.items() if p not in _PACKED}
     new_paths, gone_paths = changed(snapshots, sent_paths)
     for chunk in _chunks({p: snapshots[p] for p in new_paths}):
         call("POST", "/sync/snapshots", json={"items": chunk, "removed": []})
@@ -175,7 +183,7 @@ def sync(client: httpx.Client, engine: Engine, snapshots: dict[str, dict], state
     call("POST", "/sync/snapshots", json={"items": [], "removed": gone_paths})
     for path in gone_paths:
         del sent_paths[path]
-    return {"snapshots": len(new_paths), "bets": len(push), "received": len(applied)}
+    return {"snapshots": len(new_packed) + len(new_paths), "bets": len(push), "received": len(applied)}
 
 
 def publish(*, dry_run: bool = False, archive: bool = False, recent: bool = False) -> dict[str, int] | None:

@@ -330,17 +330,16 @@ CREATE TABLE race_odds_snapshots (
 | GET | `/api/edge/days/{date}` | 200 | その日の全レースの予測。オッズが揃っていないレースは含まない |
 | GET | `/api/edge/races/{race_id}` | 200 / 404 | 1 レースの予測。オッズが揃っていない場合は 404 |
 | GET | `/api/edge/report` | 200 / 404 | 前進検証の結果。未学習の場合は 404 |
-| GET | `/api/edge/simulation` | 200 / 404 | 前進検証の予測を画面で集計するためのデータ（約 1.5 MB）。列の意味は `ai/edge/simulation.py` にある |
+| GET | `/api/edge/simulation` | 200 / 404 | 前進検証の予測を画面で集計するためのデータ（約 3 MB）。列の意味は `ai/edge/simulation.py` にある |
 
 レースごとに次の値を返す。
 
 | 項目 | 値 |
 |---|---|
 | `source` | `walkforward`: そのレースより前の年のみで学習した予測 / `model`: 運用モデルの予測 |
-| `variant` | 単勝・複勝の計算に使用した型。`win_place`: 単勝と複勝のオッズのみを使用。`full`（全券種のオッズを使用）は、2026-12-26 の切り替え前に公開用へ送った予想に限る |
-| `odds` | `fixed`: 発走の約 6 分前のオッズで固定した予測 / `live`: 発走前の最新のオッズ / `confirmed`: 確定オッズ。発走前の記録がない終了後のレースに限る |
+| `odds` | `fixed`: 発走の約 6 分前のオッズで固定した予測 / `live`: 最後に取得したオッズ |
 | `minutes_before` | `fixed` のとき、使用したオッズが発表された時点（発走の何分前か） |
-| `odds_at` | 発走前のオッズの時点（日本時間）。過去のレースと確定オッズの場合は `null` |
+| `odds_at` | 発走前のオッズの時点（日本時間）。過去のレースの場合は `null` |
 | `runners[]` | 馬番、馬名、着順、払戻（`return_*`）、オッズ、市場の予測（`market_*`）、AI の予測（`p_*`）、払戻の見込み、期待値（`ev_*`）、購入候補か（`pick_*`）、AI と市場の予測の差の内訳（`factors`、単勝・複勝ごとに最大 10 件。単位は確率） |
 | `trio[]` | 三連複の購入候補（試験中）。馬番の組（`numbers`）、オッズ、的中確率（`p`）、期待値（`ev`）、払戻（`paid`）。全券種のオッズが揃っていないレースと、過去のレースでは空 |
 
@@ -402,7 +401,7 @@ CREATE TABLE race_odds_snapshots (
 - 3 秒未満の値は、環境変数で指定した場合も含めて 3 秒として扱う
 - 廃止したキーがファイルに残っていても、読み込み時に無視する
 - 以前のモデルの CLI が使用する購入方法の設定も同じファイルから読み込む
-- Edge の購入条件は設定に含まれず、`ai/edge/train.py` の `RULES` と、`ai/edge/trio.py` の `RULE`・`MAX_ODDS` で決まる
+- Edge の購入条件は設定に含まれず、`ai/edge/value.py` の `RULES` と、`ai/edge/trio.py` の `RULE`・`MAX_ODDS` で決まる
 
 ## 環境変数
 

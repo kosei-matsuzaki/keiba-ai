@@ -130,9 +130,9 @@ def _methods(full: pd.DataFrame, win_place: pd.DataFrame | None, bet: str, main:
     return [{"method": name, **_result(q, bet)} for name, q in chosen.items() if len(q)]
 
 
-def _bands(df: pd.DataFrame, bet: str) -> list[dict]:
+def _bands(df: pd.DataFrame, bet: str, level: float | None = None) -> list[dict]:
     """単勝オッズの帯ごとの、出走馬の数と購入した馬の成績。"""
-    chosen = df[picks(df, bet)]
+    chosen = df[picks(df, bet, level)]
     out = []
     for low, high in pairwise(_BANDS):
         inside = [x["win_odds"].ge(low) & x["win_odds"].lt(high) for x in (df, chosen)]
@@ -221,7 +221,7 @@ def main() -> int:
     if args.skip_validation:
         if current is None:
             parser.error("--skip-validation には、前回の検証結果が必要です")
-        for name in ("report.json", "walkforward.pkl", trio.FILE, "prerace.pkl", "prerace.json"):
+        for name in ("report.json", "walkforward.pkl", trio.FILE):
             if (current / name).exists():
                 shutil.copy2(current / name, out / name)
     else:
@@ -237,13 +237,13 @@ def main() -> int:
             part.unlink()
         trio.build(out)
         df = pd.read_pickle(table)
-        # 画面に表示する成績は、発走前のオッズで選んだ場合の値
-        from ai.edge import prerace  # prerace は train を使うため、ここで読み込む
-
-        prerace.build(out, engine, make_jravan_engine(), df)
-    for variant in VARIANTS:
-        EdgeModel.fit(df, variant).save(out / f"{variant}.pkl")
+    EdgeModel.fit(df, "full").save(out / "full.pkl")
+    del df
     table.unlink()
+    # 単勝・複勝の候補に使うモデルと、画面に表示する成績
+    from ai.edge import prerace  # prerace は train を使うため、ここで読み込む
+
+    prerace.build(out, engine, make_jravan_engine())
     # 全部保存できてから切り替える。途中で止まっても、前のモデルがそのまま使われる
     (edge_dir() / "current.txt").write_text(out.name, encoding="utf-8")
     log.info("Saved edge model to %s", out)

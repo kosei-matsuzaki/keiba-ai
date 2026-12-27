@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
+import gzip
 import json
 
 import httpx
@@ -79,6 +81,27 @@ def test_sync_sends_only_what_changed(engine):
     sent.clear()
     assert publish.sync(client, engine, {"a": {"x": 1}}, state) == {"snapshots": 0, "bets": 0, "received": 0}
     assert sent == [("/sync/snapshots", {"items": [], "removed": ["b"]})]
+
+
+def test_simulation_is_sent_compressed(engine):
+    """そのままでは D1 の上限 (2MB) を超えるため、過去のレースと同じ表に入れる。"""
+    sent = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path != "/sync/changes":
+            sent.append((req.url.path, json.loads(req.content)))
+        return httpx.Response(200, json={"items": []})
+
+    client = httpx.Client(base_url="https://example.test", transport=httpx.MockTransport(handler))
+    state: dict = {"paths": {"edge/simulation": "以前の送り方"}}
+    body = {"rows": [1, 2]}
+    assert publish.sync(client, engine, {"edge/simulation": body}, state)["snapshots"] == 1
+    assert [path for path, _ in sent] == ["/sync/archive", "/sync/snapshots"]
+    packed = sent[0][1]["items"][0]
+    assert packed["key"] == "edge/simulation"
+    assert json.loads(gzip.decompress(base64.b64decode(packed["body"]))) == body
+    assert sent[1][1]["removed"] == ["edge/simulation"]  # 以前の行が残ると、そちらが返る
+    assert publish.sync(client, engine, {"edge/simulation": body}, state)["snapshots"] == 0
 
 
 def test_snapshot_paths_match_what_the_screen_requests(engine):

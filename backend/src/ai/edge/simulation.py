@@ -2,7 +2,7 @@
 
 前進検証 (学習に使っていない年) の予測から、条件ごとの集計に必要な列だけを取り出す。絞り込みと
 集計は画面で行うので、ここでは 1 点ごとの行を返す。公開用の画面にも 1 つの応答として送るため、
-分類の列は 1 行 1 文字の文字列にして 2MB (D1 の 1 つの値の上限) に収める。
+分類の列は 1 行 1 文字の文字列にする。圧縮した大きさを 2MB (D1 の 1 つの値の上限) に収める。
 """
 
 from __future__ import annotations
@@ -13,7 +13,8 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Engine, text
 
-from ai.edge.train import MAX_WIN_ODDS, RULES
+from ai.edge.train import MAX_WIN_ODDS
+from ai.edge.value import RULES
 
 # 画面で期待値の下限を下げられる範囲
 MIN_LEVEL = 1.0

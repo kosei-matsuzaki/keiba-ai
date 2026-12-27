@@ -20,7 +20,7 @@ OddsEngineDep = Annotated[Engine, Depends(get_odds_engine)]
 
 class EdgeFactor(BaseModel):
     label: str
-    # 市場の予測から動かした分 (確率)
+    # 市場の予測から変えた分 (確率)
     effect: float
 
 
@@ -68,10 +68,9 @@ class EdgeRace(BaseModel):
     race_id: str
     # walkforward: そのレースより前の年だけで学習した予測 / model: 運用モデルの予測
     source: Literal["walkforward", "model"]
-    variant: Literal["full", "win_place"]
     # fixed: 判断する時点 (発走の約 6 分前) のオッズで固定した予測 / live: 発走前の最新のオッズ
-    odds: Literal["fixed", "live", "confirmed"]
-    # 発走前のオッズの時点 ("2026-12-26 09:30:00")。過去のレースと確定オッズなら None
+    odds: Literal["fixed", "live"]
+    # 発走前のオッズの時点 ("2026-12-26 09:30:00")。過去のレースなら None
     odds_at: str | None = None
     # fixed のとき、オッズが発表されたのは発走の何分前か
     minutes_before: int | None = None

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+import numpy as np
 import pandas as pd
 import pytest
 from sqlalchemy import select
 
 from ai.edge import prerace, service
-from ai.edge.train import build_report
-from db.jravan_db import make_jravan_engine, save_live
+from ai.edge.path import WIN_PLACE
+from ai.edge.value import BETS, Reasons
+from db.jravan_db import make_jravan_engine, save_live, save_series
 from db.odds_db import RaceOdds, make_odds_engine, odds_session_scope
 
 RACE = "202606050701"
@@ -73,39 +75,65 @@ def test_old_odds_are_not_used():
     assert _odds(POST + timedelta(hours=1)) is None
 
 
+def test_series_are_used_when_the_day_was_not_recorded():
+    """開催中の記録が無いレースは、後から取得した時系列オッズの、同じ時点の値を使う。"""
+    records = [_record(POST - timedelta(minutes=m), o) for m, o in ((12, 3.0), (6, 4.0), (1, 9.0))]
+    with odds_session_scope(make_jravan_engine()) as s:
+        save_series(s, RACE, WIN_PLACE, POST, records)
+    assert _odds(POST + timedelta(hours=3)) == "09:54"
+    _, posts = prerace.fixed_odds([RACE], POST + timedelta(hours=3))
+    assert posts[RACE] == (POST, "")
+
+
 class Model:
     """使われたオッズを、AI の予測の代わりに返す。"""
 
-    def __init__(self, variant: str):
-        self.variant = variant
-
-    def predict(self, frame, *, explain):  # noqa: ANN001, ANN201
-        return frame.assign(
+    def predict(self, frame):  # noqa: ANN001, ANN201
+        assert frame["share"].notna().all()  # オッズの推移の記録が無くても、いまのオッズは入る
+        pred = frame.assign(
             market_win=0.5, market_top3=0.9, p_win=0.5, p_top3=0.9, place_payout=1.0,
-            ev_win=frame["win_odds"] * 0.5, ev_place=0.9, variant=self.variant,
+            ev_win=frame["win_odds"] * 0.5, ev_place=0.9,
         )
+        zeros = {b: np.zeros((len(frame), 1)) for b in BETS}
+        return pred, Reasons(["騎手"], {b: z.astype("uint8") for b, z in zeros.items()}, {b: z + 0.1 for b, z in zeros.items()})
+
+
+class AllOddsModel:
+    """三連複の計算に使う型。"""
+
+    def predict(self, frame):  # noqa: ANN001, ANN201
+        return frame.assign(model="all")
 
 
 @pytest.fixture()
 def predict(in_memory_engine, tmp_path, monkeypatch):
-    """確定オッズ 9.0 倍のレースを予測する関数。``missing`` は、時系列オッズが無いレース。"""
+    """確定オッズ 9.0 倍のレースを予測する関数。``missing`` は、検証の期間にあるのに時系列オッズが無いレース。"""
+    from sqlalchemy.orm import Session
+
     from db.jravan_import import odds_rows, write_odds
+    from db.models.race import Race
     from db.odds_db import init_odds_db
 
+    with Session(in_memory_engine) as s:
+        s.add(Race(race_id=RACE, date="2026-12-26", course="中山", surface="芝", distance=1600,
+                   post_time="2026-12-26T10:00:00+09:00"))
+        s.commit()
     odds_engine = make_odds_engine(tmp_path / "odds.db")
     init_odds_db(odds_engine)
     write_odds(odds_engine, odds_rows([_record(POST, 9.0)], "x"))  # 締切後のオッズ
     empty = pd.DataFrame(columns=["race_id", "minutes"])
+    keys = pd.DataFrame({"race_id": [RACE] * 2, "no": [1, 2]})
     monkeypatch.setattr(service, "_folder", lambda: tmp_path)
     monkeypatch.setattr(service, "_trio", lambda folder: None)
-    monkeypatch.setattr(service, "_model", lambda folder, variant: Model(variant))
+    monkeypatch.setattr(service, "_model", lambda folder: Model())
+    monkeypatch.setattr(service, "_all_odds_model", lambda folder: AllOddsModel())
     monkeypatch.setattr(service, "feature_table", lambda engine: None)
-    monkeypatch.setattr(
-        service, "with_race_day_values", lambda engine, f, ids: pd.DataFrame({"race_id": [RACE] * 2, "no": [1, 2]})
-    )
+    monkeypatch.setattr(service, "extra_table", lambda engine: keys)
+    monkeypatch.setattr(service, "mining_features", lambda frame: keys)
+    monkeypatch.setattr(service, "with_race_day_values", lambda engine, f, ids: keys)
 
     def run(missing: tuple[str, ...] = ()) -> dict | None:
-        monkeypatch.setattr(service, "_walkforward", lambda folder: (empty, {}, set(missing)))
+        monkeypatch.setattr(service, "_walkforward", lambda folder: (empty, {}, None, set(missing)))
         return service.predict_races(in_memory_engine, odds_engine, [RACE]).get(RACE)
 
     return run
@@ -118,41 +146,21 @@ def test_finished_race_keeps_the_candidates_chosen_before_the_start(predict):
     _save(6, 4.0)
     race = predict()
     assert (race["odds"], race["minutes_before"], race["runners"][0]["win_odds"]) == ("fixed", 7, 4.0)
+    assert race["runners"][0]["factors"]["win"] == [{"label": "騎手", "effect": 0.1}]
 
 
-def test_race_without_past_odds_uses_only_the_odds_recorded_that_day(predict):
-    # 発走前のオッズが無い過去のレースは、確定オッズの予測で埋めない
-    assert predict(missing=(RACE,)) is None
+def test_model_that_knows_the_result_is_never_used(predict):
+    # 運用モデルは検証の期間の結果を学習している。発走前のオッズが無いレースを、その予測で埋めない
     _save(6, 4.0)
-    assert predict(missing=(RACE,))["odds"] == "fixed"
+    assert predict(missing=(RACE,)) is None
 
 
-def test_win_and_place_use_the_validated_model_even_with_all_odds(predict, monkeypatch):
-    """全券種を使う型は、三連複の計算にだけ使う。"""
+def test_trio_uses_the_model_with_all_odds(predict, monkeypatch):
     monkeypatch.setattr(service, "usable_variant", lambda signals: None if signals.empty else "full")
     monkeypatch.setattr(service, "_trio", lambda folder: {"model": None})
     monkeypatch.setattr(service.trio, "load_odds", lambda s, race_id, *, confirmed: {"三連複": {}})
     monkeypatch.setattr(
         service.trio, "trio_picks",
-        lambda model, odds, rows: [{"numbers": [1, 2, 3], "variant": rows["variant"].iloc[0]}],
+        lambda model, odds, rows: [{"numbers": [1, 2, 3], "model": rows["model"].iloc[0]}],
     )
-    used = []
-    runners = service._runners
-    monkeypatch.setattr(service, "_runners", lambda rows: used.append(rows["variant"].iloc[0]) or runners(rows))
-    race = predict()
-    assert (used, race["variant"], race["trio"][0]["variant"]) == (["win_place"], "win_place", "full")
-
-
-def test_report_can_be_built_from_the_win_place_model():
-    base = pd.DataFrame({
-        "race_id": ["A"] * 2 + ["B"] * 2, "no": [1, 2] * 2, "date": ["2025-01-05"] * 2 + ["2025-02-02"] * 2,
-        "year": 2025, "win_odds": [2.0, 3.0] * 2, "ev_win": [1.0, 1.2] * 2, "ev_place": 1.0, "market_win": 0.5,
-        "p_win": [0.6, 0.4] * 2, "market_top3": 0.7, "p_top3": 0.7, "win": [0.0, 1.0] * 2, "top3": 1.0,
-        "variant": "win_place", "drift": 0.0, "place_payout": 1.1, "pay_win": [0.0, 3.0] * 2, "pay_place": 1.1,
-    })  # fmt: skip
-    report = build_report(base, main="win_place")
-    methods = {m["method"]: m for m in report["methods"]["win"]}
-    assert set(methods) == {"favorite", "top_pick", "win_place", "market_only"}
-    assert methods["win_place"]["roi"] == pytest.approx(3.0)
-    timing = prerace._timing(pd.concat([base.assign(offset=o) for o in (0, 5, 10)]), {5: 6.2, 10: 11.4}, "win")
-    assert [t["minutes"] for t in timing] == [11, 6, 0]
+    assert predict()["trio"][0]["model"] == "all"

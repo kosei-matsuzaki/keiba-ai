@@ -93,6 +93,28 @@ def save_live(
         )
 
 
+_LIVE = ":live"  # 開催中に取得した分の印。確定後に取り直す時系列オッズと区別する
+
+
+def save_live_series(session: Session, race_id: str, dataspec: str, post_time: datetime, records: list[bytes]) -> None:
+    """開催中に取得した時系列オッズ。途中までの値なので、検証に使う分とは別に持つ。"""
+    save_series(session, race_id, dataspec + _LIVE, post_time, records)
+
+
+def live_series(session: Session, race_id: str, dataspec: str) -> list[bytes]:
+    """``save_live_series`` で保存したレコード。無ければ空。"""
+    return series_records(session, race_id, dataspec + _LIVE)
+
+
+def series_records(session: Session, race_id: str, dataspec: str) -> list[bytes]:
+    row = session.get(OddsSeries, (race_id, dataspec))
+    if row is None or not row.n_records:
+        return []
+    raw = gzip.decompress(row.data)
+    size = len(raw) // row.n_records
+    return [raw[i : i + size] for i in range(0, len(raw), size)]
+
+
 def saved_races(session: Session, dataspec: str) -> set[str]:
     return set(session.scalars(select(OddsSeries.race_id).where(OddsSeries.dataspec == dataspec)))
 

@@ -192,19 +192,22 @@ uv run python -m jobs.ingest_results --start 2026-12-01 --end 2026-12-21  # 期�
 学習の対象は、確定オッズを取り込んだレースに限定される。
 
 ```bash
-uv run python -m ai.edge.train                     # 2018 年以降の前進検証と、使用するモデルの学習
-uv run python -m ai.edge.train --skip-validation   # 検証を省き、学習のみ行う
+uv run python -m ai.edge.prerace early             # 2009〜2017 年の前進検証。最初に 1 回のみ実行する
+uv run python -m ai.edge.prerace                   # 2018 年以降の前進検証と、単勝・複勝のモデルの学習
+uv run python -m ai.edge.train                     # 三連複（試験中）のモデルも含めて、すべて学習する
 uv run python -m ai.edge.trio                      # 運用中のモデルに、三連複の係数と検証結果のみを加える
-uv run python -m ai.edge.prerace                   # 過去のレースの予想と成績を、発走前のオッズで計算し直す
 ```
 
-- 検証を含めて約 15 分かかり、1 プロセスで約 2 GB のメモリを使用する。メモリに余裕があれば、`--workers 2` で検証を並列に実行できる
+- 通常の再学習では `ai.edge.prerace` を使用する。所要時間は約 6 分、使用するメモリは最大で約 2.5GB である。
+  `early` は約 8 分、約 4.5GB で、特徴量のキャッシュがない場合はさらに数分かかる
+- `ai.edge.prerace early` の結果は `data/jravan/cache/edge-2004/value.pkl` に保存し、以後の学習でも使用する。
+  特徴量や学習の設定を変えた場合は、再度実行する
+- 学習には、時系列オッズ（`jobs.fetch_jravan_odds`）と `extra.db` が必要である。開催日の自動更新が、新しいレースの分を取得する
 - 画面に表示する過去のレースの予想と成績は、発走の約 6 分前のオッズで計算した `prerace.pkl` と `prerace.json` から読み込む。
-  学習の最後に作成する。このファイルがないモデルでは、予想を表示しない
+  このファイルがないモデルでは、予想を表示しない
 - 結果は `data/models/edge/<日時>/` に保存し、すべて保存した後で `current.txt` を新しいモデルに切り替える。
   途中で停止した場合は、それまでのモデルを引き続き使用する
-- **`--skip-validation` では、前回の検証結果を引き継ぐ。** 前回の検証より後のレースは、学習に含めたモデルで予測するため、
-  画面の過去の成績が実力より良く見える。成績を確認するときは検証を省かない
+- `ai.edge.train --skip-validation` では、三連複の検証を省き、前回の結果を引き継ぐ。単勝と複勝の検証は常に行う
 
 ---
 
