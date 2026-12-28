@@ -27,8 +27,6 @@ import { cn } from '@/lib/cn';
 import {
   BET_LABEL,
   DECIDE_MINUTES,
-  KNOWS_RESULT_NOTE,
-  knowsResult,
   picksOf,
   placeRange,
   recentRoi,
@@ -202,9 +200,6 @@ export function Buy() {
                         : '購入候補はありませんでした。'}
                     </p>
                   )}
-                  {edgeQuery.data?.races.some(knowsResult) && (
-                    <p className="text-sm font-bold">{KNOWS_RESULT_NOTE}</p>
-                  )}
                 </section>
               )}
             </>
@@ -249,7 +244,7 @@ export function Buy() {
 /** 過去の検証で、同じ条件で選んだ場合の回収率。 */
 function Record() {
   const { data: report } = useEdgeReport();
-  const bets = report?.variants[report.main]?.bets;
+  const bets = report?.bets;
   if (!report || !bets) return null;
   const [win, place] = [recentRoi(bets.win.years, RECENT_YEARS), recentRoi(bets.place.years, RECENT_YEARS)];
   return (

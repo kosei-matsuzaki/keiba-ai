@@ -25,7 +25,6 @@ import os
 import shutil
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -48,6 +47,7 @@ from ai.edge.value import (
     FILE,
     MARKET,
     RULES,
+    History,
     Payout,
     Reasons,
     Stage,
@@ -80,7 +80,7 @@ SPLIT_YEAR = 2018  # この年から、2015 年以降のデータだけで学習
 EARLY_SINCE = "2004"
 _FIRST_FOLD = 2005  # 2 段目の学習に使う、1 段目の予測を始める年
 # 馬連の時系列オッズを入力に使うか。使わない場合との比較で決めた (docs/ai-model.md)
-USE_QUINELLA = True
+USE_QUINELLA = False
 
 
 # ── 判断する時点のオッズ ──────────────────────────────────────────────────────
@@ -142,15 +142,6 @@ _PAYS = ["date", "pay_win", "pay_place"]
 _CLOSE = ["win_odds", "place_low", "place_high"]
 # ``load_paths`` と ``walk`` が返す表のうち、推移の特徴量ではない列
 NOT_PATH = {*KEYS, *_PAYS, *_CLOSE, *(f"close_{c}" for c in _CLOSE), "starts", "minutes", "win_share", *(f"d_{b}" for b in BETS)}
-
-
-@dataclass
-class History:
-    """検証した年の、2 段目の学習に使う表と予測。"""
-
-    frame: pd.DataFrame
-    pred: pd.DataFrame
-    reasons: Reasons
 
 
 def _small(df: pd.DataFrame) -> pd.DataFrame:

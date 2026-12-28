@@ -257,10 +257,9 @@ export interface EdgeRace {
   race_id: string;
   /** walkforward = そのレースより前の年だけで学習した予測 */
   source: 'walkforward' | 'model';
-  variant: 'full' | 'win_place';
   /** fixed = 発走の約 6 分前のオッズで固定した予測、live = 発走前の最新のオッズ */
-  odds: 'fixed' | 'live' | 'confirmed';
-  /** 発走前のオッズの時点 (日本時間)。確定オッズなら null。 */
+  odds: 'fixed' | 'live';
+  /** 発走前のオッズの時点 (日本時間)。過去のレースなら null。 */
   odds_at?: string | null;
   /** fixed のとき、オッズが発表されたのは発走の何分前か。 */
   minutes_before?: number | null;
@@ -294,16 +293,22 @@ export interface EdgeSummary {
 export interface EdgeBetReport {
   rule: number;
   chosen: EdgeSummary;
-  levels: EdgeSummary[];
   years: { year: number; bets: number; roi: number }[];
-  /** 同じレースを、判断する時点だけ変えて選んだ場合の成績。早い順で、0 は確定オッズ。 */
-  timing: (EdgeSummary & { minutes: number })[];
-  profit: { month: string; units: number }[];
+  /** 判断した時点から確定までの、オッズの変化の比率。spread は馬ごとのばらつき (対数の標準偏差)。 */
+  moved: { picks: number | null; all: number; spread: number };
 }
 
-/** 購入方法と材料を 1 つずつ変えた成績。該当する買い目が無い方法は含まれない。 */
+/** 期待値の帯 (low 以上 high 未満) ごとの、見込みと実際の回収率。 */
+export interface EdgeCalibration extends Omit<EdgeSummary, 'level'> {
+  low: number;
+  high: number;
+  /** 期待値の平均。 */
+  expected: number;
+}
+
+/** 購入方法ごとの成績。first はオッズの推移を使用しない場合、value は採用している方法。 */
 export interface EdgeMethod extends Omit<EdgeSummary, 'level'> {
-  method: 'favorite' | 'top_pick' | 'market_only' | 'win_place' | 'full';
+  method: 'favorite' | 'top_pick' | 'first' | 'value';
 }
 
 /** 単勝オッズの帯 (low 以上 high 未満) ごとの、出走馬の数と購入候補の成績。 */
@@ -358,27 +363,17 @@ export interface SimulationData {
 export interface EdgeReport {
   first_year: number;
   last_date: string;
+  races: number;
   trained_at: string;
   trained_races: number;
+  /** AI の予測に使用する項目の数。 */
+  features: number;
   rules: Record<EdgeBet, number>;
+  bets: Record<EdgeBet, EdgeBetReport>;
   methods: Record<EdgeBet, EdgeMethod[]>;
   bands: Record<EdgeBet, EdgeBand[]>;
+  calibration: Record<EdgeBet, EdgeCalibration[]>;
   trio?: EdgeTrioReport;
-  /** 成績を示す型。過去の推移が提供されている単勝・複勝のオッズだけを使う。 */
-  main: 'full' | 'win_place';
   /** 購入候補を選んだオッズは、発走の約何分前の値か。 */
   minutes: number;
-  variants: Partial<Record<
-    'full' | 'win_place',
-    {
-      races: number;
-      bets: Record<EdgeBet, EdgeBetReport>;
-      log_loss: {
-        win_market: number;
-        win_model: number;
-        top3_market: number;
-        top3_model: number;
-      };
-    }
-  >>;
 }

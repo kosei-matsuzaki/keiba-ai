@@ -37,7 +37,7 @@ function open(report = edgeReport) {
 
 beforeEach(() => {
   vi.mocked(fetchEdgeRace).mockReset().mockResolvedValue({
-    race_id: '202609050407', source: 'walkforward', variant: 'win_place', odds: 'fixed', minutes_before: 6,
+    race_id: '202609050407', source: 'walkforward', odds: 'fixed', minutes_before: 6,
     runners: [favorite, longshot],
   });
 });
@@ -74,17 +74,19 @@ describe('EdgeExplainer', () => {
     expect(screen.queryByText('計算の例')).not.toBeInTheDocument();
   });
 
-  it('購入候補を選ぶ時点ごとに、点数と回収率を並べる', () => {
+  it('期待値の帯ごとに、見込みと実際の回収率を並べる', () => {
     open();
-    const example = screen.getByRole('table', { name: 'オッズが下がった場合の計算の例' });
-    expect(within(example).getByText('1.15')).toBeInTheDocument();
-    expect(within(example).getByText('0.92')).toBeInTheDocument();
-    const list = screen.getByRole('list', { name: '複勝の購入候補を選ぶ時点と回収率' });
-    const [early, chosen, closed] = within(list).getAllByRole('listitem');
-    expect(early).toHaveTextContent('発走の約 11 分前400点');
-    expect(chosen).toHaveTextContent('発走の約 6 分前（採用）200点');
-    expect(chosen).toHaveTextContent('102.0%');
-    expect(closed).toHaveTextContent('確定オッズ（購入には使用できない）');
+    const table = screen.getByRole('table', { name: '単勝の期待値と回収率' });
+    const [, low, middle, high] = within(table).getAllByRole('row');
+    expect(low).toHaveTextContent('0.6 未満5,00053.0%55.0%');
+    expect(middle).toHaveTextContent('1.0〜1.1');
+    expect(high).toHaveTextContent('1.1 以上');
+  });
+
+  it('判断した後のオッズの変動を、購入候補と全体で並べる', () => {
+    open();
+    const table = screen.getByRole('table', { name: '判断した後のオッズの変動' });
+    expect(within(table).getByText('単勝オッズ').closest('tr')).toHaveTextContent('−3.2%+0.4%±12%');
   });
 
   it('三連複は、検証済みのときだけ試験中として成績を示す', () => {
@@ -110,10 +112,9 @@ describe('EdgeExplainer', () => {
 });
 
 describe('exampleRunners', () => {
-  it('同じ馬を 2 度並べず、単勝の割合は合計 1 になるように計算する', () => {
+  it('同じ馬を 2 度並べない', () => {
     const rows = exampleRunners([favorite, longshot]);
     expect(rows.map((r) => r.role)).toEqual(['期待値が最も高い', 'AI の本命']);
-    expect(rows[0].share + rows[1].share).toBeCloseTo(1);
     expect(exampleRunners([])).toEqual([]);
   });
 });

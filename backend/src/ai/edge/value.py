@@ -252,6 +252,15 @@ class Reasons:
         return [(self.labels[c], float(e)) for c, e in pairs]
 
 
+@dataclass
+class History:
+    """検証した年の、2 段目の学習に使う表と予測。``prerace`` は直接実行するため、保存する型はここに置く。"""
+
+    frame: pd.DataFrame
+    pred: pd.DataFrame
+    reasons: Reasons
+
+
 def outputs(now: pd.DataFrame, score: dict[str, np.ndarray], payout: Payout) -> pd.DataFrame:
     """期待値と、画面に示す確率。
 

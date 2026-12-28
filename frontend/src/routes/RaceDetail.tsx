@@ -19,7 +19,7 @@ import { useIsOwner } from '@/hooks/useHealth';
 import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { isNotFoundError } from '@/lib/api';
 import { TrioList } from '@/components/TrioList';
-import { candidatesOf, KNOWS_RESULT_NOTE, knowsResult, oddsNote, picksOf, viewOf } from '@/lib/edge';
+import { candidatesOf, oddsNote, picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
 import { groupByRace } from '@/lib/ledger';
 import { formatDayLabel, raceNumber, splitGrade, trackLabel } from '@/lib/races';
@@ -203,7 +203,6 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
           購入候補はありません（単勝の期待値は最高 {formatRatio(best)}）。
         </p>
       )}
-      {knowsResult(edge) && <p className="text-sm font-bold">{KNOWS_RESULT_NOTE}</p>}
       {note && <p className="text-2xs text-muted-foreground">{note}</p>}
       {trio.length > 0 && (
         <div className="mt-2 flex flex-col gap-2">

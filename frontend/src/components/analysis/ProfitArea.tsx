@@ -81,7 +81,7 @@ export function ProfitArea({ series }: { series: Point[] }) {
             tickLine={false}
             ticks={byYear ? starts.map((s) => s.at) : undefined}
             tickFormatter={short}
-            interval="preserveStartEnd"
+            interval={byYear ? 'equidistantPreserveStart' : 'preserveStartEnd'}
           />
           <YAxis
             tick={axis}

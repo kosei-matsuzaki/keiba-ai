@@ -40,7 +40,6 @@ const races = [raceOf(1, '10:05'), raceOf(12, '16:20'), raceOf(11, '15:40')];
 const picksFor = (race_id: string, odds_at: string) => ({
   race_id,
   source: 'model' as const,
-  variant: 'win_place' as const,
   odds: 'live' as const,
   odds_at,
   runners: [edgeRunner({ post_position: 5, horse_name: `馬${race_id.slice(-2)}`, pick_place: true, ev_place: 1.12 })],
@@ -110,8 +109,8 @@ describe('購入画面', () => {
       ],
     });
     vi.mocked(fetchEdgeReport).mockResolvedValue({
-      first_year: 2018, minutes: 6, main: 'win_place',
-      variants: { win_place: { bets: { win: bet(1.08, 0.8), place: bet(1.03, 0.9) } } },
+      first_year: 2018, minutes: 6,
+      bets: { win: bet(1.08, 0.8), place: bet(1.03, 0.9) },
     } as never);
     renderBuy();
     expect(await screen.findByText('2018年以降 単勝 108%・複勝 103%')).toBeInTheDocument();

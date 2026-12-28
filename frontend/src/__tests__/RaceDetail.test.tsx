@@ -282,7 +282,6 @@ describe('RaceDetail — 購入候補と出馬表', () => {
   const edge = {
     race_id: '202406010101',
     source: 'walkforward' as const,
-    variant: 'full' as const,
     odds: 'fixed' as const,
     minutes_before: 6,
     runners: [
@@ -320,7 +319,7 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(rows[0]).toHaveTextContent('テスト馬B');
     expect(rows[0]).toHaveTextContent('1.12');
     expect(within(rows[0]).getByRole('img')).toHaveAccessibleName('AI 60.0%、市場 50.0%');
-    expect(screen.getByText('着順を市場より高く評価')).toBeInTheDocument();
+    expect(screen.getByText('主な要因: 着順')).toBeInTheDocument();
     // 発走前のオッズの下に確定オッズを並べ、上段と下段の時点を見出しに示す
     expect(board().getByRole('columnheader', { name: /^複勝オッズ/ })).toHaveTextContent('複勝オッズ上段 約6分前下段 確定');
     expect(rows[0]).toHaveTextContent('5.0確定 8.0');
@@ -336,18 +335,6 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     renderRaceDetail();
     expect(await screen.findByText(/最後に取得したオッズで計算/)).toBeInTheDocument();
     expect(screen.queryByText(/1点中/)).not.toBeInTheDocument();
-  });
-
-  it('結果を学習済みのモデルによる予想には、参考にならないことを示す', async () => {
-    const note = /モデルの学習に使用した年のレース/;
-    vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, source: 'model', race_id: '201606010101' });
-    const { unmount } = renderRaceDetail();
-    expect(await screen.findByText(note)).toBeInTheDocument();
-    unmount();
-    vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
-    renderRaceDetail();
-    await screen.findByText(/1点中 0点的中/);
-    expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
   it('最初は単勝の予測とオッズを表示する', async () => {
@@ -373,13 +360,7 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(board().getByText('AI の予測 60.0% × 払戻の推定 1.8倍')).toBeInTheDocument();
   });
 
-  it('発走前と、確定オッズで計算した予想には、確定オッズを並べない', async () => {
-    vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, odds: 'confirmed' });
-    const { unmount } = renderRaceDetail();
-    expect(await screen.findByText(/確定オッズで計算/)).toBeInTheDocument();
-    expect(board().getByRole('columnheader', { name: /^単勝オッズ/ })).toHaveTextContent('単勝オッズ確定');
-    expect(screen.queryByText('下段 確定')).not.toBeInTheDocument();
-    unmount();
+  it('発走前の予想には、確定オッズを並べない', async () => {
     vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, odds: 'live' });
     vi.mocked(fetchRaceDetail).mockResolvedValue({
       ...mockRace, entries: mockRace.entries.map((e) => ({ ...e, finish_position: null, odds_place: null })),

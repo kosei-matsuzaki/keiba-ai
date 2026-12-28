@@ -26,7 +26,6 @@ const races = [raceOf(8, '13:50'), raceOf(9, '14:25')];
 const edge: EdgeRace = {
   race_id: races[0].race_id,
   source: 'model',
-  variant: 'win_place',
   odds: 'fixed',
   odds_at: '2026-12-26 13:43:00',
   runners: [edgeRunner({ post_position: 2, pick_win: true, ev_win: 1.2 }), edgeRunner({ post_position: 3 })],

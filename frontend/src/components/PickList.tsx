@@ -29,15 +29,13 @@ export function PickList({ picks, race }: PickListProps) {
               <Umaban n={p.runner.post_position} runners={p.runners} />
               <div className="min-w-0">
                 <div className="truncate text-sm font-bold">{p.runner.horse_name}</div>
-                <div className="truncate text-2xs text-muted-foreground">
+                <div className="text-2xs text-muted-foreground">
                   {r ? (
                     <Link to={r.to} className="underline-offset-2 hover:text-foreground hover:underline">
                       {r.label}
                     </Link>
-                  ) : up.length > 0 ? (
-                    `${up.slice(0, 2).join('・')}を市場より高く評価`
                   ) : (
-                    '券種間のオッズの差から選定'
+                    up.length > 0 && `主な要因: ${up.slice(0, 3).join('、')}`
                   )}
                 </div>
               </div>

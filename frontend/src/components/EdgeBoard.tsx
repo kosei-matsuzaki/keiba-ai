@@ -70,7 +70,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
 
   const hasResults = entries.some((e) => e.finish_position != null);
   // 予測の計算に使った発走前のオッズの下に、確定オッズを並べる
-  const showFinal = hasResults && edge != null && edge.odds !== 'confirmed';
+  const showFinal = hasResults && edge != null;
   const max = scaleMax(rows.flatMap((r) => (r.view ? [r.view.ai, r.view.market] : [])));
 
   function toggle(id: string) {
@@ -95,8 +95,8 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
   const oddsNote = edge && (
     <span className="block whitespace-nowrap">
       {showFinal && '上段 '}
-      {edge.odds === 'confirmed' ? '確定' : edge.odds_at ? clockOf(edge.odds_at) : edge.minutes_before == null ? '発走前' : `約${edge.minutes_before}分前`}
-      {showFinal ? <span className="block">下段 確定</span> : edge.odds !== 'confirmed' && edge.odds_at && ' 時点'}
+      {edge.odds_at ? clockOf(edge.odds_at) : edge.minutes_before == null ? '発走前' : `約${edge.minutes_before}分前`}
+      {showFinal ? <span className="block">下段 確定</span> : edge.odds_at && ' 時点'}
     </span>
   );
 

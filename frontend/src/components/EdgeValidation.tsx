@@ -10,7 +10,7 @@ import { formatCount } from '@/lib/formatters';
 export function EdgeValidation() {
   const { data, isPending, isError } = useEdgeReport();
   if (isPending) return <Skeleton className="h-80 w-full" />;
-  if (isError || !data.main) {
+  if (isError || !data.calibration) {
     return (
       <EmptyState
         message="Edge はまだ学習されていません"
@@ -18,16 +18,15 @@ export function EdgeValidation() {
       />
     );
   }
-  const v = data.variants[data.main]!;
   return (
     <section className="flex flex-col gap-10">
       <div>
         <SectionHeading>Edge</SectionHeading>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          オッズから求めた確率を、過去走・騎手・血統などの情報で AI が補正し、期待値が基準以上の馬を購入候補とします。
+          過去の成績やオッズの推移から、払戻の見込みが購入額を上回る馬を AI が選びます。
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          検証期間 {data.first_year}年〜{data.last_date}（{formatCount(v.races)}レース）
+          検証期間 {data.first_year}年〜{data.last_date}（{formatCount(data.races)}レース）
         </p>
         <EdgeExplainer report={data} />
       </div>

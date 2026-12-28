@@ -41,24 +41,12 @@ export function recentRoi(years: { year: number; bets: number; roi: number }[], 
   return { from: recent[0]?.year, roi: bets ? recent.reduce((sum, y) => sum + y.roi * y.bets, 0) / bets : null };
 }
 
-/** 前進検証を始めた年。これより前のレースには、結果を学習する前の予想が無い。 */
-const FIRST_VALIDATED_YEAR = '2018';
-
-/** 結果を学習済みのモデルによる予想か。成績が実際より良く見えるので、画面で断る。 */
-export function knowsResult(race: EdgeRace): boolean {
-  return race.source === 'model' && race.race_id.slice(0, 4) < FIRST_VALIDATED_YEAR;
-}
-
-export const KNOWS_RESULT_NOTE =
-  'モデルの学習に使用した年のレースのため、成績は参考になりません。';
-
 /** 判断する時点。これより前の購入候補は暫定で、オッズの変動により入れ替わる。 */
 export const DECIDE_MINUTES = 6;
 
 /** 発走 6 分前のオッズで確定した候補でなければ、その理由。 */
 export function oddsNote(race: EdgeRace): string | null {
   if (race.odds === 'fixed') return null;
-  if (race.odds === 'confirmed') return '発走前のオッズの記録がないため、確定オッズで計算';
   return race.runners.some((r) => r.return_win != null)
     ? '発走前のオッズの記録がないため、最後に取得したオッズで計算'
     : `暫定（発走 ${DECIDE_MINUTES} 分前に確定）`;
@@ -103,23 +91,17 @@ export function scaleMax(values: number[]): number {
   return SCALES.find((s) => s >= top * 1.03) ?? 1;
 }
 
-/**
- * 解説の例に使う馬。1 頭が複数の役割に当てはまるときは、先の役割だけを残す。
- * `share` は単勝オッズを割合に直しただけの値 (市場の予測に換算する前)。
- */
+/** 解説の例に使う馬。1 頭が複数の役割に当てはまるときは、先の役割だけを残す。 */
 export function exampleRunners(runners: EdgeRunner[]) {
   if (!runners.length) return [];
   const best = (score: (r: EdgeRunner) => number) =>
     runners.reduce((a, b) => (score(b) > score(a) ? b : a));
-  const total = runners.reduce((sum, r) => sum + 1 / r.win_odds, 0);
   const roles = [
     { role: '期待値が最も高い', runner: best((r) => r.ev_win) },
     { role: 'AI の本命', runner: best((r) => r.p_win) },
     { role: '1番人気', runner: best((r) => -r.win_odds) },
   ];
-  return roles
-    .filter((x, i) => roles.findIndex((y) => y.runner === x.runner) === i)
-    .map((x) => ({ ...x, share: 1 / x.runner.win_odds / total }));
+  return roles.filter((x, i) => roles.findIndex((y) => y.runner === x.runner) === i);
 }
 
 /** 購入の記録と突き合わせられる形にした、1 レースの購入候補。 */
@@ -131,7 +113,7 @@ export interface Candidate {
 
 /** 発走前に選べた購入候補。単勝、複勝、三連複の順。 */
 export function candidatesOf(race: EdgeRace | undefined): Candidate[] {
-  if (!race || race.odds === 'confirmed') return [];
+  if (!race) return [];
   return [
     ...picksOf([race]).map((p) => ({
       type: BET_LABEL[p.bet] as '単勝' | '複勝',

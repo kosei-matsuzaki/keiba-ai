@@ -28,23 +28,17 @@ const summary = { bets: 100, roi: 1.1, ci: [1.02, 1.18] as [number, number], hit
 const bet = (rule: number): EdgeBetReport => ({
   rule,
   chosen: { level: rule, ...summary },
-  levels: [],
   years: [{ year: 2025, bets: 100, roi: 1.1 }],
-  timing: [
-    { minutes: 11, level: rule, ...summary, bets: 400, roi: 0.95 },
-    { minutes: 6, level: rule, ...summary, bets: 200, roi: 1.02 },
-    { minutes: 0, level: rule, ...summary },
-  ],
-  profit: [{ month: '2025-01', units: 3 }],
+  moved: { picks: 0.968, all: 1.004, spread: 0.12 },
 });
-const variant = {
-  races: 1000,
-  bets: { win: bet(1.1), place: bet(1.05) },
-  log_loss: { win_market: 1.92, win_model: 1.91, top3_market: 0.4, top3_model: 0.39 },
-};
+const calibration = [
+  { low: 0, high: 0.6, expected: 0.53, ...summary, bets: 5000, roi: 0.55 },
+  { low: 1, high: 1.1, expected: 1.04, ...summary, bets: 300, roi: 1.02 },
+  { low: 1.1, high: 100, expected: 1.2, ...summary, roi: 1.15 },
+];
 const methods: EdgeReport['methods']['win'] = [
   { method: 'top_pick', ...summary, roi: 0.86 },
-  { method: 'win_place', ...summary },
+  { method: 'value', ...summary },
 ];
 const bands = [
   { low: 0, high: 5, runners: 1000, ...summary, bets: 12 },
@@ -54,14 +48,16 @@ const bands = [
 export const edgeReport: EdgeReport = {
   first_year: 2025,
   last_date: '2025-12-28',
+  races: 1000,
   trained_at: '20260101T000000',
   trained_races: 1000,
+  features: 200,
   rules: { win: 1.1, place: 1.05 },
   methods: { win: methods, place: methods },
   bands: { win: bands, place: bands },
-  main: 'win_place',
+  bets: { win: bet(1.1), place: bet(1.05) },
+  calibration: { win: calibration, place: calibration },
   minutes: 6,
-  variants: { win_place: variant },
 };
 
 /** 3 日・3 レース。レース 0 と 1 が東京、2 が中山。レース 2 は馬場状態が分からない。 */
