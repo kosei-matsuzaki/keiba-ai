@@ -28,7 +28,6 @@ import argparse
 import os
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -47,7 +46,7 @@ from db.odds_db import RaceOdds, init_odds_db, make_odds_engine, odds_session_sc
 from db.session import make_engine, session_scope
 from jobs.fetch_jravan_odds import _Watchdog
 from jobs.publish import EXPIRED
-from jobs.record_jravan_odds import is_final, post_times, supervise
+from jobs.record_jravan_odds import is_final, post_times, run_worker, supervise
 from scraper import stop_flag
 from scraper.jvlink import (
     ALL_ODDS,
@@ -415,13 +414,7 @@ def main() -> int:
     if not args.worker:
         log.info("対象 %s、書き込み先 %s、プロセス %d", args.dates, db_path(), os.getpid())
         return supervise("jobs.jravan_raceday", ["--dates", args.dates], again=("--resumed",))
-    threading.Thread(target=_exit_with_parent, daemon=True).start()
-    return work(dates, once=False, resumed=args.resumed)
-
-
-def _exit_with_parent() -> None:
-    sys.stdin.buffer.read()
-    os._exit(0)
+    run_worker(lambda: work(dates, once=False, resumed=args.resumed))
 
 
 if __name__ == "__main__":

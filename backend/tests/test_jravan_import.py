@@ -544,12 +544,32 @@ def test_restarted_worker_skips_the_slow_preparation(monkeypatch):
     assert done == ["catch_up", "refresh", "odds"]
 
 
+def test_worker_returns_its_code_while_watching_its_parent(tmp_path):
+    """標準入力を待つスレッドが残っていても、異常終了にならないこと。異常終了になると、親が何度も起動し直す。"""
+    code = "import time\nfrom jobs.record_jravan_odds import run_worker\nrun_worker(lambda: time.sleep(0.5) or {})\n"
+    env = {**os.environ, "KEIBA_DATA_DIR": str(tmp_path), "KEIBA_DB_DIR": str(tmp_path)}
+    children = {
+        want: subprocess.Popen([sys.executable, "-c", code.format(want)], stdin=subprocess.PIPE, env=env)
+        for want in (0, 1)
+    }
+    try:
+        for want, child in children.items():
+            while child.poll() is None:  # communicate() は標準入力を閉じるため使わない
+                time.sleep(0.1)
+            assert child.returncode == want
+    finally:
+        for child in children.values():
+            child.kill()
+            child.stdin.close()
+
+
 def test_features_are_warmed_while_the_worker_watches_its_parent(tmp_path):
     """標準入力を読んでいる間に起動した子プロセスが、起動の途中で止まらないこと。"""
     code = (
         "import threading, time\n"
         "from jobs import jravan_raceday as r\n"
-        "threading.Thread(target=r._exit_with_parent, daemon=True).start()\n"
+        "from jobs.record_jravan_odds import _exit_with_parent\n"
+        "threading.Thread(target=_exit_with_parent, daemon=True).start()\n"
         "time.sleep(0.5)\n"
         "r._WARM_SECONDS = 60\n"
         "r.warm_features()\n"  # DB が無いので失敗するが、待たされずに戻る

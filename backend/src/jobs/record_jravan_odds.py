@@ -17,6 +17,7 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import subprocess
 import sys
@@ -24,6 +25,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import NoReturn
 
 from sqlalchemy import Engine, select
 
@@ -148,6 +150,18 @@ def _exit_with_parent() -> None:
     os._exit(0)
 
 
+def run_worker(run: Callable[[], int]) -> NoReturn:
+    """``supervise`` の子プロセスとして ``run`` を実行し、その戻り値で終了する。
+
+    標準入力を待つスレッドが残ったまま通常の終了処理に入ると異常終了し、親が何度も起動し直すため、
+    終了処理を通さずに終える。
+    """
+    threading.Thread(target=_exit_with_parent, daemon=True).start()
+    code = run()
+    logging.shutdown()
+    os._exit(code)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Record live odds from JRA-VAN until each race closes")
     parser.add_argument("--dates", default=datetime.now().date().isoformat(), help="対象の日付 (カンマ区切り)")
@@ -161,8 +175,7 @@ def main() -> int:
         n = len(post_times(make_engine(db_path()), dates))
         log.info("対象 %d レース (%s)、プロセス %d", n, args.dates, os.getpid())
         return supervise("jobs.record_jravan_odds", ["--dates", args.dates]) if n else 0
-    threading.Thread(target=_exit_with_parent, daemon=True).start()
-    return work(dates)
+    run_worker(lambda: work(dates))
 
 
 if __name__ == "__main__":
