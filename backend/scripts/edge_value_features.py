@@ -11,6 +11,8 @@
 Usage (結果は data/jravan/experiments/ に保存する。途中で止めても続きから始める):
     python scripts/edge_jravan_features.py extra going turn   # 特徴量を作る
     python scripts/edge_value_features.py
+
+2026-12-28 に表の持ち方と学習の開始年を変えたため、再現するにはコミット afc0ff9 のコードで実行する。
 """
 
 from __future__ import annotations

@@ -98,16 +98,16 @@ def test_prediction_reuses_features_while_odds_are_being_added(monkeypatch, tmp_
         con.execute(text("CREATE TABLE horses (sire)"))
     odds = pd.DataFrame({"race_id": ["a"]})
     built = []
-    monkeypatch.setattr(features, "cache_dir", lambda: tmp_path)
-    monkeypatch.setattr(features, "market_table", lambda: odds)
+    monkeypatch.setattr(features, "cache_dir", lambda since: tmp_path)
+    monkeypatch.setattr(features, "market_table", lambda since: odds)
     monkeypatch.setattr(features, "_ENTRY_SQL", "SELECT * FROM entries")
-    monkeypatch.setattr(features, "compute_features", lambda e, m: built.append(len(m)) or pd.DataFrame({"n": [len(m)]}))
+    monkeypatch.setattr(features, "compute_features", lambda e, m: built.append(len(m)) or pd.DataFrame({"race_id": ["2009", "9999"], "n": len(m)}))
 
-    features.feature_table(engine)
+    assert features.feature_table(engine)["race_id"].tolist() == ["9999"]  # 予測では、最近の年だけを読む
     odds = pd.DataFrame({"race_id": ["a", "b"]})
     features.feature_table(engine)
     assert built == [1]  # 予測では、オッズが増えただけなら作り直さない
-    features.feature_table(engine, odds)
+    assert len(features.feature_table(engine, odds)) == 2
     assert built == [1, 2]  # 学習では作り直す
     with engine.begin() as con:
         con.execute(text("INSERT INTO entries VALUES (NULL, NULL, 1, '1', 'today'), (NULL, NULL, 1, '1', 'past')"))

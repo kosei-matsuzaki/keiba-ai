@@ -19,7 +19,7 @@ from sqlalchemy import Engine, text
 
 from ai.edge.data import results_table
 from ai.edge.features import KEYS, REUSE_HOURS, _past_mean, _share_strings
-from ai.edge.market import cache_dir, first_year, market_table
+from ai.edge.market import cache_dir, first_year, market_table, read_cache, recent_rows, write_cache
 from core.dates import today_jst
 from core.logging import get_logger
 from core.paths import jravan_dir
@@ -44,14 +44,14 @@ def _read(sql: str, params: Sequence[object] = (), dtypes: dict[str, str] | None
         con.close()
 
 
-def _workouts(runs: pd.DataFrame) -> pd.DataFrame:
+def _workouts(runs: pd.DataFrame, since: str) -> pd.DataFrame:
     """調教。その日の同じ施設の平均との差で表し、レースの前日までのものだけを使う。"""
     # 1,000 万行を超えるので、文字列を数値にして読む
     w = _read(
         "SELECT CAST(horse_id AS INTEGER) AS horse, CAST(date AS INTEGER) AS date, kind = 'ウッド' AS wood,"
         " center * 10 + coalesce(course, 9) AS place, t4, t2, t1 FROM workouts"
         " WHERE t4 > 0 AND t1 > 0 AND t2 > 0 AND date >= ?",
-        (f"{int(first_year()) - 1}0101",), _WORKOUT_TYPES,
+        (f"{int(since) - 1}0101",), _WORKOUT_TYPES,
     )  # fmt: skip
     g = w.groupby(["date", "wood", "place"], sort=False)
     for c in ("t4", "t1"):
@@ -84,15 +84,14 @@ def _workouts(runs: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _career(runs: pd.DataFrame) -> pd.DataFrame:
+def _career(runs: pd.DataFrame, since: str) -> pd.DataFrame:
     """獲得賞金、着差、脚質など、過去のレースの記録。"""
-    since = (first_year(),)
     d = _read(
         "SELECT race_id, horse_id, bracket, belongs, blinker, prize, bonus, time_diff, style FROM entry_details"
-        " WHERE race_id >= ?", since,
+        " WHERE race_id >= ?", (since,),
     )  # fmt: skip
     df = runs[[*KEYS, "horse_id", "day"]].merge(d, on=["race_id", "horse_id"], how="left")
-    prizes = _read("SELECT race_id, prize1 FROM race_details WHERE race_id >= ?", since)
+    prizes = _read("SELECT race_id, prize1 FROM race_details WHERE race_id >= ?", (since,))
     df = df.merge(prizes, on="race_id", how="left").sort_values(["day", "race_id"], kind="stable")
     # 分けて読むため、値がひとつも無い区切りがあると文字列の型になる
     numbers = ["bracket", "blinker", "prize", "bonus", "time_diff", "style", "prize1"]
@@ -124,10 +123,10 @@ def _career(runs: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _bloodline(runs: pd.DataFrame) -> pd.DataFrame:
+def _bloodline(runs: pd.DataFrame, since: str) -> pd.DataFrame:
     """母父・父系・馬主・生産者が、市場の見積もりをどれだけ上回ってきたか (その日より前の平均)。"""
     p = _read("SELECT horse_id, a3, a5, breeder_code FROM pedigrees")
-    owners = _read("SELECT race_id, horse_id, owner_code AS owner FROM entry_details WHERE race_id >= ?", (first_year(),))
+    owners = _read("SELECT race_id, horse_id, owner_code AS owner FROM entry_details WHERE race_id >= ?", (since,))
     df = runs.merge(p, on="horse_id", how="left").merge(owners, on=["race_id", "horse_id"], how="left")
     out = df[KEYS].copy()
     for keys, name, prior in (
@@ -163,14 +162,14 @@ def mining_features(runners: pd.DataFrame, *, everything: bool = False) -> pd.Da
     return out[KEYS].join(out[cols].astype("float32"))
 
 
-def _runs(engine: Engine, market: pd.DataFrame) -> pd.DataFrame:
+def _runs(engine: Engine, market: pd.DataFrame, since: str) -> pd.DataFrame:
     """全出走馬と、市場の見積もりを上回った分。地方の成績も馬の履歴に入れる。"""
     sql = text(
         "SELECT e.race_id, e.post_position AS no, e.horse_id, r.date, r.surface FROM entries e"
         " JOIN races r USING (race_id) WHERE e.post_position IS NOT NULL AND r.date >= :since"
     )
     with engine.connect() as con:
-        chunks = pd.read_sql_query(sql, con, params={"since": first_year()}, chunksize=_CHUNK)
+        chunks = pd.read_sql_query(sql, con, params={"since": since}, chunksize=_CHUNK)
         runs = pd.concat([_share_strings(c) for c in chunks], ignore_index=True)
     done = results_table(engine, market)
     beat = done[KEYS].copy()
@@ -179,12 +178,12 @@ def _runs(engine: Engine, market: pd.DataFrame) -> pd.DataFrame:
     return runs.drop_duplicates(KEYS).merge(beat, on=KEYS, how="left")
 
 
-def compute_extra(engine: Engine, market: pd.DataFrame) -> pd.DataFrame:
+def compute_extra(engine: Engine, market: pd.DataFrame, since: str) -> pd.DataFrame:
     """中央の全出走馬の、前日までに決まる追加の特徴量。"""
-    runs = _runs(engine, market)
+    runs = _runs(engine, market, since)
     out = runs.loc[runs["race_id"].str[4:6].isin(CENTRAL_COURSES), KEYS].reset_index(drop=True)
     for make in (_workouts, _career, _bloodline):
-        part = out[KEYS].merge(make(runs), on=KEYS, how="left", validate="1:1").drop(columns=KEYS)
+        part = out[KEYS].merge(make(runs, since), on=KEYS, how="left", validate="1:1").drop(columns=KEYS)
         out = pd.concat([out, part.astype("float32")], axis=1)
     return out
 
@@ -206,21 +205,26 @@ def _signature(engine: Engine) -> tuple:
     return EXTRA_VERSION, updated.read_text(encoding="utf-8").strip() if updated.exists() else "", drawn
 
 
-def extra_table(engine: Engine, market: pd.DataFrame | None = None) -> pd.DataFrame:
+def extra_table(engine: Engine, market: pd.DataFrame | None = None, since: str | None = None) -> pd.DataFrame:
     """``compute_extra`` の結果。元のデータが変わっていなければキャッシュを返す。
 
-    ``market`` を省くと、枠順の決まったレースが同じなら ``REUSE_HOURS`` 時間以内の表をそのまま返す。
+    ``market`` を省くと、予測に使う最近の年だけを返す。枠順の決まったレースが同じなら ``REUSE_HOURS`` 時間以内の
+    表をそのまま使う。
     """
-    path = cache_dir() / "extra.pkl"
+    since = since or first_year()
+    path, recent_path = cache_dir(since) / "extra.pkl", cache_dir(since) / "extra-recent.pkl"
     key = _signature(engine)
-    old, table = pd.read_pickle(path) if path.exists() else (None, None)
-    fresh = old is not None and time.time() - path.stat().st_mtime < REUSE_HOURS * 3600
-    if old is not None and (old == key or (market is None and fresh and old[0] == key[0] and old[2] == key[2])):
-        return table
-    del table
-    log.info("Building extra features")
-    table = compute_extra(engine, market_table() if market is None else market)
-    tmp = path.with_suffix(".tmp")
-    pd.to_pickle((key, table), tmp)
-    tmp.replace(path)
-    return table
+    if market is None:
+        old, recent = read_cache(recent_path)
+        fresh = old is not None and time.time() - recent_path.stat().st_mtime < REUSE_HOURS * 3600
+        if old == key or (fresh and old[0] == key[0] and old[2] == key[2]):
+            return recent
+    old, table = read_cache(path)
+    if old != key:
+        del table
+        log.info("Building extra features since %s", since)
+        table = compute_extra(engine, market_table(since) if market is None else market, since)
+        write_cache(path, key, table)
+    recent = recent_rows(table)
+    write_cache(recent_path, key, recent)
+    return recent if market is None else table

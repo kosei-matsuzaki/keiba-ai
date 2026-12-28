@@ -17,7 +17,14 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Engine, text
 
-from ai.edge.market import cache_dir, first_year, market_table
+from ai.edge.market import (
+    cache_dir,
+    first_year,
+    market_table,
+    read_cache,
+    recent_rows,
+    write_cache,
+)
 from core.dates import today_jst
 from core.logging import get_logger
 from core.tracks import CENTRAL_COURSES
@@ -68,6 +75,8 @@ _GROUPS: list[tuple[list[str], str, int]] = [
 _LAGGED = ["market", "beat_win", "beat_top3", "finish_pct", "beat_rank", "speed", "last3f_rel",
            "early", "late", "class_rank", "distance", "body", "carried", "field"]
 _TREND = ["market", "beat_rank", "speed", "last3f_rel", "finish_pct", "early", "beat_top3"]
+# 中央のレースに絞ったあとの計算に使う列 (_GROUPS の単位を除く)
+_USED_LATER = ["race_id", "date", "day", "beat_win", "beat_top3", "jockey_id", "trainer_id", "sex", "surface", "going"]
 _RELATIVE = ["avg_speed", "best_speed", "avg_market", "last_market", "avg_last3f_rel",
              "avg_beat_rank", "avg_finish_pct", "jockey_top3", "trainer_top3", "carried",
              "avg_early", "last_speed"]
@@ -113,14 +122,25 @@ def _recent_form(df: pd.DataFrame, key: str, days: int = 60, prior: int = 30) ->
     return df[[key, "day"]].merge(roll[[key, "day", "form"]], how="left")["form"].to_numpy()
 
 
+def _shared(s: pd.Series) -> pd.Series:
+    """同じ文字列を 1 つの実体にまとめる。DB から読んだり結合したりしたままだと、行ごとに別の実体がメモリを占める。"""
+    codes, unique = pd.factorize(s)
+    # fill_value を省くと、欠損 (-1) が最後の値で埋まる
+    return pd.Series(unique.take(codes, allow_fill=True, fill_value=np.nan), index=s.index)
+
+
 def _share_strings(df: pd.DataFrame) -> pd.DataFrame:
-    """同じ文字列を 1 つの実体にまとめる。DB から読んだままだと、行ごとに別の実体がメモリを占める。"""
     for c in df.columns:
         if pd.api.types.is_string_dtype(df[c]):
-            codes, unique = pd.factorize(df[c])
-            # fill_value を省くと、欠損 (-1) が最後の値で埋まる
-            df[c] = unique.take(codes, allow_fill=True, fill_value=np.nan)
+            df[c] = _shared(df[c])
     return df
+
+
+def _corners(passing: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+    """「3-3-5-4」のような通過順の、最初と最後。種類が限られるため、種類ごとに 1 度だけ分ける。"""
+    codes, unique = pd.factorize(passing.fillna(""))
+    parts = pd.Series(unique).str.split("-")
+    return tuple(pd.to_numeric(parts.str[i], errors="coerce").to_numpy("float64")[codes] for i in (0, -1))
 
 
 def _load_entries(con, since: str) -> pd.DataFrame:
@@ -132,6 +152,7 @@ def _load_entries(con, since: str) -> pd.DataFrame:
 def compute_features(entries: pd.DataFrame, market: pd.DataFrame) -> pd.DataFrame:
     """``_ENTRY_SQL`` の行と市場の指標から、中央の全出走馬の特徴量を作る。"""
     df = entries.sort_values(["date", "race_id", "no"], kind="stable").reset_index(drop=True)
+    del entries
     m = market[["race_id", "no", "win_share", "trio_any"]]
     df = df.merge(m, on=KEYS, how="left")
     df["day"] = pd.to_datetime(df["date"])
@@ -150,17 +171,17 @@ def compute_features(entries: pd.DataFrame, market: pd.DataFrame) -> pd.DataFram
     rank = df.groupby("race_id")["market"].rank(ascending=False)
     df["beat_rank"] = (rank - df["finish"]) / df["field"]
 
-    df["track"] = df["course"] + df["surface"] + df["distance"].astype(str)
-    df["course_surf"] = df["course"] + df["surface"]
+    df["track"] = _shared(df["course"] + df["surface"] + df["distance"].astype(str))
+    df["course_surf"] = _shared(df["course"] + df["surface"])
     band = pd.cut(df["distance"], [0, 1300, 1700, 2100, 9999], labels=False).astype(str)
-    df["surf_dist"] = df["surface"] + band
-    df["draw"] = pd.cut(df["no"] / df["field"], [0, 0.25, 0.5, 0.75, 1.01], labels=False).astype(str)
-    df["pair"] = df["jockey_id"].fillna("") + "_" + df["trainer_id"].fillna("")
+    df["surf_dist"] = _shared(df["surface"] + band)
+    del band
+    df["draw"] = _shared(pd.cut(df["no"] / df["field"], [0, 0.25, 0.5, 0.75, 1.01], labels=False).astype(str))
+    df["pair"] = _shared(df["jockey_id"].fillna("") + "_" + df["trainer_id"].fillna(""))
     df["speed"] = _speed(df)
     df["last3f_rel"] = df.groupby("race_id")["last3f"].transform("mean") - df["last3f"]
-    corners = df["passing"].fillna("").str.split("-")
-    df["early"] = pd.to_numeric(corners.str[0], errors="coerce") / df["field"]
-    df["late"] = pd.to_numeric(corners.str[-1], errors="coerce") / df["field"]
+    first, last = _corners(df["passing"])
+    df["early"], df["late"] = first / df["field"], last / df["field"]
     df["class_rank"] = df["race_class"].map(_CLASS_RANK).fillna(_CLASS_UNKNOWN)
 
     out = df[KEYS].copy()
@@ -188,12 +209,18 @@ def compute_features(entries: pd.DataFrame, market: pd.DataFrame) -> pd.DataFram
         prev = horse[c].shift(1)
         out[name] = (prev != df[c]).astype(float).where(prev.notna())
 
+    del horse
     central = df["race_id"].str[4:6].isin(CENTRAL_COURSES)
-    out, df = out[central].reset_index(drop=True), df[central].reset_index(drop=True)
+    # 行が多いので、このあとの計算に使わない列から順に小さい型にする
+    done_columns = [c for c in out if c not in (*KEYS, *_RELATIVE)]
+    out = out.astype(dict.fromkeys(done_columns, "float32"))[central].reset_index(drop=True)
+    df = df.loc[central, sorted({k for keys, *_ in _GROUPS for k in keys} | set(_USED_LATER))].reset_index(drop=True)
+    columns = {}
     for keys, name, prior in _GROUPS:
-        out[f"{name}_win"] = _past_mean(df, keys, "beat_win", prior)["mean"].to_numpy()
-        top3 = _past_mean(df, keys, "beat_top3", prior)
-        out[f"{name}_top3"], out[f"{name}_n"] = top3["mean"].to_numpy(), top3["n"].to_numpy()
+        win, top3 = (_past_mean(df, keys, beat, prior) for beat in ("beat_win", "beat_top3"))
+        for c, values in ((f"{name}_win", win["mean"]), (f"{name}_top3", top3["mean"]), (f"{name}_n", top3["n"])):
+            columns[c] = values.to_numpy("float64" if c in _RELATIVE else "float32")
+    out = pd.concat([out, pd.DataFrame(columns, index=out.index)], axis=1)
     out["jockey_form"] = _recent_form(df, "jockey_id")
     out["trainer_form"] = _recent_form(df, "trainer_id")
     out["sex"] = df["sex"].map({"牡": 0, "牝": 1, "セ": 2})
@@ -207,9 +234,7 @@ def compute_features(entries: pd.DataFrame, market: pd.DataFrame) -> pd.DataFram
         out[f"rel_{c}"] = out[c] - g[c].transform("mean")
     front = (out["avg_early"] < 0.25).astype(float)
     out["front_runners"] = front.groupby(out["race_id"]).transform("sum")
-    cols = [c for c in out.columns if c not in KEYS]
-    out[cols] = out[cols].astype("float32")
-    return out
+    return out.astype(dict.fromkeys(out.select_dtypes(exclude="float32").columns.difference(KEYS), "float32"))
 
 
 def with_race_day_values(engine: Engine, features: pd.DataFrame, race_ids: list[str]) -> pd.DataFrame:
@@ -236,13 +261,14 @@ def with_race_day_values(engine: Engine, features: pd.DataFrame, race_ids: list[
     return rows
 
 
-def feature_table(engine: Engine, market: pd.DataFrame | None = None) -> pd.DataFrame:
-    """全レースの特徴量。元のデータが変わっていなければキャッシュを返す (計算は 1〜2 分)。
+def feature_table(engine: Engine, market: pd.DataFrame | None = None, since: str | None = None) -> pd.DataFrame:
+    """``since`` 年からのレースで集計した特徴量。元のデータが変わっていなければキャッシュを返す (計算は 1〜2 分)。
 
-    ``market`` を省くと、出馬表と着順が同じなら ``REUSE_HOURS`` 時間以内の表をそのまま返す。
-    確定オッズは 1 レースずつ何時間もかけて入るので、増えるたびに作り直すと画面が毎回待たされる。
-    学習では必ず ``market`` を渡し、オッズまで揃った表を使う。
+    ``market`` を省くと、予測に使う最近の年だけを返す。出馬表と着順が同じなら ``REUSE_HOURS`` 時間以内の表を
+    そのまま使う。確定オッズは 1 レースずつ何時間もかけて入るので、増えるたびに作り直すと画面が毎回待たされる。
+    学習では必ず ``market`` を渡し、オッズまで揃った全期間の表を使う。
     """
+    since = since or first_year()
     with engine.connect() as con:
         # 当日の結果は特徴量に使わない。開催中に結果が入るたびに作り直さないよう、判定からも除く
         ran = "finish_position IS NOT NULL AND race_id NOT IN (SELECT race_id FROM races WHERE date >= :today)"
@@ -255,25 +281,26 @@ def feature_table(engine: Engine, market: pd.DataFrame | None = None) -> pd.Data
                 " (SELECT max(date) FROM races), (SELECT count(sire) FROM horses) FROM entries"
                 " WHERE race_id IN (SELECT race_id FROM races WHERE date >= :since)"
             ),
-            {"today": today_jst().isoformat(), "since": first_year()},
+            {"today": today_jst().isoformat(), "since": since},
         ).one()
         entries_key = hashlib.sha256(f"{FEATURE_VERSION}|{tuple(sig)}".encode()).hexdigest()[:20]
-        path = cache_dir() / "features.pkl"
-        cached_key, table = pd.read_pickle(path) if path.exists() else (None, None)
-        if market is None:
-            fresh = cached_key is not None and time.time() - path.stat().st_mtime < REUSE_HOURS * 3600
-            if fresh and cached_key[0] == entries_key:
-                return table
-            market = market_table()
+        path, recent_path = cache_dir(since) / "features.pkl", cache_dir(since) / "features-recent.pkl"
+        predicting = market is None
+        if predicting:
+            key, recent = read_cache(recent_path)
+            fresh = key is not None and time.time() - recent_path.stat().st_mtime < REUSE_HOURS * 3600
+            if fresh and key[0] == entries_key:
+                return recent
+            market = market_table(since)
+            if key == (entries_key, len(market)):
+                return recent
         key = (entries_key, len(market))
-        if cached_key == key:
-            return table
-        del table  # 作り直す間、古い表と新しい表の両方をメモリに置かない
-        log.info("Building edge features")
-        entries = _load_entries(con, first_year())
-    table = compute_features(entries, market)
-    del entries
-    tmp = path.with_suffix(".tmp")
-    pd.to_pickle((key, table), tmp)
-    tmp.replace(path)
-    return table
+        cached_key, table = read_cache(path)
+        if cached_key != key:
+            del table  # 作り直す間、古い表と新しい表の両方をメモリに置かない
+            log.info("Building edge features since %s", since)
+            table = compute_features(_load_entries(con, since), market)
+            write_cache(path, key, table)
+    recent = recent_rows(table)
+    write_cache(recent_path, key, recent)
+    return recent if predicting else table

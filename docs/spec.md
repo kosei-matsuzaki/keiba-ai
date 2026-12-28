@@ -411,7 +411,7 @@ CREATE TABLE race_odds_snapshots (
 | `KEIBA_CORS_EXTRA` | なし | API | 追加で許可するオリジン（カンマ区切り） |
 | `KEIBA_DATA_DIR` | リポジトリの `data/` | 全体 | データベース、モデル、設定の保存先。既定値は `.git` のある階層を基準とし、実行した場所には左右されない |
 | `KEIBA_DB_DIR` | `<data>/jravan`（無ければ `<data>`） | 全体 | `keiba.db`、`odds.db` とそのキャッシュの場所。netkeiba から作成した以前のデータベースを使用する場合に `data` を指定する |
-| `KEIBA_EDGE_SINCE` | `2015` | Edge | 特徴量と学習に使用する最も古い年。古い年を加えると、計算に使用するメモリが増える |
+| `KEIBA_EDGE_SINCE` | `2015` | 三連複（試験中） | 特徴量と学習に使用する最も古い年。単勝・複勝のモデルには影響せず、2004 年で固定している（`ai/edge/value.py` の `SINCE`） |
 | `KEIBA_ODDS_DB` | `<KEIBA_DB_DIR>/odds.db` | 全体 | オッズ用データベースの場所 |
 | `KEIBA_LOG_DIR` | なし | 全体 | 指定すると `<dir>/<name>-<日時>.log` にもログを出力する |
 | `KEIBA_USER_AGENT` | 研究用の文字列 | 取得 | User-Agent |

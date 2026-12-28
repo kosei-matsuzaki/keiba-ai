@@ -31,7 +31,7 @@ from ai.edge.market import load_signals
 from ai.edge.model import EdgeModel, usable_variant
 from ai.edge.path import live_paths, path_features
 from ai.edge.train import current_dir, picks
-from ai.edge.value import RULES, Reasons, ValueModel
+from ai.edge.value import RULES, SINCE, Reasons, ValueModel
 from core.bet_types import normalize_combo
 from db.jravan_db import make_jravan_engine
 from db.models.entry import Entry
@@ -228,12 +228,13 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
             read(s, race_id, "live")
     if not parts:
         return result
-    frame = _inputs(engine, pd.concat(parts, ignore_index=True), posts)
+    signals = pd.concat(parts, ignore_index=True)
+    frame = _inputs(engine, signals, posts)
     if frame.empty:
         return result
     pred, reasons = _model(str(folder)).predict(frame)
     # 三連複の係数は、全券種のオッズを使うモデルの予測に合わせて求めてある
-    with_all = frame[frame["race_id"].isin(pools)]
+    with_all = _features(engine, signals[signals["race_id"].isin(pools)])
     full = _all_odds_model(str(folder)).predict(with_all) if len(with_all) else with_all
     combo_rows = dict(iter(full.groupby("race_id")))
     for race_id, rows in pred.groupby("race_id").indices.items():
@@ -245,14 +246,21 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
     return result
 
 
+def _features(engine: Engine, signals: pd.DataFrame, since: str | None = None) -> pd.DataFrame:
+    """オッズ ``signals`` に、``since`` 年からのレースで集計した特徴量を付ける。省くと三連複のモデルが使う年になる。"""
+    if signals.empty:
+        return signals
+    with _lock:  # 特徴量の作り直しは 1〜2 分かかるため、同時に 2 本走らせない
+        rows = with_race_day_values(engine, feature_table(engine, since=since), signals["race_id"].unique().tolist())
+    return signals.merge(rows, on=KEYS)
+
+
 def _inputs(engine: Engine, signals: pd.DataFrame, posts: dict[str, tuple[datetime, str]]) -> pd.DataFrame:
     """オッズ ``signals`` に、特徴量とオッズの推移を付ける。``posts`` は判断する時点を過ぎたレース。"""
     ids = signals["race_id"].unique().tolist()
-    with _lock:  # 特徴量の作り直しは 1〜2 分かかるため、同時に 2 本走らせない
-        features = with_race_day_values(engine, feature_table(engine), ids)
-        extra = extra_table(engine)
-        extra = extra[extra["race_id"].isin(ids)]
-    frame = signals.merge(features, on=KEYS).merge(extra, on=KEYS, how="left")
+    frame = _features(engine, signals, SINCE)
+    with _lock:
+        frame = frame.merge(extra_table(engine, since=SINCE), on=KEYS, how="left")
     if frame.empty:
         return frame
     frame = frame.merge(mining_features(frame), on=KEYS, how="left")

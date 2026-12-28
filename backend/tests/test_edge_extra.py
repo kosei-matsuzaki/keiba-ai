@@ -48,7 +48,7 @@ def runs(tmp_path) -> pd.DataFrame:
 
 
 def test_workouts_use_only_the_days_before_the_race(runs):
-    w = extra._workouts(runs).set_index(KEYS)
+    w = extra._workouts(runs, "2004").set_index(KEYS)
     first, last = w.loc[(IDS[0], 1)], w.loc[(IDS[2], 1)]
     assert (first["work_days"], first["work_t4"]) == (3, 1.0)  # その日の平均より 1 秒速い
     assert (last["work_days"], last["work_t4"]) == (3, 0.0)  # 当日の 40.0 秒は使わない
@@ -57,7 +57,7 @@ def test_workouts_use_only_the_days_before_the_race(runs):
 
 
 def test_career_counts_only_earlier_races(runs):
-    c = extra._career(runs).set_index(KEYS)
+    c = extra._career(runs, "2004").set_index(KEYS)
     assert c.loc[(IDS[0], 1), "career_prize"] == 0
     assert c.loc[(IDS[1], 1), "career_prize"] == pytest.approx(np.log1p(500))
     assert c.loc[(IDS[2], 2), "career_prize_per_start"] == pytest.approx(np.log1p(250))
@@ -68,7 +68,7 @@ def test_career_counts_only_earlier_races(runs):
 
 def test_a_result_of_the_day_changes_nothing_before_the_next_race(runs):
     def last_day() -> list[pd.DataFrame]:
-        return [f(runs)[lambda x: x["race_id"] == IDS[2]].reset_index(drop=True) for f in (extra._career, extra._bloodline)]
+        return [f(runs, "2004")[lambda x: x["race_id"] == IDS[2]].reset_index(drop=True) for f in (extra._career, extra._bloodline)]
 
     before = last_day()
     _insert("entry_details", [
@@ -82,7 +82,7 @@ def test_a_result_of_the_day_changes_nothing_before_the_next_race(runs):
 
 
 def test_bloodline_is_the_average_gap_from_the_market(runs):
-    b = extra._bloodline(runs).set_index(KEYS)
+    b = extra._bloodline(runs, "2004").set_index(KEYS)
     assert b.loc[(IDS[0], 1), "damsire_win"] == 0
     assert b.loc[(IDS[2], 1), "damsire_win"] > 0 > b.loc[(IDS[2], 2), "damsire_win"]
 

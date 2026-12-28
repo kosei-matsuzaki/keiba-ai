@@ -8,8 +8,8 @@
 - 過去のレース: 時系列オッズから、発走の約 6 分前に発表された値を使う。各年を、それより前の年だけで学習した
   モデルで予測し、運用モデルのフォルダに保存する (``build``)
 
-2018 年以降の予測と運用モデルは、2015 年からのデータで学習する。それより前の年は 2004 年からのデータを使い、
-変わらない結果なので 1 度だけ計算して保存する (``early``)。
+どの年の予測も、2004 年からのデータで学習する (``ai/edge/value.py`` の ``SINCE``)。2017 年までの結果は変わらない
+ため、1 度だけ計算して保存する (``early``)。
 
 Usage:
     python -m ai.edge.prerace early    # 2009〜2017 年の検証。時系列オッズが揃ったあとに 1 度だけ行う
@@ -19,12 +19,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gc
 import gzip
 import json
-import os
 import shutil
 import sys
 from collections.abc import Iterable
+from contextlib import suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -36,10 +38,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from ai.edge import trio
-from ai.edge.data import training_table
+from ai.edge.data import results_table
 from ai.edge.extra import extra_table, mining_features
-from ai.edge.features import KEYS
-from ai.edge.market import market_table
+from ai.edge.features import KEYS, feature_table
+from ai.edge.market import cache_dir, market_table
 from ai.edge.path import QUINELLA, WIN_PLACE, at_decision, past_paths, path_features
 from ai.edge.train import MAX_WIN_ODDS, _bands, _result, current_dir, edge_dir, picks, summary
 from ai.edge.value import (
@@ -47,21 +49,21 @@ from ai.edge.value import (
     FILE,
     MARKET,
     RULES,
+    SINCE,
     History,
+    Moves,
     Payout,
     Reasons,
-    Stage,
     ValueModel,
-    _first_inputs,
-    first_features,
     fit_first,
     fit_second,
+    join_inputs,
     moves,
     outputs,
     reasons_of,
 )
 from core.logging import configure_logging, get_logger
-from core.paths import db_dir, db_path
+from core.paths import db_path
 from db.jravan_db import OddsLive, OddsSeries, jravan_db_path, make_jravan_engine
 from db.jravan_import import odds_rows, write_odds
 from db.models.race import Race, is_central_race
@@ -76,8 +78,7 @@ _MAX_STALE = 15  # 判断する時点より、これ以上前のオッズしか�
 PRED_FILE, REPORT_FILE = "prerace.pkl", "prerace.json"
 
 FIRST_TEST_YEAR = 2009  # 三連単が全レースで発売され、オッズの指標がすべて揃った最初の年
-SPLIT_YEAR = 2018  # この年から、2015 年以降のデータだけで学習する
-EARLY_SINCE = "2004"
+SPLIT_YEAR = 2018  # これより前の年は ``early`` で計算したものを使う
 _FIRST_FOLD = 2005  # 2 段目の学習に使う、1 段目の予測を始める年
 # 馬連の時系列オッズを入力に使うか。使わない場合との比較で決めた (docs/ai-model.md)
 USE_QUINELLA = False
@@ -148,23 +149,71 @@ def _small(df: pd.DataFrame) -> pd.DataFrame:
     return df.astype(dict.fromkeys(df.select_dtypes("float64").columns, "float32"))
 
 
-def load_table(engine: Engine, until: str = "9999") -> pd.DataFrame:
-    """1 段目の学習に使う、``until`` より前の全特徴量と確定オッズ・払戻の表。"""
-    table = training_table(engine)
-    table = _small(table[table["date"] < until].reset_index(drop=True))
-    parts = [table]
-    for extra in (extra_table(engine, market_table()), mining_features(table, everything=True)):
-        e = table[KEYS].merge(extra, on=KEYS, how="left", validate="1:1").drop(columns=KEYS)
-        parts.append(e.set_index(table.index))
-    return pd.concat(parts, axis=1)  # 表が大きいので、結合は 1 回にする
+@dataclass
+class Table:
+    """1 段目の学習に使う表。``x`` は ``rows`` と同じ順に並んだ ``features`` の値。"""
+
+    rows: pd.DataFrame  # 確定オッズ、払戻、過去の出走数。日付の古い順
+    features: list[str]
+    x: np.ndarray
+
+    def of(self, runners: pd.DataFrame) -> np.ndarray:
+        """``runners`` の順に並べた特徴量。"""
+        at = _index(self.rows).get_indexer(_index(runners))
+        if (at < 0).any():
+            raise ValueError("特徴量の無い出走馬がある")
+        return self.x[at]
+
+    def discard(self) -> None:
+        """``x`` のファイルを消す。Windows では、開いたままのファイルを消せない。"""
+        path = Path(self.x.filename)
+        del self.x
+        gc.collect()  # 学習に渡した参照が循環していて、すぐには解放されない
+        with suppress(PermissionError):  # 消せなくても、次の学習で上書きする
+            path.unlink()
 
 
-def load_paths(table: pd.DataFrame, store: Engine) -> pd.DataFrame:
-    """``table`` のうち、判断する時点のオッズが全頭分あるレースの、その時点のオッズと推移の特徴量。"""
+def _index(df: pd.DataFrame) -> pd.MultiIndex:
+    return pd.MultiIndex.from_frame(df[KEYS])
+
+
+def load_table(engine: Engine, until: str = "9999") -> Table:
+    """``until`` より前の全出走馬の表。
+
+    特徴量は 100 万行を超え、メモリに置くと数 GB になるため、ファイルに書いて必要な分だけ読む。
+    """
+    market = market_table(SINCE)
+    rows = results_table(engine, market)
+    rows = _small(rows[rows["date"] < until].reset_index(drop=True))
+    index, features = _index(rows), []
+    path = cache_dir(SINCE) / "inputs.bin"
+    with path.open("wb") as f:
+        for load in (
+            lambda: feature_table(engine, market, SINCE),
+            lambda: extra_table(engine, market, SINCE),
+            lambda: mining_features(rows, everything=True),
+        ):
+            part = load()
+            at = _index(part).get_indexer(index)
+            if (at < 0).any():
+                raise ValueError("特徴量の無い出走馬がある")
+            for c in part.columns.difference(KEYS, sort=False):  # 列ごとに続けて書く
+                values = part[c].to_numpy("float32")[at]
+                f.write(values.tobytes())
+                features.append(c)
+                if c == "starts":
+                    rows[c] = values
+            del part
+    x = np.memmap(path, "float32", "r", shape=(len(rows), len(features)), order="F")
+    return Table(rows, features, x)
+
+
+def load_paths(rows: pd.DataFrame, store: Engine) -> pd.DataFrame:
+    """``Table.rows`` のうち、判断する時点のオッズが全頭分あるレースの、その時点のオッズと推移の特徴量。"""
     paths = past_paths(store, WIN_PLACE)
-    paths = paths[paths["race_id"].isin(set(table["race_id"]))]
+    paths = paths[paths["race_id"].isin(set(rows["race_id"]))]
     paths = paths.merge(past_paths(store, QUINELLA), on=KEYS, how="left")
-    m = table.loc[table["race_id"].isin(set(paths["race_id"])), [*KEYS, *_PAYS, *_CLOSE, "starts"]]
+    m = rows.loc[rows["race_id"].isin(set(paths["race_id"])), [*KEYS, *_PAYS, *_CLOSE, "starts"]]
     m = m.rename(columns={c: f"close_{c}" for c in _CLOSE}).merge(paths, on=KEYS, how="left")
     del paths
     whole = m[["win_5", "low_5", "high_5"]].notna().all(axis=1).groupby(m["race_id"]).transform("all")
@@ -178,28 +227,29 @@ def load_paths(table: pd.DataFrame, store: Engine) -> pd.DataFrame:
     return out
 
 
-def _first_fold(table: pd.DataFrame, now: pd.DataFrame, year: int, since: str) -> tuple[Stage, pd.DataFrame]:
-    """``year`` より前だけで学習した 1 段目と、その年の出走馬の表。"""
-    start = f"{year}-01-01"
-    past = table[(table["date"] >= since) & (table["date"] < start)].reset_index(drop=True)
-    seen = now[(now["date"] < start) & (now["date"] >= since)]
-    stage, _ = fit_first(past, moves(past[past["race_id"].isin(set(seen["race_id"]))], seen))
-    return stage, now[now["date"].str[:4] == str(year)].reset_index(drop=True)
+def _moves(rows: pd.DataFrame, seen: pd.DataFrame) -> Moves:
+    return moves(rows[rows["race_id"].isin(set(seen["race_id"]))], seen)
 
 
-def walk(table: pd.DataFrame, now: pd.DataFrame, years: list[int], since: str, before: pd.DataFrame | None) -> History:
+def walk(table: Table, now: pd.DataFrame, years: list[int], before: pd.DataFrame | None) -> History:
     """``years`` の各年を、それより前の年だけで学習したモデルで予測する。
 
     ``before`` は、それより前の年の ``History.frame``。``FIRST_TEST_YEAR`` より前の年は 1 段目だけを計算する。
     """
     features = now.attrs["features"]
     frames = [] if before is None else [before]
+    seen = pd.concat([f[[*KEYS, "date", *MARKET]] for f in (*frames, now)])
+    seen = seen.drop_duplicates(KEYS).sort_values(["date", *KEYS], ignore_index=True)
     preds, reasons = [], []
     for year in years:
-        stage, target = _first_fold(table, now, year, since)
+        target = now[now["date"].str[:4] == str(year)].reset_index(drop=True)
         if target.empty:
             continue
-        x = _first_inputs(target[KEYS].merge(table, on=KEYS, how="left", validate="1:1"), stage.features, target)
+        end = int(np.searchsorted(table.rows["date"], f"{year}-01-01"))
+        past = table.rows.iloc[:end].reset_index(drop=True)
+        moved = _moves(past, seen[seen["date"] < f"{year}-01-01"])
+        stage, _ = fit_first(past, table.features, table.x[:end], moved)
+        x = join_inputs(table.of(target), target)
         d = stage.score(x)
         target = target.assign(**{f"d_{b}": d[b].astype("float32") for b in BETS})
         if year >= FIRST_TEST_YEAR and frames:
@@ -226,15 +276,15 @@ def _payout(frame: pd.DataFrame) -> Payout:
 
 
 def _early_file() -> Path:
-    return db_dir() / "cache" / f"edge-{EARLY_SINCE}" / "value.pkl"
+    return cache_dir(SINCE) / "value.pkl"
 
 
 def early(engine: Engine, store: Engine) -> History:
     """``SPLIT_YEAR`` より前の年の検証。"""
-    os.environ["KEIBA_EDGE_SINCE"] = EARLY_SINCE  # 特徴量の集計とキャッシュの場所が変わる
     table = load_table(engine, str(SPLIT_YEAR))
-    now = load_paths(table, store)
-    out = walk(table, now, list(range(_FIRST_FOLD, SPLIT_YEAR)), f"{EARLY_SINCE}-01-01", None)
+    now = load_paths(table.rows, store)
+    out = walk(table, now, list(range(_FIRST_FOLD, SPLIT_YEAR)), None)
+    table.discard()
     pd.to_pickle(out, _early_file())
     return out
 
@@ -308,18 +358,18 @@ def _missing(engine: Engine, pred: pd.DataFrame) -> set[str]:
     return set(ids) - set(pred["race_id"])
 
 
-def build(folder: Path, engine: Engine, store: Engine, table: pd.DataFrame | None = None) -> dict:
+def build(folder: Path, engine: Engine, store: Engine) -> dict:
     """検証結果と運用モデルを作り、``folder`` に保存する。"""
     old: History = pd.read_pickle(_early_file())
-    table = load_table(engine) if table is None else table
-    now = load_paths(table, store)
-    since, last = f"{table['year'].min()}-01-01", int(table["year"].max())
-    new = walk(table, now, list(range(SPLIT_YEAR, last + 1)), since, old.frame)
+    table = load_table(engine)
+    rows = table.rows
+    now = load_paths(rows[rows["year"] >= SPLIT_YEAR], store)
+    new = walk(table, now, list(range(SPLIT_YEAR, int(rows["year"].max()) + 1)), old.frame)
     pred = pd.concat([old.pred, new.pred], ignore_index=True)
     reasons = Reasons.concat([old.reasons, new.reasons])
     report = build_report(pred) | {
-        "trained_races": int(table["race_id"].nunique()),
-        "features": len(first_features(table)) + len(MARKET) + len(now.attrs["features"]),
+        "trained_races": int(rows["race_id"].nunique()),
+        "features": len(table.features) + len(MARKET) + len(now.attrs["features"]),
     }
     saved = pred.drop(columns=[c for c in pred if c.endswith("_first") or c.startswith("close_")])
     pd.to_pickle({"pred": saved, "reasons": reasons, "missing": _missing(engine, pred)}, folder / PRED_FILE)
@@ -329,9 +379,9 @@ def build(folder: Path, engine: Engine, store: Engine, table: pd.DataFrame | Non
     del old, new, pred, saved, reasons
     second = fit_second(frame, now.attrs["features"])
     payout = _payout(frame)
-    del frame
-    first, _ = fit_first(table, moves(table[table["race_id"].isin(set(now["race_id"]))], now))
-    ValueModel(first, second, payout, str(table["date"].max())).save(folder / FILE)
+    first, _ = fit_first(rows, table.features, table.x, _moves(rows, frame))
+    table.discard()
+    ValueModel(first, second, payout, str(rows["date"].max())).save(folder / FILE)
     return report
 
 

@@ -127,8 +127,8 @@ def predict(in_memory_engine, tmp_path, monkeypatch):
     monkeypatch.setattr(service, "_trio", lambda folder: None)
     monkeypatch.setattr(service, "_model", lambda folder: Model())
     monkeypatch.setattr(service, "_all_odds_model", lambda folder: AllOddsModel())
-    monkeypatch.setattr(service, "feature_table", lambda engine: None)
-    monkeypatch.setattr(service, "extra_table", lambda engine: keys)
+    monkeypatch.setattr(service, "feature_table", lambda engine, since: None)
+    monkeypatch.setattr(service, "extra_table", lambda engine, since: keys)
     monkeypatch.setattr(service, "mining_features", lambda frame: keys)
     monkeypatch.setattr(service, "with_race_day_values", lambda engine, f, ids: keys)
 

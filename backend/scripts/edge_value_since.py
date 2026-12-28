@@ -19,6 +19,8 @@ Usage (backend/ で、順に実行する):
     python scripts/edge_value_since.py first now|full|recent
     python scripts/edge_value_since.py second now|full|recent
     python scripts/edge_value_since.py report
+
+2026-12-28 に表の持ち方と学習の開始年を変えたため、再現するにはコミット afc0ff9 のコードで実行する。
 """
 
 from __future__ import annotations

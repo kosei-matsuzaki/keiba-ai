@@ -198,8 +198,10 @@ uv run python -m ai.edge.train                     # 三連複（試験中）の
 uv run python -m ai.edge.trio                      # 運用中のモデルに、三連複の係数と検証結果のみを加える
 ```
 
-- 通常の再学習では `ai.edge.prerace` を使用する。所要時間は約 6 分、使用するメモリは最大で約 2.5GB である。
-  `early` は約 8 分、約 4.5GB で、特徴量のキャッシュがない場合はさらに数分かかる
+- 通常の再学習では `ai.edge.prerace` を使用する。所要時間は約 11 分、使用するメモリは最大で約 2.5GB である。
+  特徴量のキャッシュがない場合はさらに約 3 分かかり、最大で約 3GB を使用する
+- 単勝・複勝のモデルは 2004 年から、三連複（試験中）のモデルは 2015 年からのデータを使用する。特徴量のキャッシュは
+  `data/jravan/cache/edge-2004` と `data/jravan/cache/edge` に分けて保存する
 - `ai.edge.prerace early` の結果は `data/jravan/cache/edge-2004/value.pkl` に保存し、以後の学習でも使用する。
   特徴量や学習の設定を変えた場合は、再度実行する
 - 学習には、時系列オッズ（`jobs.fetch_jravan_odds`）と `extra.db` が必要である。開催日の自動更新が、新しいレースの分を取得する

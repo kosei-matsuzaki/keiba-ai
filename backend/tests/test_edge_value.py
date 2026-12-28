@@ -36,6 +36,12 @@ def _table(years: range, races: int = 220, seed: int = 0) -> pd.DataFrame:
     return df
 
 
+def _inputs(table: pd.DataFrame) -> prerace.Table:
+    table = table.sort_values("date", kind="stable").reset_index(drop=True)
+    features = ["jockey_top3", "work_t4", "starts"]
+    return prerace.Table(table, features, table[features].to_numpy("float32"))
+
+
 def _paths(table: pd.DataFrame) -> pd.DataFrame:
     """6 分前のオッズは、確定オッズから少しずれている。"""
     rng = np.random.default_rng(1)
@@ -60,7 +66,7 @@ def history() -> tuple[pd.DataFrame, pd.DataFrame, prerace.History]:
     pytest.importorskip("lightgbm")
     table = _table(range(2006, 2011))
     now = _paths(table)
-    return table, now, prerace.walk(table, now, [2007, 2008, 2009, 2010], "2006-01-01", None)
+    return table, now, prerace.walk(_inputs(table), now, [2007, 2008, 2009, 2010], None)
 
 
 def test_walk_predicts_only_the_years_after_the_first(history):
@@ -89,7 +95,7 @@ def test_results_of_the_year_never_change_its_predictions(history):
     # 締切後のオッズも、予測には使わない
     moved.loc[late, "close_win_odds"] *= 3
     changed.loc[late, ["win_odds", "win_share", "place_low", "place_high"]] *= 2
-    again = prerace.walk(changed, moved, [2010], "2006-01-01", h.frame[h.frame["date"] < "2010"])
+    again = prerace.walk(_inputs(changed), moved, [2010], h.frame[h.frame["date"] < "2010"])
     a, b = (x[x["year"] == 2010].reset_index(drop=True) for x in (h.pred, again.pred))
     assert a["ev_win"].to_numpy() == pytest.approx(b["ev_win"].to_numpy(), rel=1e-6)
     assert a["ev_place"].to_numpy() == pytest.approx(b["ev_place"].to_numpy(), rel=1e-6)
@@ -142,7 +148,8 @@ def test_final_odds_are_moved_by_whole_horses():
 
 def test_model_is_saved_and_gives_the_same_prediction(history, tmp_path):
     table, now, h = history
-    first, payout = value.fit_first(table, value.moves(table, now))
+    t = _inputs(table)
+    first, payout = value.fit_first(t.rows, t.features, t.x, value.moves(table, now))
     model = ValueModel(first, value.fit_second(h.frame, now.attrs["features"]), payout)
     model.save(tmp_path / value.FILE)
     race = table[table["race_id"] == table["race_id"].iloc[-1]].reset_index(drop=True)
@@ -154,6 +161,21 @@ def test_model_is_saved_and_gives_the_same_prediction(history, tmp_path):
     rows = service._runners(a, why)
     assert [r["post_position"] for r in rows] == list(range(1, _FIELD + 1))
     assert rows[0]["pick_win"] == (a["ev_win"].iloc[0] >= 1.0 and a["win_odds"].iloc[0] < 60)
+
+
+def test_inputs_on_disk_are_removed_after_training(history, tmp_path, monkeypatch):
+    monkeypatch.setattr(value, "_SMALL", 0)
+    table, now, _ = history
+    t = _inputs(table)
+    path = tmp_path / "inputs.bin"
+    path.write_bytes(t.x.tobytes(order="F"))
+    on_disk = prerace.Table(t.rows, t.features, np.memmap(path, "float32", "r", shape=t.x.shape, order="F"))
+    moved = value.moves(table, now)
+    a, _ = value.fit_first(t.rows, t.features, t.x, moved)
+    b, _ = value.fit_first(on_disk.rows, on_disk.features, on_disk.x, moved)
+    assert a.trees == b.trees
+    on_disk.discard()
+    assert not path.exists()
 
 
 def test_place_payout_is_estimated_from_the_paid_amounts():

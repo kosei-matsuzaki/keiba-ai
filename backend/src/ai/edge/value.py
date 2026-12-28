@@ -22,9 +22,11 @@ import numpy as np
 import pandas as pd
 
 from ai.edge.features import KEYS
-from ai.edge.model import _FROM_PAST_RUNS, _NO_PAST_RUNS, _NOT_FEATURES, OTHER_REASON, REASONS
+from ai.edge.model import _FROM_PAST_RUNS, _NO_PAST_RUNS, OTHER_REASON, REASONS
 
 BETS = ("win", "place")
+# 特徴量の集計と 1 段目の学習に使う最も古い年。2015 年からの場合との比較で決めた (docs/ai-model.md)
+SINCE = "2004"
 # 期待値がこの値以上の馬を購入候補にする。1.0 は収支が均衡する水準
 RULES = {"win": 1.0, "place": 1.0}
 MARKET = ["win_share", "place_low", "place_high"]
@@ -37,6 +39,7 @@ _PARAMS = {
     "boost_from_average": False, "poisson_max_delta_step": 0.1, "max_bin": 63,
 }  # fmt: skip
 _BINS = 20
+_SMALL = 100_000  # これより少なければ、学習の入力をすべてメモリに置く
 
 # 画面に出す要因のまとまり。先に一致したものを使い、無ければ ai/edge/model.py の REASONS で探す
 _EXTRA_REASONS: list[tuple[str, tuple[str, ...]]] = [
@@ -136,27 +139,48 @@ def _exposure(df: pd.DataFrame, payout: Payout, prefix: str = "") -> dict[str, n
     return {"win": 1 / df[f"{prefix}win_odds"].to_numpy("float64"), "place": 1 / place}
 
 
-def _fit_trees(x: np.ndarray, pay: dict, base: dict, start: dict, rounds: int) -> dict[str, list[str]]:
+def join_inputs(x: np.ndarray, market: pd.DataFrame) -> np.ndarray:
+    """1 段目の入力。特徴量 ``x`` の後ろに、``market`` のオッズを付ける。"""
+    n = x.shape[1]
+    out = np.empty((len(x), n + len(MARKET)), dtype="float32")
+    out[:, :n] = x
+    for i, c in enumerate(MARKET):
+        out[:, n + i] = np.log(market[c].clip(lower=1e-6))
+    return out
+
+
+def _dataset(x: np.ndarray, market: pd.DataFrame | None = None):  # noqa: ANN202 — lightgbm は必要になるまで読み込まない
+    """学習の入力。``market`` を渡すと、ファイルに置いた ``x`` を少しずつ読みながら ``join_inputs`` と同じ値にする。"""
+    import lightgbm as lgb
+
+    if market is not None and len(x) < _SMALL:
+        x, market = join_inputs(x, market), None
+    if market is None:
+        return lgb.Dataset(x, params=_PARAMS).construct()
+    odds = join_inputs(np.empty((len(x), 0)), market)
+
+    class Rows(lgb.Sequence):
+        batch_size = 50_000  # 1 度に読む行数
+
+        def __getitem__(self, i):  # noqa: ANN001, ANN204
+            return np.concatenate([x[i], odds[i]], axis=-1).astype("float64")
+
+        def __len__(self) -> int:
+            return len(x)
+
+    return lgb.Dataset(Rows(), params=_PARAMS).construct()
+
+
+def _fit_trees(ds, pay: dict, base: dict, start: dict, rounds: int) -> dict[str, list[str]]:  # noqa: ANN001
     """``base`` は払戻の見込みの逆数、``start`` は期待値の対数の初期値。入力の前処理は券種とシードで使い回す。"""
     import lightgbm as lgb
 
-    ds = lgb.Dataset(x, params=_PARAMS).construct()
-    del x
     out = {}
     for bet in BETS:
         ds.set_label(pay[bet] * base[bet])
         ds.set_init_score(np.log(base[bet]) + start[bet])
         out[bet] = [lgb.train({**_PARAMS, "seed": s}, ds, rounds).model_to_string() for s in range(_SEEDS)]
     return out
-
-
-def _first_inputs(df: pd.DataFrame, features: list[str], market: pd.DataFrame) -> np.ndarray:
-    x = np.empty((len(df), len(features) + len(MARKET)), dtype="float32")
-    for i, c in enumerate(features):
-        x[:, i] = df[c].to_numpy()
-    for i, c in enumerate(MARKET):
-        x[:, len(features) + i] = np.log(market[c].clip(lower=1e-6))
-    return x
 
 
 def _pays(df: pd.DataFrame) -> dict[str, np.ndarray]:
@@ -199,18 +223,13 @@ class Stage:
         return out
 
 
-def first_features(table: pd.DataFrame) -> list[str]:
-    return [c for c in table.columns if c not in _NOT_FEATURES]
-
-
-def fit_first(past: pd.DataFrame, moved: Moves) -> tuple[Stage, Payout]:
-    """``past`` は特徴量・確定オッズ・払戻を持つ確定済みの出走馬。"""
-    features = first_features(past)
+def fit_first(past: pd.DataFrame, features: list[str], x: np.ndarray, moved: Moves) -> tuple[Stage, Payout]:
+    """``past`` は確定オッズと払戻を持つ確定済みの出走馬、``x`` は同じ順に並んだ ``features`` の値。"""
     payout = Payout.fit(past["place_low"], past["place_high"], past["pay_place"])
     base, pay = _exposure(past, payout), _pays(past)
     level = {b: float(np.log((pay[b] * base[b]).sum() / base[b].sum())) for b in BETS}
-    x = _first_inputs(past, features, shake(past[["race_id", *MARKET]].reset_index(drop=True), moved, 0))
-    trees = _fit_trees(x, pay, base, {b: np.full(len(past), level[b]) for b in BETS}, _FIRST_ROUNDS)
+    ds = _dataset(x, shake(past[["race_id", *MARKET]].reset_index(drop=True), moved, 0))
+    trees = _fit_trees(ds, pay, base, {b: np.full(len(past), level[b]) for b in BETS}, _FIRST_ROUNDS)
     reasons = [_reason(f, [*_EXTRA_REASONS, *REASONS]) for f in features] + [MARKET_REASON] * len(MARKET)
     return Stage(features, level, trees, reasons), payout
 
@@ -222,7 +241,7 @@ def fit_second(frame: pd.DataFrame, features: list[str]) -> Stage:
     d = {b: frame[f"d_{b}"].to_numpy("float64") for b in BETS}
     level = {b: float(np.log((pay[b] * base[b]).sum() / (base[b] * np.exp(d[b])).sum())) for b in BETS}
     columns = [*features, *(f"d_{b}" for b in BETS)]
-    trees = _fit_trees(frame[columns].to_numpy("float32"), pay, base, {b: d[b] + level[b] for b in BETS}, _SECOND_ROUNDS)
+    trees = _fit_trees(_dataset(frame[columns].to_numpy("float32")), pay, base, {b: d[b] + level[b] for b in BETS}, _SECOND_ROUNDS)
     return Stage(columns, level, trees, [_reason(f, _PATH_REASONS) for f in columns])
 
 
@@ -315,7 +334,7 @@ class ValueModel:
 
     def predict(self, df: pd.DataFrame) -> tuple[pd.DataFrame, Reasons]:
         """``df`` はレースの全出走馬の、特徴量・判断する時点のオッズ・推移の特徴量。"""
-        x = _first_inputs(df, self.first.features, df)
+        x = join_inputs(df[self.first.features].to_numpy("float32"), df)
         d, parts = self.first.score(x), self.first.explain(x)
         z = df.assign(**{f"d_{b}": d[b] for b in BETS})[self.second.features].to_numpy("float32")
         more, extra = self.second.score(z), self.second.explain(z)

@@ -17,6 +17,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.dates import today_jst
 from core.logging import get_logger
 from core.paths import db_dir
 from db.odds_db import RaceOdds, decompress_odds, make_odds_engine, odds_session_scope
@@ -27,8 +28,10 @@ log = get_logger(__name__)
 _POOLS = {"馬連": "quinella", "馬単": "exacta", "ワイド": "wide", "三連複": "trio", "三連単": "trifecta"}
 _ORDERED = {"馬単", "三連単"}
 
-# 特徴量と学習に使う最も古い年。古い年を加えると計算に使うメモリが増えるため、検証のときだけ変える
+# 三連複 (試験中) と以前の型が使う最も古い年。単勝・複勝のモデルは ai/edge/value.py の SINCE を使う
 FIRST_YEAR = "2015"
+# 予測に使う特徴量は、一昨年からの分だけを別に保存する。それより前のレースには、検証時の予測を返す
+_RECENT_YEARS = 2
 
 WIN_PLACE_COLUMNS = ["win_share", "place_low", "place_high"]
 FULL_COLUMNS = [
@@ -117,16 +120,33 @@ def first_year() -> str:
     return os.getenv("KEIBA_EDGE_SINCE", FIRST_YEAR)
 
 
-def cache_dir() -> Path:
-    since = first_year()
+def cache_dir(since: str | None = None) -> Path:
+    since = since or first_year()
     d = db_dir() / "cache" / ("edge" if since == FIRST_YEAR else f"edge-{since}")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-def market_table(*, workers: int | None = None) -> pd.DataFrame:
+def read_cache(path: Path) -> tuple[tuple | None, pd.DataFrame | None]:
+    """(元のデータを識別する値, 表)。保存していなければどちらも None。"""
+    return pd.read_pickle(path) if path.exists() else (None, None)
+
+
+def write_cache(path: Path, key: tuple, table: pd.DataFrame) -> None:
+    tmp = path.with_suffix(".tmp")
+    pd.to_pickle((key, table), tmp)
+    tmp.replace(path)
+
+
+def recent_rows(table: pd.DataFrame) -> pd.DataFrame:
+    """予測に使う、最近の年の行。全期間の表は大きく、予測のたびに読むとメモリを圧迫する。"""
+    first = str(today_jst().year - _RECENT_YEARS)
+    return table[table["race_id"].str[:4] >= first].reset_index(drop=True)
+
+
+def market_table(since: str | None = None, *, workers: int | None = None) -> pd.DataFrame:
     """確定オッズのある全レースの指標。新しく増えたレースだけを変換してキャッシュに足す。"""
-    path = cache_dir() / "market.pkl"
+    path = cache_dir(since) / "market.pkl"
     cached = pd.read_pickle(path) if path.exists() else pd.DataFrame(columns=["race_id"])
     engine = make_odds_engine()
     with odds_session_scope(engine) as s:
@@ -134,7 +154,7 @@ def market_table(*, workers: int | None = None) -> pd.DataFrame:
         ids = s.scalars(
             select(RaceOdds.race_id).where(
                 RaceOdds.bet_type == "三連単", RaceOdds.is_confirmed == 1, RaceOdds.n_combos > 0,
-                RaceOdds.race_id >= first_year(),
+                RaceOdds.race_id >= (since or first_year()),
             )
         ).all()
     engine.dispose()

@@ -314,10 +314,12 @@ def ahead(today: date) -> list[str]:
 def _warm() -> None:
     from ai.edge.extra import extra_table  # 動き続ける側のメモリを増やさない
     from ai.edge.features import feature_table
+    from ai.edge.value import SINCE
 
     engine = make_engine(db_path())
-    feature_table(engine)
-    extra_table(engine)
+    feature_table(engine, since=SINCE)
+    extra_table(engine, since=SINCE)
+    feature_table(engine)  # 三連複 (試験中) のモデルが使う
 
 
 def warm_features() -> None:
