@@ -236,6 +236,7 @@ function Methods({ report }: { report: EdgeReport }) {
                 <RoiBar
                   key={m.method}
                   label={`${METHOD_LABEL[m.method]}${m.method === ADOPTED ? '（採用）' : ''}`}
+                  bets={m.bets}
                   roi={m.roi}
                   ci={m.ci}
                   max={max}
@@ -254,6 +255,7 @@ function Methods({ report }: { report: EdgeReport }) {
 /** 回収率の棒。縦線が 100% を示す。 */
 function RoiBar({
   label,
+  bets,
   roi,
   ci,
   max,
@@ -261,6 +263,8 @@ function RoiBar({
   strong = false,
 }: {
   label: string;
+  /** 購入した点数。点数が少ないほど回収率は高くなりやすいため、並べて示す。 */
+  bets: number;
   roi: number | null;
   ci: [number, number] | null;
   max: number;
@@ -271,7 +275,12 @@ function RoiBar({
   return (
     <li>
       <div className="flex items-baseline justify-between gap-3 text-xs">
-        <span className={cn(strong && 'font-bold')}>{label}</span>
+        <span className={cn(strong && 'font-bold')}>
+          {label}
+          <span className="ml-2 inline-block text-2xs font-normal tabular-nums text-muted-foreground">
+            {formatCount(bets)}点
+          </span>
+        </span>
         <span className="shrink-0 font-mono tabular-nums">
           {ci && (
             <span className="mr-2 text-2xs text-muted-foreground">

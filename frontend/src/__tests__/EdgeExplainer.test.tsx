@@ -74,6 +74,13 @@ describe('EdgeExplainer', () => {
     expect(screen.queryByText('計算の例')).not.toBeInTheDocument();
   });
 
+  it('購入方法ごとの回収率に、購入した点数を添える', () => {
+    open();
+    for (const m of edgeReport.methods.win) {
+      expect(screen.getAllByText(`${m.bets.toLocaleString('ja-JP')}点`).length).toBeGreaterThan(0);
+    }
+  });
+
   it('期待値の帯ごとに、見込みと実際の回収率を並べる', () => {
     open();
     const table = screen.getByRole('table', { name: '単勝の期待値と回収率' });
