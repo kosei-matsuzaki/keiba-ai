@@ -36,7 +36,21 @@ $repo = Split-Path -Parent $PSScriptRoot
 $dataDir = if ($env:KEIBA_DATA_DIR) { $env:KEIBA_DATA_DIR } else { Join-Path $repo "data" }
 $logDir = Join-Path $dataDir "logs"
 New-Item -ItemType Directory -Force $logDir | Out-Null
-$log = Join-Path $logDir ("raceday-{0:yyyyMMdd}.log" -f (Get-Date))
+$prepare = $args -contains "--prepare"
+# 書き込み中のログには、ほかのプロセスから追記できず、処理も始まらない。2 つのタスクが重なってもよいように分ける
+$name = if ($prepare) { "raceday-prepare" } else { "raceday" }
+$log = Join-Path $logDir ("$name-{0:yyyyMMdd}.log" -f (Get-Date))
+
+# PC を止めていた間に両方の時刻を過ぎると、起動後に 2 つが同時に始まる。調教などを反映してから予想するよう、
+# 前夜の準備が終わるのを待つ。準備が終わらなくても当日の更新は始める
+if (-not $prepare) {
+    Start-Sleep -Seconds 30
+    $limit = (Get-Date).AddMinutes(30)
+    while ((Get-Date) -lt $limit -and
+        (Get-ScheduledTask -TaskName "keiba-raceday-prepare" -ErrorAction SilentlyContinue).State -eq "Running") {
+        Start-Sleep -Seconds 5
+    }
+}
 
 # 通信を検査するウイルス対策ソフトがあっても、公開用の画面へ送れるようにする (core/tls.py)
 $env:KEIBA_TLS_RELAX_STRICT = "1"
@@ -47,7 +61,7 @@ Set-Location (Join-Path $repo "backend")
 # リダイレクトは cmd に任せる。理由は capture-odds.ps1 と同じ。
 $cmdArgs = ""
 $updated = 0
-if ($args -contains "--prepare") {
+if ($prepare) {
     # 確定した成績や調教などを反映してから、翌日の出馬表を取り込む
     cmd /c "uv run --offline --no-sync python -m jobs.jravan_update >> `"$log`" 2>&1"
     $updated = $LASTEXITCODE

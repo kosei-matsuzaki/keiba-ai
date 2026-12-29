@@ -116,7 +116,7 @@ URL をスマートフォンで開いてログインし、ブラウザのメニ�
 - PC は電源を切らず、スリープの状態にする。スリープ中は予定の時刻に自動で復帰する。電源が切れていた場合は、次に起動した時点で実行する
 - Windows にログオンした状態を保つ
 - 開催のない日は、結果と出馬表の取り込みのみを行って終了する
-- 実行ログは `data/logs/raceday-YYYYMMDD.log` に残る
+- 実行ログは `data/logs/raceday-YYYYMMDD.log`（20:00 の分は `raceday-prepare-YYYYMMDD.log`）に残る
 
 ## 更新と確認
 
