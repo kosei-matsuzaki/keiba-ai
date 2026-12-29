@@ -10,20 +10,20 @@ import type { EdgeRace } from '@/types/api';
 /** 購入候補の一覧。結果が確定していれば、的中と払戻も並べる。 */
 export function PickList({ picks }: { picks: Pick[] }) {
   return (
-    <ul className="divide-y divide-border rounded-sm bg-card">
+    <ul className="divide-y divide-border border-t border-border">
       {picks.map((p) => {
         const up = (p.runner.factors?.[p.bet] ?? []).filter((x) => x.effect >= 0.03 * p.market).map((x) => x.label);
         return (
           <li
             key={`${p.raceId}-${p.bet}-${p.runner.post_position}`}
-            className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.75rem_5.5rem] items-center gap-x-3 px-3 py-2 sm:grid-cols-[2.5rem_minmax(0,1fr)_7.5rem_5.5rem_4rem_5.5rem]"
+            className="grid grid-cols-[3rem_minmax(0,1fr)_2.5rem_4.5rem] items-center gap-x-2 py-3 sm:gap-x-3 sm:grid-cols-[3rem_minmax(0,1fr)_7.5rem_5.5rem_4rem_5.5rem]"
           >
             <span className="text-sm font-bold">{BET_LABEL[p.bet]}</span>
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1 sm:gap-2">
               <Umaban n={p.runner.post_position} runners={p.runners} />
               <div className="min-w-0">
-                <div className="truncate text-sm font-bold">{p.runner.horse_name}</div>
-                <div className="truncate text-2xs text-muted-foreground">
+                <div className="text-sm font-bold sm:truncate">{p.runner.horse_name}</div>
+                <div className="hidden truncate text-2xs text-muted-foreground sm:block">
                   {up.length > 0 && `主な要因: ${up.slice(0, 3).join('、')}`}
                 </div>
               </div>
@@ -49,11 +49,11 @@ export function PickList({ picks }: { picks: Pick[] }) {
 /** 連系の購入候補 (試験中)。 */
 export function ComboList({ combos, runners }: { combos: ComboPick[]; runners: number }) {
   return (
-    <ul className="divide-y divide-border rounded-sm bg-card">
+    <ul className="divide-y divide-border border-t border-border">
       {combos.map((c) => (
         <li
           key={`${c.type} ${c.combo}`}
-          className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem_5.5rem] items-center gap-x-3 px-3 py-2 sm:grid-cols-[2.75rem_minmax(0,1fr)_7.5rem_4rem_5.5rem]"
+          className="grid grid-cols-[3rem_minmax(0,1fr)_2.5rem_4.5rem] items-center gap-x-2 py-3 sm:gap-x-3 sm:grid-cols-[3rem_minmax(0,1fr)_7.5rem_4rem_5.5rem]"
         >
           <span className="text-sm font-bold">{c.type}</span>
           <Combo type={c.type} combo={c.combo} runners={runners} className="flex-wrap" />
@@ -104,7 +104,7 @@ export function PickResult({ races }: { races: EdgeRace[] }) {
   const fixed = races.filter((r) => r.odds === 'fixed');
   const combos = fixed.flatMap(comboPicksOf);
   return (
-    <div className="flex flex-col items-end">
+    <div className="flex flex-col sm:items-end">
       <ResultLine bets={picksOf(fixed)} />
       <ResultLine label="試験中" bets={combos} />
     </div>

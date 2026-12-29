@@ -151,27 +151,27 @@ describe('購入の記録', () => {
         candidates: [{ type: '単勝', combo: '2', ev: 1.2, stake: 300 }, { type: '三連複', combo: '1-2-4', ev: 1.3, stake: 200 }],
       },
     });
-    const group = within(screen.getByRole('group', { name: '購入候補' }));
-    expect(group.getByRole('button', { name: /^三連複 1-2-4/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(button('2番 馬2 単勝')).toHaveAttribute('aria-pressed', 'true');
     // 候補のほかに選んだ馬の金額は、候補とは別に決める
     await user.click(button('3番 馬3 単勝'));
     expect(screen.getByLabelText('中山8R 単勝 2の1点の金額')).toHaveValue('300');
     expect(screen.getByLabelText('中山8R 単勝の1点の金額')).toHaveValue('100');
     await user.click(button('中山8R 単勝を取り消す'));
     expect(button('3番 馬3 単勝')).toHaveAttribute('aria-pressed', 'false');
-    await user.click(group.getByRole('button', { name: /^単勝 2/ }));
+    await user.click(button('2番 馬2 単勝'));
     await user.click(button('中山8R 三連複 1-2-4の1点の金額を増やす'));
     await user.click(button('記録する'));
     expect(sent()[0].points).toEqual([{ bet_type: '三連複', combo: '1-2-4', stake: 300, source: 'recommendation' }]);
   });
 
-  it('レースの升目に、購入候補と購入済みのレースを言葉で示す', async () => {
+  it('購入候補と、記録済みの馬券は示さない', async () => {
     vi.mocked(fetchBets).mockResolvedValue({
-      total: 1, items: [betOf({ race_id: races[1].race_id, bet_type: '単勝', combo: '2' })],
+      total: 1, items: [betOf({ race_id: races[0].race_id, bet_type: '単勝', combo: '2' })],
     });
     await open();
-    expect(await screen.findByRole('button', { name: '中山8R、候補' })).toHaveAttribute('aria-pressed', 'true');
-    expect(await screen.findByRole('button', { name: '中山9R、購入済' })).toHaveTextContent('9購入済');
+    expect(await screen.findByRole('button', { name: '中山8R' })).toHaveAttribute('aria-pressed', 'true');
+    expect(button('中山9R')).toHaveTextContent(/^9R$/);
+    expect(screen.queryByText(/候補|購入済|記録済/)).toBeNull();
   });
 
   it('馬連のボックスは、選んだ馬の組をすべて記録する', async () => {

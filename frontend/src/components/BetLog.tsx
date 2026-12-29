@@ -45,26 +45,54 @@ function Column({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** 購入した馬券を、レースごと、券種ごとにまとめた一覧。 */
-export function BetLog({
-  races,
-  onAdd,
-  className,
-}: {
+interface BetLogProps {
   races: RaceBets[];
   onAdd: (race: RaceBets) => void;
-  className?: string;
-}) {
+  /** 広い画面で、高さが近くなるように 2 列へ分ける。 */
+  split?: boolean;
+  /** 1 レースだけの画面で、画面の見出しと重なるレース名と合計を省く。 */
+  bare?: boolean;
+}
+
+/** 購入した馬券を、レースごと、券種ごとにまとめた一覧。`Fold` の中に置く。 */
+export function BetLog({ races, onAdd, split = false, bare = false }: BetLogProps) {
+  const columns = useMemo(() => (split ? halves(races) : [races]), [races, split]);
   return (
-    <ul className={cn('grid items-start gap-2', className)}>
-      {races.map((race) => (
-        <RaceCard key={race.raceId} race={race} onAdd={() => onAdd(race)} />
+    <div className={cn('grid items-start gap-x-10', columns.length > 1 && 'xl:grid-cols-2')}>
+      {columns.map((of) => (
+        <ul key={of[0].raceId} className="min-w-0">
+          {of.map((race) => (
+            <RaceItem key={race.raceId} race={race} onAdd={() => onAdd(race)} bare={bare} />
+          ))}
+        </ul>
       ))}
-    </ul>
+    </div>
   );
 }
 
-function RaceCard({ race, onAdd }: { race: RaceBets; onAdd: () => void }) {
+/** 1 レースの、おおよその段数。 */
+const heightOf = (race: RaceBets) =>
+  race.types.reduce((n, { type, bets }) => {
+    const groups = groupsOf(type, bets);
+    return n + (groups ? groups.reduce((m, g) => m + g.formations.flat().length + (g.hits.length > 0 ? 1 : 0), 0) : 1);
+  }, 2);
+
+/** 並び順を保ったまま、左右の高さの差が最も小さくなる位置で分ける。 */
+function halves(races: RaceBets[]): RaceBets[][] {
+  if (races.length < 2) return [races];
+  const heights = races.map(heightOf);
+  const total = heights.reduce((s, h) => s + h, 0);
+  let left = 0;
+  let best = { at: 1, gap: Infinity };
+  for (let at = 1; at < races.length; at++) {
+    left += heights[at - 1];
+    const gap = Math.abs(total - 2 * left);
+    if (gap < best.gap) best = { at, gap };
+  }
+  return [races.slice(0, best.at), races.slice(best.at)];
+}
+
+function RaceItem({ race, onAdd, bare }: { race: RaceBets; onAdd: () => void; bare: boolean }) {
   const [editing, setEditing] = useState(false);
   const [chosen, setChosen] = useState<number[]>([]);
   const remove = useDeleteBets();
@@ -75,41 +103,46 @@ function RaceCard({ race, onAdd }: { race: RaceBets; onAdd: () => void }) {
     setEditing(false);
     setChosen([]);
   };
+  const edit = (
+    <Button
+      variant={bare ? 'outline' : 'ghost'}
+      size="sm"
+      className={cn(!bare && '-ml-2 px-2')}
+      aria-label={`${race.label} の記録を${editing ? '編集し終える' : '編集'}`}
+      onClick={() => (editing ? finish() : setEditing(true))}
+    >
+      {editing ? '完了' : '編集'}
+    </Button>
+  );
 
   return (
-    <li className="min-w-0 rounded-sm bg-card px-4 py-3">
-      <div className="flex items-center gap-x-3">
-        <h4 className="flex min-w-0 flex-1 items-baseline gap-2 text-sm">
-          <Link
-            to={`/race/${race.raceId}?date=${race.date}`}
-            className="shrink-0 font-bold underline-offset-2 hover:underline"
+    <li className="border-t border-border py-3">
+      {!bare && (
+        <div className="mb-1 flex items-center gap-x-3">
+          <h4 className="flex min-w-0 items-baseline gap-2 text-sm">
+            <Link
+              to={`/race/${race.raceId}?date=${race.date}`}
+              className="shrink-0 font-bold underline-offset-2 hover:underline"
+            >
+              {race.label}
+            </Link>
+            <span className="truncate text-muted-foreground">{race.name}</span>
+          </h4>
+          {edit}
+          <span className="ml-auto hidden shrink-0 text-2xs text-muted-foreground sm:inline">
+            {formatYen(race.sum.stake)}購入
+          </span>
+          <span
+            className={cn(
+              'ml-auto min-w-16 shrink-0 text-right font-mono text-sm font-bold tabular-nums sm:ml-0',
+              race.sum.profit === null ? 'text-warning' : toneOf(race.sum.profit === 0 ? null : race.sum.profit > 0)
+            )}
           >
-            {race.label}
-          </Link>
-          <span className="truncate text-muted-foreground">{race.name}</span>
-        </h4>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="order-last -mr-3"
-          aria-label={`${race.label} の記録を${editing ? '編集し終える' : '編集'}`}
-          onClick={() => (editing ? finish() : setEditing(true))}
-        >
-          {editing ? '完了' : '編集'}
-        </Button>
-        <span className="hidden shrink-0 text-2xs text-muted-foreground sm:inline">
-          {formatYen(race.sum.stake)}購入
-        </span>
-        <span
-          className={cn(
-            'min-w-14 shrink-0 text-right font-mono text-sm font-bold tabular-nums',
-            race.sum.profit === null ? 'text-warning' : toneOf(race.sum.profit === 0 ? null : race.sum.profit > 0)
-          )}
-        >
-          {race.sum.profit === null ? '結果待ち' : formatSignedYen(race.sum.profit)}
-        </span>
-      </div>
-      <ul className="mt-2 divide-y divide-border border-t border-border">
+            {race.sum.profit === null ? '結果待ち' : formatSignedYen(race.sum.profit)}
+          </span>
+        </div>
+      )}
+      <ul className={cn('grid gap-y-3', bare && race.types.length > 1 && 'gap-x-10 lg:grid-cols-2')}>
         {race.types.map(({ type, bets }) => (
           <TypeRow
             key={type}
@@ -121,29 +154,34 @@ function RaceCard({ race, onAdd }: { race: RaceBets; onAdd: () => void }) {
           />
         ))}
       </ul>
-      {editing && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onAdd}>
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            馬券を追加
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setChosen(chosen.length === all.length ? [] : all)}
-          >
-            {chosen.length === all.length ? 'すべて外す' : 'すべて選択'}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            className="ml-auto"
-            disabled={chosen.length === 0 || remove.isPending}
-            onClick={() => remove.mutate(chosen, { onSuccess: finish })}
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {chosen.length > 0 ? `${chosen.length}点を削除` : '削除する馬券を選択'}
-          </Button>
+      {(editing || bare) && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {bare && edit}
+          {editing && (
+            <>
+              <Button variant="outline" size="sm" onClick={onAdd}>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                馬券を追加
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setChosen(chosen.length === all.length ? [] : all)}
+              >
+                {chosen.length === all.length ? 'すべて外す' : 'すべて選択'}
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                className="ml-auto"
+                disabled={chosen.length === 0 || remove.isPending}
+                onClick={() => remove.mutate(chosen, { onSuccess: finish })}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {chosen.length > 0 ? `${chosen.length}点を削除` : '削除する馬券を選択'}
+              </Button>
+            </>
+          )}
         </div>
       )}
     </li>
@@ -164,7 +202,7 @@ function groupsOf(type: string, bets: BetRecordOut[]) {
   return groups;
 }
 
-const FORM = 'grid grid-cols-[3rem_minmax(0,1fr)] gap-x-2 gap-y-1';
+const FORM = 'grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 gap-y-1';
 
 /** 馬券の購入票のように、着順や軸ごとに 1 行とし、選んだ馬を並べる。 */
 function FormationRows({ rows, runners }: { rows: Formation; runners: number | null }) {
@@ -210,14 +248,18 @@ function TypeRow({
   const shown = formed ? [] : folded ? hits : bets;
   const paid = bets.reduce((s, b) => s + (b.payout ?? 0), 0);
   const pending = bets.some((b) => b.settled_at === null);
+  // 編集中は、押しやすい高さのボタンに文字の高さをそろえる
+  const line = chosen ? 'leading-8' : 'leading-6';
   const same = bets.every((b) => b.stake === bets[0].stake);
+  // 金額が 1 通りなら、点数と金額は払戻の隣にまとめる
+  const cost = `${bets.length > 1 ? `${bets.length}点${same ? ' 各' : ''}` : ''}${same ? formatYen(bets[0].stake) : ''}`;
   return (
-    <li className="grid grid-cols-[3rem_minmax(0,1fr)_4.5rem] items-center gap-x-3 py-2">
-      <span className="self-start text-sm font-bold leading-6">{type}</span>
+    <li className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-start gap-x-3">
+      <span className={cn('text-sm font-bold', line)}>{type}</span>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         {formed &&
           groups.map(({ stake, points, formations, hits: won }) => (
-            <div key={stake} className="flex w-full flex-col gap-2">
+            <div key={stake} className="flex w-full flex-col gap-1">
               {formations.map((rows, i) => (
                 <FormationRows key={i} rows={rows} runners={runners} />
               ))}
@@ -231,9 +273,11 @@ function TypeRow({
                   </span>
                 </div>
               )}
-              <span className="text-2xs text-muted-foreground">
-                {points}点 各{formatYen(stake)}
-              </span>
+              {!same && (
+                <span className="text-2xs text-muted-foreground">
+                  {points}点 各{formatYen(stake)}
+                </span>
+              )}
             </div>
           ))}
         {shown.map((b) => {
@@ -282,20 +326,18 @@ function TypeRow({
             {unfolded ? '買い目を畳む' : hits.length ? `ほか${bets.length - hits.length}点を表示` : '買い目を表示'}
           </button>
         )}
-        {!formed && (
-          <span className="whitespace-nowrap text-2xs text-muted-foreground">
-            {bets.length > 1 && `${bets.length}点${same ? ' 各' : ''}`}
-            {same && formatYen(bets[0].stake)}
-          </span>
-        )}
       </div>
-      <span
-        className={cn(
-          'self-start whitespace-nowrap text-right font-mono text-sm leading-6 tabular-nums',
-          paid > 0 ? 'font-bold text-success' : pending ? 'text-warning' : 'text-muted-foreground'
-        )}
-      >
-        {paid > 0 ? formatYen(paid) : pending ? '結果待ち' : '不的中'}
+      <span className="flex flex-col items-end whitespace-nowrap sm:flex-row sm:gap-3">
+        <span
+          className={cn(
+            'min-w-16 text-right font-mono text-sm tabular-nums sm:order-last',
+            line,
+            paid > 0 ? 'font-bold text-success' : pending ? 'text-warning' : 'text-muted-foreground'
+          )}
+        >
+          {paid > 0 ? formatYen(paid) : pending ? '結果待ち' : '不的中'}
+        </span>
+        <span className={cn('text-2xs text-muted-foreground', chosen ? 'sm:leading-8' : 'sm:leading-6')}>{cost}</span>
       </span>
     </li>
   );

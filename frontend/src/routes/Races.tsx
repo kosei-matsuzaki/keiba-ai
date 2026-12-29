@@ -5,7 +5,7 @@ import { BetLog, SumColumns } from '@/components/BetLog';
 import { BetRecorder, type RecordTarget } from '@/components/BetRecorder';
 import { DataCoverageBand } from '@/components/DataCoverageBand';
 import { EmptyState } from '@/components/EmptyState';
-import { Fold } from '@/components/Fold';
+import { Fold, FoldList } from '@/components/Fold';
 import { GradeTag } from '@/components/GradeTag';
 import { IpatLink } from '@/components/IpatLink';
 import { NextRace } from '@/components/NextRace';
@@ -107,18 +107,18 @@ export function Races() {
           <>
             {next && <NextRace races={ahead} edges={edges} now={now} />}
             {(bets.length > 0 || settled) && (
-              <div>
+              <FoldList>
                 {settled && <Fold title="購入候補の成績" aside={<PickResult races={edgeDay?.races ?? []} />} />}
                 {bets.length > 0 && (
                   <Fold title="購入した馬券" meta={`${recorded.size}レース・${bets.length}点`} aside={<SumColumns sum={sumOf(bets)} />}>
                     <BetLog
                       races={groupByRace(bets)}
                       onAdd={(race) => setTarget({ date: race.date, raceId: race.raceId })}
-                      className="xl:grid-cols-2"
+                      split
                     />
                   </Fold>
                 )}
-              </div>
+              </FoldList>
             )}
             <div className={cn('grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-2', sections.length > 2 && 'xl:grid-cols-3')}>
               {sections.map((section) => (

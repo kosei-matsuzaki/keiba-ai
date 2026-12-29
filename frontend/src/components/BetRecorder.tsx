@@ -10,7 +10,6 @@ import { Chip, Segmented } from '@/components/ui/chip';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useBetList } from '@/hooks/useBetList';
 import { useCreateBetsBulk } from '@/hooks/useCreateBetsBulk';
 import { useEdgeDay } from '@/hooks/useEdge';
 import { useRaceDetail } from '@/hooks/useRaceDetail';
@@ -19,7 +18,6 @@ import {
   clearLine,
   columnsOf,
   emptyDraft,
-  hasCandidate,
   hintOf,
   keyOf,
   linesOf,
@@ -44,9 +42,9 @@ import {
 } from '@/lib/betSlip';
 import { cn } from '@/lib/cn';
 import { candidatesOf, type Candidate } from '@/lib/edge';
-import { formatCount, formatOdds, formatRatio, formatYen } from '@/lib/formatters';
+import { formatCount, formatOdds, formatYen } from '@/lib/formatters';
 import { formatDayLabel, raceLabel, splitGrade } from '@/lib/races';
-import type { BetRecordBulkIn, BetRecordOut, EdgeDay, EntrySummary, RaceSummary } from '@/types/api';
+import type { BetRecordBulkIn, EdgeDay, EntrySummary, RaceSummary } from '@/types/api';
 
 export interface RecordTarget {
   date: string;
@@ -85,8 +83,8 @@ export function BetRecorder({ target, onClose }: { target: RecordTarget; onClose
 
   const client = useQueryClient();
   const racesQuery = useRacesByDate(date);
-  const edgeQuery = useEdgeDay(date);
-  const betsQuery = useBetList();
+  // 記録するときに、購入候補と同じ馬券かどうかを判定するために読んでおく
+  useEdgeDay(date);
   const create = useCreateBetsBulk();
   const races = useMemo(() => racesQuery.data?.races ?? [], [racesQuery.data]);
   const race = races.find((r) => r.race_id === raceId) ?? races[0];
@@ -177,8 +175,6 @@ export function BetRecorder({ target, onClose }: { target: RecordTarget; onClose
             edit={(change) => edit(race, change)}
             tab={tab}
             setTab={setTab}
-            candidates={candidatesFor(race.race_id, [edgeQuery.data])}
-            bets={(betsQuery.data?.items ?? []).filter((b) => b.race_id === race.race_id)}
           />
         ) : racesQuery.isPending ? (
           <Skeleton className="m-6 h-64" />
@@ -322,15 +318,11 @@ function RaceForm({
   edit,
   tab,
   setTab,
-  candidates,
-  bets,
 }: {
   draft: Draft;
   edit: (change: (d: Draft) => Draft) => void;
   tab: TabKey;
   setTab: (tab: TabKey) => void;
-  candidates: Candidate[];
-  bets: BetRecordOut[];
 }) {
   const { race, slip } = draft;
   const detail = useRaceDetail(race.race_id);
@@ -347,23 +339,6 @@ function RaceForm({
       <h3 className="text-sm font-bold">
         {raceLabel(race)} <span className="font-normal text-muted-foreground">{label}</span>
       </h3>
-      {bets.length > 0 && (
-        <p className="text-2xs text-muted-foreground">
-          記録済み: {bets.slice(0, 8).map((b) => keyOf(b.bet_type, b.combo)).join('、')}
-          {bets.length > 8 && ` ほか${bets.length - 8}点`}
-        </p>
-      )}
-      {candidates.length > 0 && (
-        <div role="group" aria-label="購入候補" className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-2xs text-muted-foreground">購入候補</span>
-          {candidates.map((c) => (
-            <Chip key={keyOf(c.type, c.combo)} on={hasCandidate(draft, c)} onClick={() => edit((d) => toggleCandidate(d, c))}>
-              {keyOf(c.type, c.combo)}
-              <span className="ml-1 font-normal">期待値 {formatRatio(c.ev)}・{formatYen(c.stake)}</span>
-            </Chip>
-          ))}
-        </div>
-      )}
       <div role="group" aria-label="券種" className="-mx-4 flex shrink-0 gap-1 overflow-x-auto px-4 py-1 sm:mx-0 sm:px-0">
         {TABS.map((t) => {
           const n = pointsOf(lines.filter((l) => t.types.includes(l.type)));
@@ -389,7 +364,7 @@ function RaceForm({
       ) : horses.length === 0 ? (
         <p className="text-sm text-muted-foreground">枠順がまだ決まっていないため、馬番を選べません。</p>
       ) : (
-        <HorseTable horses={horses} types={types} slip={slip} setSlip={setSlip} candidates={candidates} />
+        <HorseTable horses={horses} types={types} slip={slip} setSlip={setSlip} />
       )}
       {types.map((t) => hintOf(slip, t)).filter(Boolean).map((hint) => (
         <p key={hint} className="text-xs text-warning">{hint}</p>
@@ -406,13 +381,11 @@ function HorseTable({
   types,
   slip,
   setSlip,
-  candidates,
 }: {
   horses: Horse[];
   types: SlipType[];
   slip: Slip;
   setSlip: (update: (now: Slip) => Slip) => void;
-  candidates: Candidate[];
 }) {
   const columns = types.flatMap((type) =>
     columnsOf(type, selectionOf(slip, type).method).map((label, index) => ({
@@ -449,7 +422,6 @@ function HorseTable({
       </div>
       {horses.map((h) => {
         const no = h.post_position;
-        const picks = candidates.filter((c) => c.combo === String(no));
         return (
           <div key={no} role="row" className="grid items-center gap-x-2 border-b border-border py-1" style={grid}>
             <Umaban n={no} runners={horses.length} />
@@ -457,9 +429,6 @@ function HorseTable({
               <span className="block truncate text-sm">{h.horse_name}</span>
               <span className="block truncate text-2xs text-muted-foreground">
                 {h.odds_win != null && `単勝 ${formatOdds(h.odds_win)}倍`}
-                {picks.length > 0 && (
-                  <span className="ml-2 font-bold text-primary">候補（{picks.map((c) => c.type).join('・')}）</span>
-                )}
               </span>
             </span>
             {columns.map((c) => {

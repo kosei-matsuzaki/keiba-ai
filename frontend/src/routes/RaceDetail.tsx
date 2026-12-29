@@ -7,7 +7,7 @@ import { BetRecorder } from '@/components/BetRecorder';
 import { Combo } from '@/components/Combo';
 import { EdgeBoard } from '@/components/EdgeBoard';
 import { EmptyState } from '@/components/EmptyState';
-import { Fold } from '@/components/Fold';
+import { Fold, FoldList } from '@/components/Fold';
 import { GradeTag } from '@/components/GradeTag';
 import { IpatLink } from '@/components/IpatLink';
 import { PageHeader } from '@/components/PageHeader';
@@ -142,14 +142,14 @@ export function RaceDetail() {
         <EmptyState message="出馬表はまだありません" description="枠順が決まると、自動で表示します。" />
       ) : (
         <>
-          <div>
+          <FoldList>
             <Advice edge={edge} date={race.date} started={started} now={now} isPending={edgeQuery.isPending} />
             {bets.length > 0 && (
               <Fold title="購入した馬券" meta={`${bets.length}点`} aside={<SumColumns sum={sumOf(bets)} />}>
-                <BetLog races={groupByRace(bets)} onAdd={() => setRecording(true)} />
+                <BetLog races={groupByRace(bets)} onAdd={() => setRecording(true)} bare />
               </Fold>
             )}
-          </div>
+          </FoldList>
           <EdgeBoard entries={race.entries} edge={edge} raceDate={race.date} />
           {(race.payouts?.length ?? 0) > 0 && <Payouts payouts={race.payouts ?? []} runners={race.entries.length} />}
         </>
@@ -198,16 +198,16 @@ function Advice({
   const old = !started && edge.odds_at != null && minutesSince(edge.odds_at, now) >= OLD_MINUTES;
   return (
     <Fold title={title} meta={<PickTotal edge={edge} race={{ date }} />} aside={<PickResult races={[edge]} />}>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col">
         {picks.length > 0 && <PickList picks={picks} />}
         {combos.length > 0 && (
           <>
-            <h4 className="text-sm font-bold">連系（試験中）</h4>
+            <h4 className={cn('pb-2 text-sm font-bold', picks.length > 0 && 'border-t border-border pt-4')}>連系（試験中）</h4>
             <ComboList combos={combos} runners={edge.runners.length} />
           </>
         )}
         {note && (
-          <p className={cn('text-2xs', old ? 'text-warning' : 'text-muted-foreground')}>
+          <p className={cn('border-t border-border py-3 text-2xs', old ? 'text-warning' : 'text-muted-foreground')}>
             {at && !started && `${at} 時点の`}
             {note}
           </p>

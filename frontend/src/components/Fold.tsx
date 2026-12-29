@@ -12,34 +12,43 @@ interface FoldProps {
   /** 開閉を呼び出し側で管理するときに渡す。渡さなければ、畳んだ状態から始める。 */
   open?: boolean;
   onToggle?: () => void;
-  /** 開いたときの中身。無ければ、開けない行になる。 */
+  /** 開いたときの中身。行ごとに上下 12px の余白を持たせる。無ければ、開けない行になる。 */
   children?: ReactNode;
 }
 
-const ROW = 'flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-left';
+const ROW = 'flex min-h-14 w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-left';
 
-/** 押すと中身が開く 1 行。縦に並べると、罫線で区切られた一覧になる。 */
+/** 開く行を縦に並べる 1 枚の面。見出し、開いた中身、画面のほかの表の左端がそろう。 */
+export function FoldList({ children }: { children: ReactNode }) {
+  return <div className="divide-y divide-border rounded-sm bg-card">{children}</div>;
+}
+
+/** 押すと中身が開く 1 行。`FoldList` の中に並べる。 */
 export function Fold({ title, meta, aside, open, onToggle, children }: FoldProps) {
   const [own, setOwn] = useState(false);
   const shown = open ?? own;
   const foldable = children != null;
   const row = (
     <>
-      <span className={cn('flex flex-1 items-center gap-2 text-sm', !foldable && 'pl-6')}>
-        {foldable && (
-          <ChevronDown
-            className={cn('h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none', !shown && '-rotate-90')}
-            aria-hidden="true"
-          />
-        )}
-        <span className="shrink-0 whitespace-nowrap font-bold">{title}</span>
-        {meta && <span className="min-w-32 text-xs text-muted-foreground">{meta}</span>}
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+        <span className="whitespace-nowrap font-bold">{title}</span>
+        {meta && <span className="text-xs text-muted-foreground">{meta}</span>}
       </span>
-      {aside}
+      {/* 狭い画面では、金額を見出しの下の段に置く */}
+      {aside && <span className="order-last basis-full sm:order-none sm:basis-auto">{aside}</span>}
+      <ChevronDown
+        className={cn(
+          'h-4 w-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none',
+          shown && 'rotate-180',
+          // 開けない行でも場所を空け、上下の行と金額の右端をそろえる
+          !foldable && 'invisible'
+        )}
+        aria-hidden="true"
+      />
     </>
   );
   return (
-    <div className="border-b border-border first:border-t">
+    <div>
       <h3>
         {foldable ? (
           <button
@@ -57,7 +66,7 @@ export function Fold({ title, meta, aside, open, onToggle, children }: FoldProps
           <span className={ROW}>{row}</span>
         )}
       </h3>
-      {foldable && shown && <div className="pb-4 sm:pl-6">{children}</div>}
+      {foldable && shown && <div className="px-4 pb-1">{children}</div>}
     </div>
   );
 }

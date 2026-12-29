@@ -8,7 +8,7 @@ import { Totals } from '@/components/analysis/Totals';
 import { BetLog, SumColumns } from '@/components/BetLog';
 import { BetRecorder, type RecordTarget } from '@/components/BetRecorder';
 import { EmptyState } from '@/components/EmptyState';
-import { Fold } from '@/components/Fold';
+import { Fold, FoldList } from '@/components/Fold';
 import { PageHeader } from '@/components/PageHeader';
 import { RecordButton } from '@/components/RecordButton';
 import { SectionHeading } from '@/components/SectionHeading';
@@ -168,7 +168,7 @@ function Days({ bets, onRecord }: { bets: BetRecordOut[]; onRecord: (target: Rec
 
   return (
     <>
-      <div>
+      <FoldList>
         {days.slice(0, limit).map(({ date, sum, races }, i) => (
           <Fold
             key={date}
@@ -183,10 +183,10 @@ function Days({ bets, onRecord }: { bets: BetRecordOut[]; onRecord: (target: Rec
             meta={`${races.length}レース・${sum.points}点`}
             aside={<SumColumns sum={sum} />}
           >
-            <BetLog races={races} onAdd={(race) => onRecord({ date, raceId: race.raceId })} className="lg:grid-cols-2" />
+            <BetLog races={races} onAdd={(race) => onRecord({ date, raceId: race.raceId })} split />
           </Fold>
         ))}
-      </div>
+      </FoldList>
       {days.length > limit && (
         <Button variant="outline" className="self-center" onClick={() => setLimit(limit + DAYS)}>
           以前の {Math.min(DAYS, days.length - limit)}日分を表示
