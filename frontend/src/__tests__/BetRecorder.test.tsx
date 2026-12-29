@@ -56,23 +56,33 @@ beforeEach(() => {
   vi.mocked(deleteBets).mockResolvedValue(undefined as never);
 });
 
+const add = () => userEvent.click(button('追加する'));
+const list = () => within(screen.getByRole('list', { name: '記録する馬券' }));
+/** 一覧の馬券。 */
+const items = () => list().getAllByRole('button').map((b) => b.getAttribute('aria-label')).filter((x) => !x!.endsWith('を削除'));
+
 describe('購入の記録', () => {
-  it('1 レースの単勝と複勝を、券種ごとの金額で 1 回で記録する', async () => {
+  it('馬と金額を選んで一覧に追加し、最後に 1 回で記録する', async () => {
     const user = await open();
+    expect(button('追加する')).toBeDisabled();
     expect(button('記録する')).toBeDisabled();
     await user.click(button('2番 馬2 単勝'));
     await user.click(button('2番 馬2 複勝'));
     await user.click(button('3番 馬3 複勝'));
-    const stake = screen.getByLabelText('中山8R 複勝の1点の金額');
+    const stake = screen.getByLabelText('1点の金額');
     await user.clear(stake);
-    // 欄を離れずに記録しても、入力した金額 (100 円単位) で送る
+    // 欄を離れずに追加しても、入力した金額 (100 円単位) にする
     await user.type(stake, '480');
+    await add();
+    expect(items()).toEqual(['中山8R 単勝 2 1点 各500円', '中山8R 複勝 2,3 2点 各500円']);
+    // 追加した馬の選択は残さない
+    expect(button('2番 馬2 単勝')).toHaveAttribute('aria-pressed', 'false');
     await user.click(button('記録する'));
     expect(sent()).toEqual([
       {
         race_id: races[0].race_id,
         points: [
-          { bet_type: '単勝', combo: '2', stake: 100, source: 'recommendation' },
+          { bet_type: '単勝', combo: '2', stake: 500, source: 'recommendation' },
           { bet_type: '複勝', combo: '2', stake: 500, source: 'manual' },
           { bet_type: '複勝', combo: '3', stake: 500, source: 'manual' },
         ],
@@ -81,17 +91,18 @@ describe('購入の記録', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('レースを移っても選んだ馬券は残り、まとめて記録する', async () => {
+  it('レースを移っても一覧は残り、まとめて記録する', async () => {
     const user = await open();
     await user.click(button('1番 馬1 複勝'));
-    await user.click(button('中山8R 複勝の1点の金額を増やす'));
+    await user.click(button('1点の金額を増やす'));
+    await add();
     await user.click(button(/^中山9R/));
     await user.click(await screen.findByRole('button', { name: '4番 馬4 複勝' }));
     // 1 点の金額は、次のレースにも引き継ぐ
-    expect(screen.getByLabelText('中山9R 複勝の1点の金額')).toHaveValue('200');
-    expect(screen.getByLabelText('中山8R 複勝の1点の金額')).toHaveValue('200');
-    // 前のレースに戻って選び直せる
-    await user.click(button('中山8R の選択に戻る'));
+    await add();
+    expect(items()).toEqual(['中山9R 複勝 4 1点 各200円', '中山8R 複勝 1 1点 各200円']);
+    // 前のレースの馬券を押すと、そのレースに戻って選び直せる
+    await user.click(button('中山8R 複勝 1 1点 各200円'));
     expect(await screen.findByRole('button', { name: '1番 馬1 複勝' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(button('記録する'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -105,16 +116,13 @@ describe('購入の記録', () => {
     vi.mocked(createBetsBulk).mockResolvedValueOnce({ total: 1, items: [] }).mockRejectedValueOnce(new Error('500'));
     const user = await open();
     await user.click(button('1番 馬1 単勝'));
+    await add();
     await user.click(button(/^中山9R/));
     await user.click(await screen.findByRole('button', { name: '4番 馬4 単勝' }));
+    await add();
     await user.click(button('記録する'));
     await waitFor(() => expect(button('記録する')).toBeEnabled());
     const [first, second] = sent().map((b) => b.race_id);
-    expect(new Set([first, second]).size).toBe(2);
-    const list = within(screen.getByRole('list', { name: '記録する馬券' }));
-    expect(list.getAllByLabelText(/の1点の金額$/)).toHaveLength(1);
-    expect(onClose).not.toHaveBeenCalled();
-    // もう一度押すと、残ったレースのみを送る
     await user.click(button('記録する'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(sent().map((b) => b.race_id)).toEqual([first, second, second]);
@@ -124,14 +132,26 @@ describe('購入の記録', () => {
     const user = await open();
     await user.click(button('1番 馬1 単勝'));
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('alert')).toHaveTextContent('まだ記録していない馬券が 1点あります。');
+    expect(screen.getByRole('alert')).toHaveTextContent('まだ記録していない馬券があります。');
     expect(onClose).not.toHaveBeenCalled();
     await user.click(button('入力に戻る'));
-    expect(button('記録する')).toBeEnabled();
-    await user.keyboard('{Escape}');
+    await add();
+    await user.click(button('キャンセル'));
     await user.click(button('記録せずに閉じる'));
     expect(onClose).toHaveBeenCalled();
     expect(sent()).toEqual([]);
+  });
+
+  it('選んだまま追加していない馬券があるときは、記録する前に確認する', async () => {
+    const user = await open();
+    await user.click(button('1番 馬1 単勝'));
+    await add();
+    await user.click(button('2番 馬2 単勝'));
+    await user.click(button('記録する'));
+    expect(screen.getByRole('alert')).toHaveTextContent('追加していない馬券があります。');
+    expect(sent()).toEqual([]);
+    await user.click(button('このまま記録する'));
+    expect(sent()[0].points.map((p) => p.combo)).toEqual(['1']);
   });
 
   it('開催日はカレンダーから選び、Esc ではカレンダーのみを閉じる', async () => {
@@ -153,15 +173,11 @@ describe('購入の記録', () => {
         candidates: [{ type: '単勝', combo: '2', ev: 1.2, stake: 300 }, { type: '三連複', combo: '1-2-4', ev: 1.3, stake: 200 }],
       },
     });
-    expect(button('2番 馬2 単勝')).toHaveAttribute('aria-pressed', 'true');
-    // 候補のほかに選んだ馬の金額は、候補とは別に決める
-    await user.click(button('3番 馬3 単勝'));
-    expect(screen.getByLabelText('中山8R 単勝 2の1点の金額')).toHaveValue('300');
-    expect(screen.getByLabelText('中山8R 単勝の1点の金額')).toHaveValue('100');
-    await user.click(button('中山8R 単勝を取り消す'));
-    expect(button('3番 馬3 単勝')).toHaveAttribute('aria-pressed', 'false');
-    await user.click(button('2番 馬2 単勝'));
-    await user.click(button('中山8R 三連複 1-2-4の1点の金額を増やす'));
+    expect(items()).toEqual(['中山8R 単勝 2 1点 各300円', '中山8R 三連複 1-2-4 1点 各200円']);
+    await user.click(button('中山8R 単勝 2を削除'));
+    await user.click(button('中山8R 三連複 1-2-4 1点 各200円'));
+    await user.click(button('1点の金額を増やす'));
+    await user.click(button('変更する'));
     await user.click(button('記録する'));
     expect(sent()[0].points).toEqual([{ bet_type: '三連複', combo: '1-2-4', stake: 300, source: 'recommendation' }]);
   });
@@ -183,35 +199,48 @@ describe('購入の記録', () => {
     await user.click(button('1番 馬1 選択'));
     expect(screen.getByText('2頭以上選ぶと、買い目ができます。')).toBeInTheDocument();
     await user.click(button('選択の馬をすべて選ぶ'));
+    await add();
     await user.click(button('記録する'));
     expect(sent()[0].points.map((p) => p.combo)).toEqual(['1-2', '1-3', '1-4', '2-3', '2-4', '3-4']);
   });
 
-  it('同じ券種で、別の買い目を続けて選び、金額を分けて 1 回で記録する', async () => {
+  it('同じ券種で続けて追加し、一覧から選んで変更できる', async () => {
     const user = await open();
     await user.click(button('馬連'));
-    expect(screen.queryByRole('button', { name: '別の馬連を追加' })).toBeNull();
     await user.click(button('1番 馬1 1頭目'));
     await user.click(button('2番 馬2 2頭目'));
-    await user.click(button('別の馬連を追加'));
+    await add();
     expect(button('1番 馬1 1頭目')).toHaveAttribute('aria-pressed', 'false');
     await user.click(button('3番 馬3 1頭目'));
     await user.click(button('4番 馬4 2頭目'));
-    await user.click(button('中山8R 馬連 3-4の1点の金額を増やす'));
-    // 一覧の行を押すと、その買い目を選び直せる
-    await user.click(button('中山8R 馬連 1-2を選び直す'));
+    await add();
+    // 一覧の馬券を押すと、その馬が選ばれ、ボタンが「変更する」になる
+    await user.click(button('中山8R 馬連 1-2 1点 各100円'));
+    expect(button('中山8R 馬連 1-2 1点 各100円')).toHaveAttribute('aria-pressed', 'true');
     expect(button('1番 馬1 1頭目')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('変更する')).toBeDisabled();
+    await user.click(button('3番 馬3 2頭目'));
+    await user.click(button('1点の金額を増やす'));
+    await user.click(button('変更する'));
+    expect(items()).toEqual(['中山8R 馬連 1 - 2,3 2点 各200円', '中山8R 馬連 3-4 1点 各100円']);
+    expect(button('追加する')).toBeInTheDocument();
+    // 変更中に券種を押すと、新しい馬券を選び始める
+    await user.click(button('中山8R 馬連 3-4 1点 各100円'));
+    await user.click(button('馬連'));
+    expect(button('3番 馬3 1頭目')).toHaveAttribute('aria-pressed', 'false');
+    expect(button('追加する')).toBeInTheDocument();
     await user.click(button('記録する'));
-    expect(sent()[0].points.map((p) => [p.combo, p.stake])).toEqual([['1-2', 100], ['3-4', 200]]);
+    expect(sent()[0].points.map((p) => [p.combo, p.stake])).toEqual([['1-2', 200], ['1-3', 200], ['3-4', 100]]);
   });
 
-  it('記録に失敗したら、選択を残したまま開いておく', async () => {
+  it('記録に失敗したら、一覧を残したまま開いておく', async () => {
     vi.mocked(createBetsBulk).mockRejectedValue(new Error('500'));
     const user = await open();
     await user.click(button('1番 馬1 単勝'));
+    await add();
     await user.click(button('記録する'));
     await waitFor(() => expect(button('記録する')).toBeEnabled());
-    expect(button('1番 馬1 単勝')).toHaveAttribute('aria-pressed', 'true');
+    expect(items()).toEqual(['中山8R 単勝 1 1点 各100円']);
     expect(onClose).not.toHaveBeenCalled();
   });
 });
@@ -228,16 +257,19 @@ describe('購入した馬券の編集', () => {
     return open({ edit: true });
   };
 
-  it('いまの馬券を選んだ状態で開き、変えた分だけを置き換える', async () => {
+  it('いまの馬券を一覧に入れて開き、変えた分だけを置き換える', async () => {
     const user = await edit();
     expect(screen.getByRole('dialog', { name: '購入した馬券を編集' })).toBeInTheDocument();
     // 編集中にほかのレースへは移らない
     expect(screen.queryByRole('button', { name: /^中山9R/ })).toBeNull();
-    expect(button('2番 馬2 単勝')).toHaveAttribute('aria-pressed', 'true');
-    expect(button('3番 馬3 複勝')).toHaveAttribute('aria-pressed', 'true');
+    expect(items()).toEqual(['中山8R 単勝 2 1点 各300円', '中山8R 複勝 3 1点 各200円']);
+    expect(button('2番 馬2 単勝')).toHaveAttribute('aria-pressed', 'false');
     expect(button('保存する')).toBeDisabled();
-    await user.click(button('中山8R 単勝の1点の金額を増やす'));
+    await user.click(button('中山8R 単勝 2 1点 各300円'));
+    await user.click(button('1点の金額を増やす'));
+    await user.click(button('変更する'));
     await user.click(button('4番 馬4 複勝'));
+    await add();
     await user.click(button('保存する'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(sent()).toEqual([{
@@ -245,15 +277,15 @@ describe('購入した馬券の編集', () => {
       replace_ids: [bets[0].id],
       points: [
         { bet_type: '単勝', combo: '2', stake: 400, source: 'recommendation' },
-        { bet_type: '複勝', combo: '4', stake: 200, source: 'manual' },
+        { bet_type: '複勝', combo: '4', stake: 100, source: 'manual' },
       ],
     }]);
   });
 
-  it('買い目をすべて取り消すと、削除のボタンに変わる', async () => {
+  it('馬券をすべて一覧から消すと、削除のボタンに変わる', async () => {
     const user = await edit();
-    await user.click(button('中山8R 単勝を取り消す'));
-    await user.click(button('中山8R 複勝を取り消す'));
+    await user.click(button('中山8R 単勝 2を削除'));
+    await user.click(button('中山8R 複勝 3を削除'));
     await user.click(button('2点を削除'));
     await waitFor(() => expect(deleteBets).toHaveBeenCalledWith([bets[0].id, bets[1].id]));
     expect(createBetsBulk).not.toHaveBeenCalled();
@@ -261,11 +293,14 @@ describe('購入した馬券の編集', () => {
 
   it('変更を保存していないときだけ、閉じる前に確認する', async () => {
     const user = await edit();
-    await user.click(button('2番 馬2 単勝'));
+    await user.click(button('中山8R 単勝 2を削除'));
     await user.click(button('キャンセル'));
     expect(screen.getByRole('alert')).toHaveTextContent('変更を保存していません。');
     await user.click(button('編集に戻る'));
     await user.click(button('2番 馬2 単勝'));
+    await user.click(button('1点の金額を増やす'));
+    await user.click(button('1点の金額を増やす'));
+    await add();
     await user.click(button('キャンセル'));
     expect(onClose).toHaveBeenCalled();
   });

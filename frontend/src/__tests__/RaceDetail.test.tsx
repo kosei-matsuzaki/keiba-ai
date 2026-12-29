@@ -309,29 +309,31 @@ describe('RaceDetail — 購入候補と出馬表', () => {
 
   const advice = () => screen.findByRole('button', { name: /^おすすめの買い方/ });
 
-  it('単勝と複勝の予測、オッズ、期待値を 1 行に並べ、下の段に比べる値を示す', async () => {
+  it('単勝と複勝の予測、オッズ、期待値を 2 段に並べ、隣に比べる値を示す', async () => {
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
     renderRaceDetail();
-    await screen.findByRole('button', { name: '複勝の期待値' });
+    await screen.findByRole('combobox', { name: '並べ替え' });
     const [, a, b] = board().getAllByRole('row');
     expect(a).toHaveTextContent('テスト馬A');
     const cells = within(b).getAllByRole('cell').map((x) => x.textContent?.trim());
     expect(cells.slice(2)).toEqual([
       '2着',
-      '17.0%市場 16.0%', '5.0確定 8.0', '0.85',
-      '60.0%市場 50.0%', '1.5〜2.1確定 1.9〜2.8', '1.12',
+      '単勝', '17.0%', '16.0%', '5.0', '8.0', '0.85',
+      '複勝', '60.0%', '50.0%', '1.5〜2.1', '1.9〜2.8', '1.12',
     ]);
     // 確定した複勝オッズが届いていない馬
-    expect(a).toHaveTextContent('1.5〜2.1確定 —');
+    expect(a).toHaveTextContent('1.5〜2.1—');
   });
 
   it('券種を切り替えずに、どちらの列でも並べ替えられる', async () => {
     const user = userEvent.setup();
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
     renderRaceDetail();
-    await user.click(await screen.findByRole('button', { name: '複勝のAI' }));
+    await user.click(await screen.findByRole('combobox', { name: '並べ替え' }));
+    await user.click(screen.getByRole('option', { name: '複勝のAI' }));
     expect(board().getAllByRole('row')[1]).toHaveTextContent('テスト馬B');
-    await user.click(screen.getByRole('button', { name: '番' }));
+    await user.click(screen.getByRole('combobox', { name: '並べ替え' }));
+    await user.click(screen.getByRole('option', { name: '馬番' }));
     expect(board().getAllByRole('row')[1]).toHaveTextContent('テスト馬A');
   });
 
@@ -340,7 +342,7 @@ describe('RaceDetail — 購入候補と出馬表', () => {
       ...edge, runners: [edgeRunner({ post_position: 1, ev_win: 1.03 }), edge.runners[1]],
     });
     renderRaceDetail();
-    await screen.findByRole('button', { name: '複勝の期待値' });
+    await screen.findByRole('combobox', { name: '並べ替え' });
     expect(screen.queryByText('配分が50円未満のため、購入なし')).toBeNull();
     await userEvent.click(screen.getByText('テスト馬A'));
     expect(screen.getAllByText('配分が50円未満のため、購入なし')).toHaveLength(1);
@@ -417,7 +419,7 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     const user = userEvent.setup();
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
     renderRaceDetail();
-    await screen.findByRole('button', { name: '複勝の期待値' });
+    await screen.findByRole('combobox', { name: '並べ替え' });
     await user.click(screen.getByRole('button', { name: 'テスト馬B' }));
     // 1着は 16.0% → 17.0%。要因に示すのは 0.4 で、残りは「その他」
     expect(board().getByText('差 +1.0 ポイント')).toBeInTheDocument();
@@ -434,7 +436,7 @@ describe('RaceDetail — 購入候補と出馬表', () => {
       ...mockRace, entries: mockRace.entries.map((e) => ({ ...e, finish_position: null, odds_place: null })),
     });
     renderRaceDetail();
-    await screen.findByRole('button', { name: '複勝の期待値' });
+    await screen.findByRole('combobox', { name: '並べ替え' });
     expect(board().queryByText('確定')).not.toBeInTheDocument();
   });
 

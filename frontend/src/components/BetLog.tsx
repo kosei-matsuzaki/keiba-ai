@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Pencil } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 
 import { Combo } from '@/components/Combo';
 import { Umaban } from '@/components/Umaban';
@@ -12,7 +12,7 @@ import { formatSignedYen, formatYen } from '@/lib/formatters';
 import type { RaceBets, Sum } from '@/lib/ledger';
 import type { BetRecordOut } from '@/types/api';
 
-/** まとめられない買い目がこれより多ければ畳み、的中したものだけを見せる。 */
+/** まとめられない買い目がこれより多ければ畳む。 */
 const FOLD = 6;
 
 /** 1 日分の購入・払戻・収支。 */
@@ -64,11 +64,14 @@ export function BetLog({ races, onEdit }: BetLogProps) {
   );
 }
 
+const isHit = (b: BetRecordOut) => (b.payout ?? 0) > 0;
+
 /** 1 レースの、おおよその段数。 */
 const heightOf = (race: RaceBets) =>
   race.types.reduce((n, { type, bets }) => {
     const groups = groupsOf(type, bets);
-    return n + (groups ? groups.reduce((m, g) => m + g.formations.flat().length + (g.hits.length > 0 ? 1 : 0), 0) : 1);
+    const rows = groups ? groups.reduce((m, g) => m + g.formations.flat().length, 0) : 1;
+    return n + rows + (bets.some(isHit) ? 1 : 0);
   }, 2);
 
 /** 並び順を保ったまま、左右の高さの差が最も小さくなる位置で分ける。 */
@@ -127,14 +130,13 @@ function RaceItem({ race, onEdit, wide }: { race: RaceBets; onEdit: () => void; 
 
 /** 同じ金額で購入した馬券を、買い方の形にまとめる。1 つでもまとまらない金額があれば null。 */
 function groupsOf(type: string, bets: BetRecordOut[]) {
-  const groups: { stake: number; points: number; formations: Formation[]; hits: string[] }[] = [];
+  const groups: { stake: number; points: number; formations: Formation[] }[] = [];
   for (const stake of new Set(bets.map((b) => b.stake))) {
     const of = bets.filter((b) => b.stake === stake);
     const combos = of.map((b) => b.combo);
     const formations = formationsOf(type, combos);
     if (!formations) return null;
-    const hits = of.filter((b) => (b.payout ?? 0) > 0).map((b) => b.combo);
-    groups.push({ stake, points: of.length, formations, hits });
+    groups.push({ stake, points: of.length, formations });
   }
   return groups;
 }
@@ -168,8 +170,8 @@ function TypeRow({ type, bets, runners }: { type: string; bets: BetRecordOut[]; 
   const groups = useMemo(() => groupsOf(type, bets), [type, bets]);
   const formed = groups !== null;
   const folded = !formed && bets.length > FOLD && !unfolded;
-  const hits = bets.filter((b) => (b.payout ?? 0) > 0);
-  const shown = formed ? [] : folded ? hits : bets;
+  const hits = [...new Set(bets.filter(isHit).map((b) => b.combo))];
+  const shown = formed || folded ? [] : bets;
   const paid = bets.reduce((s, b) => s + (b.payout ?? 0), 0);
   const pending = bets.some((b) => b.settled_at === null);
   const same = bets.every((b) => b.stake === bets[0].stake);
@@ -180,21 +182,11 @@ function TypeRow({ type, bets, runners }: { type: string; bets: BetRecordOut[]; 
       <span className="text-sm font-bold leading-6">{type}</span>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         {formed &&
-          groups.map(({ stake, points, formations, hits: won }) => (
+          groups.map(({ stake, points, formations }) => (
             <div key={stake} className="flex w-full flex-col gap-1">
               {formations.map((rows, i) => (
                 <FormationRows key={i} rows={rows} runners={runners} />
               ))}
-              {won.length > 0 && (
-                <div className={FORM}>
-                  <span className="text-2xs font-bold leading-6 text-success">的中</span>
-                  <span className="flex flex-wrap gap-x-3 gap-y-1">
-                    {won.map((combo) => (
-                      <Combo key={combo} type={type} combo={combo} runners={runners} />
-                    ))}
-                  </span>
-                </div>
-              )}
               {!same && (
                 <span className="text-2xs text-muted-foreground">
                   {points}点 各{formatYen(stake)}
@@ -202,36 +194,26 @@ function TypeRow({ type, bets, runners }: { type: string; bets: BetRecordOut[]; 
               )}
             </div>
           ))}
-        {shown.map((b) => {
-          const hit = (b.payout ?? 0) > 0;
-          return (
-            <span
-              key={b.id}
-              // 的中した買い目があるときは、外れた買い目を薄くする
-              className={cn('inline-flex items-center', hits.length > 0 && b.settled_at !== null && !hit && 'opacity-40')}
-            >
-              <Combo type={type} combo={b.combo} runners={runners} />
-              {!same && <span className="ml-1 text-2xs text-muted-foreground">{formatYen(b.stake)}</span>}
-              {hit && (
-                <span
-                  role="img"
-                  aria-label="的中"
-                  className="ml-1 flex h-4 w-4 items-center justify-center rounded-full bg-success text-background"
-                >
-                  <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
-                </span>
-              )}
-            </span>
-          );
-        })}
+        {shown.map((b) => (
+          <span key={b.id} className="inline-flex items-center">
+            <Combo type={type} combo={b.combo} runners={runners} />
+            {!same && <span className="ml-1 text-2xs text-muted-foreground">{formatYen(b.stake)}</span>}
+          </span>
+        ))}
         {!formed && bets.length > FOLD && (
-          <button
-            type="button"
-            onClick={() => setUnfolded(!unfolded)}
-            className="rounded-sm text-2xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-          >
-            {unfolded ? '買い目を畳む' : hits.length ? `ほか${bets.length - hits.length}点を表示` : '買い目を表示'}
-          </button>
+          <Button variant="outline" size="sm" className="px-2" onClick={() => setUnfolded(!unfolded)}>
+            {unfolded ? '買い目を畳む' : '買い目を表示'}
+          </Button>
+        )}
+        {hits.length > 0 && (
+          <div className={cn(FORM, 'w-full')}>
+            <span className="text-2xs font-bold leading-6 text-success">的中</span>
+            <span className="flex flex-wrap gap-x-3 gap-y-1">
+              {hits.map((combo) => (
+                <Combo key={combo} type={type} combo={combo} runners={runners} />
+              ))}
+            </span>
+          </div>
         )}
       </div>
       <span className="flex flex-col items-end whitespace-nowrap sm:flex-row sm:gap-3">

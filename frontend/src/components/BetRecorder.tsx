@@ -1,6 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Minus, Plus } from 'lucide-react';
+import { Check, Minus, Plus, X } from 'lucide-react';
 
 import { RaceDayPopover } from '@/components/RaceDayPopover';
 import { RacePicker } from '@/components/RacePicker';
@@ -17,10 +17,10 @@ import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { useRacesByDate } from '@/hooks/useRacesByDate';
 import { useUpdateBets } from '@/hooks/useUpdateBets';
 import {
-  activate,
+  addPending,
   changesOf,
-  clearLine,
   columnsOf,
+  combosOf,
   draftOf,
   draftWith,
   emptyDraft,
@@ -31,22 +31,19 @@ import {
   methodsOf,
   pickedOf,
   pointsOf,
+  removeItem,
+  replaceItem,
   selectionOf,
   SLIP_TYPES,
-  slipOf,
-  splitLine,
   toggleHorse,
   totalOf,
   UNIT,
   withColumn,
   withMethod,
-  withSlip,
-  withStake,
   type Draft,
   type Line,
   type Slip,
   type SlipType,
-  type Stakes,
 } from '@/lib/betSlip';
 import { cn } from '@/lib/cn';
 import { candidatesOf, type Candidate } from '@/lib/edge';
@@ -79,6 +76,16 @@ const TABS: { key: TabKey; label: string; types: SlipType[] }[] = [
   { key: 'single', label: '単勝・複勝', types: ['単勝', '複勝'] },
   ...SLIP_TYPES.slice(2).map((type) => ({ key: type as TabKey, label: type, types: [type as SlipType] })),
 ];
+
+/** 一覧から選んだ、変更中の馬券。 */
+interface Editing {
+  raceId: string;
+  line: Line;
+  slip: Slip;
+  stake: number;
+  /** 選んでから、馬か金額を変えたか。 */
+  dirty: boolean;
+}
 
 /** 購入した馬券の記録と編集。どちらも、同じ画面で馬と金額を選ぶ。 */
 export function BetRecorder({ target, onClose }: { target: RecordTarget; onClose: () => void }) {
@@ -150,8 +157,9 @@ function Frame({
 /**
  * 馬券の選択。
  *
- * 選んだ馬券は、券種、レース、競馬場、開催日を切り替えても下の一覧に残り、最後に 1 回で記録する。
- * `saved` を渡すと、そのレースの記録を選んだ状態で始め、変えた分だけを保存する。
+ * 馬と金額を選んで一覧に追加し、最後に 1 回で記録する。一覧は、券種、レース、競馬場、開催日を切り替えても残る。
+ * 一覧の馬券を押すと、その内容を選び直して変更できる。
+ * `saved` を渡すと、そのレースの記録を一覧に入れた状態で始め、変えた分だけを保存する。
  */
 function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; saved?: Saved; onClose: () => void }) {
   // 編集している間に記録を読み直しても、始めたときの記録と比べる
@@ -165,14 +173,12 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
         ? [draftWith(target.preset.race, target.preset.candidates)]
         : []
   );
-  const [tab, setTab] = useState<TabKey>(() => {
-    const types = saved ? drafts.flatMap(linesOf).map((l) => l.type) : [];
-    return TABS.find((t) => t.types.some((type) => types.includes(type)))?.key ?? 'single';
-  });
-  // 最後に入力した 1 点の金額。次に選ぶレースに引き継ぐ
-  const [stakes, setStakes] = useState<Stakes>({});
+  const [tab, setTab] = useState<TabKey>('single');
+  const [editing, setEditing] = useState<Editing | null>(null);
+  // 券種ごとの、最後に入力した 1 点の金額。次に選ぶ馬券に引き継ぐ
+  const [stakes, setStakes] = useState<Partial<Record<TabKey, number>>>({});
   const [edited, setEdited] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  const [asking, setAsking] = useState<'leave' | 'left' | null>(null);
 
   const client = useQueryClient();
   const racesQuery = useRacesByDate(date);
@@ -189,7 +195,7 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
     setDrafts((now) =>
       now.some((d) => d.race.race_id === of.race_id)
         ? now.map((d) => (d.race.race_id === of.race_id ? change(d) : d))
-        : [...now, change(emptyDraft(of, stakes))]
+        : [...now, change(emptyDraft(of))]
     );
   }
 
@@ -201,18 +207,59 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
   };
 
   const isCurrent = (d: Draft) => d.race.race_id === race?.race_id;
-  // 選択中のレースを先頭に置く。ほかのレースの分が多くても、いま選んだ馬券が見える
+  const draft = drafts.find(isCurrent) ?? (race && emptyDraft(race));
+  const types = editing ? [editing.line.type] : TABS.find((t) => t.key === tab)!.types;
+  const slip = editing?.slip ?? draft?.pending ?? {};
+  const stake = editing?.stake ?? stakes[tab] ?? UNIT;
+  const picked = types.reduce((n, type) => n + combosOf(slip, type).length, 0);
+
+  function setSlip(change: (now: Slip) => Slip) {
+    if (editing) setEditing({ ...editing, slip: change(editing.slip), dirty: true });
+    else if (race) edit(race, (d) => ({ ...d, pending: change(d.pending) }));
+  }
+
+  function setStake(value: number) {
+    if (editing) setEditing({ ...editing, stake: value, dirty: editing.dirty || value !== editing.stake });
+    else setStakes((now) => ({ ...now, [tab]: value }));
+  }
+
+  /** 選んでいる馬券を一覧に追加する。一覧から選んだ馬券なら、その内容を変更する。 */
+  function put() {
+    if (!race) return;
+    if (editing) {
+      const { line, slip: next } = editing;
+      edit(race, (d) => replaceItem(d, line.id, selectionOf(next, line.type), stake));
+      setEditing(null);
+    } else edit(race, (d) => addPending(d, types, stake));
+  }
+
+  function select(of: RaceSummary, line: Line) {
+    if (editing?.raceId === of.race_id && editing.line.id === line.id) return setEditing(null);
+    setDate(of.date);
+    setRaceId(of.race_id);
+    setTab(TABS.find((t) => t.types.includes(line.type))!.key);
+    setEditing({ raceId: of.race_id, line, slip: { [line.type]: line.selection }, stake: line.stake, dirty: false });
+  }
+
+  function move(to: () => void) {
+    setEditing(null);
+    to();
+  }
+
+  // 選択中のレースを先頭に置く。ほかのレースの分が多くても、いま追加した馬券が見える
   const slips = drafts
-    .map((draft) => ({ draft, lines: linesOf(draft) }))
+    .map((d) => ({ draft: d, lines: linesOf(d) }))
     .filter((x) => x.lines.length > 0)
     .sort((a, b) => Number(isCurrent(b.draft)) - Number(isCurrent(a.draft)));
   const points = slips.reduce((n, x) => n + pointsOf(x.lines), 0);
   const total = slips.reduce((n, x) => n + totalOf(x.lines), 0);
   const over = slips.find((x) => pointsOf(x.lines) > MAX_POINTS);
   const changes = saved && changesOf(saved.bets, slips.flatMap((x) => x.lines));
+  // 選んだまま、一覧に追加も変更もしていない馬券があるか
+  const left = editing?.dirty || drafts.some((d) => SLIP_TYPES.some((type) => combosOf(d.pending, type).length > 0));
   const unsaved = changes ? changes.added.length + changes.removed.length > 0 : edited && points > 0;
 
-  const close = () => (unsaved ? setLeaving(true) : onClose());
+  const close = () => (unsaved || left ? setAsking('leave') : onClose());
 
   /** 購入候補と同じ馬券か。 */
   function knownOf(id: string) {
@@ -232,6 +279,7 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
   }
 
   function submit() {
+    setAsking(null);
     if (saved && changes) return save(saved, changes);
     const bodies = slips.map(({ draft, lines }): BetRecordBulkIn => {
       const id = draft.race.race_id;
@@ -271,13 +319,15 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
                     </span>
                   }
                   value={date}
-                  onChange={(d) => {
-                    setDate(d);
-                    setRaceId(null);
-                  }}
+                  onChange={(d) =>
+                    move(() => {
+                      setDate(d);
+                      setRaceId(null);
+                    })
+                  }
                 />
               ),
-              races: <RacePicker date={date} current={race?.race_id} onSelect={(r) => setRaceId(r.race_id)} />,
+              races: <RacePicker date={date} current={race?.race_id} onSelect={(r) => move(() => setRaceId(r.race_id))} />,
             }
       }
     >
@@ -285,10 +335,13 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
         <RaceForm
           // レースを移ったら、馬の一覧を先頭から表示する
           key={race.race_id}
-          draft={drafts.find((d) => d.race.race_id === race.race_id) ?? emptyDraft(race)}
-          edit={(change) => edit(race, change)}
+          race={race}
+          slip={slip}
+          setSlip={setSlip}
+          types={types}
           tab={tab}
-          setTab={setTab}
+          lineId={editing?.line.id}
+          setTab={(next) => move(() => setTab(next))}
         />
       ) : racesQuery.isPending ? (
         <Skeleton className="m-6 h-64" />
@@ -301,47 +354,59 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
       )}
 
       <div className="flex flex-col gap-3 border-t border-border-strong bg-background px-4 py-3 sm:px-6">
+        {race && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Stake label="1点の金額" value={stake} onChange={setStake} />
+            {/* 読み上げは、点数が変わったときだけ */}
+            <span className="text-xs text-muted-foreground" aria-live="polite">
+              {picked > 0 && `${formatCount(picked)}点`}
+            </span>
+            <Button
+              variant="outline"
+              className="ml-auto h-10 border-foreground"
+              disabled={picked === 0 || (editing != null && !editing.dirty) || busy}
+              onClick={put}
+            >
+              {editing ? '変更する' : '追加する'}
+            </Button>
+          </div>
+        )}
         {slips.length > 0 && (
           <ul
             aria-label="記録する馬券"
-            className={cn('flex max-h-56 flex-col gap-3 overflow-y-auto', busy && 'pointer-events-none opacity-50')}
+            className={cn('flex max-h-48 flex-col gap-3 overflow-y-auto', busy && 'pointer-events-none opacity-50')}
           >
-            {slips.map(({ draft, lines }) => (
+            {slips.map(({ draft: d, lines }) => (
               <SlipGroup
-                key={draft.race.race_id}
-                race={draft.race}
+                key={d.race.race_id}
+                race={d.race}
                 lines={lines}
-                current={isCurrent(draft)}
-                otherDay={draft.race.date !== date}
-                onOpen={() => {
-                  setDate(draft.race.date);
-                  setRaceId(draft.race.race_id);
+                otherDay={d.race.date !== date}
+                selected={editing?.raceId === d.race.race_id ? editing.line.id : null}
+                onSelect={(line) => select(d.race, line)}
+                onRemove={(line) => {
+                  if (editing?.raceId === d.race.race_id && editing.line.id === line.id) setEditing(null);
+                  edit(d.race, (now) => removeItem(now, line.id));
                 }}
-                onStake={(line, value) => {
-                  edit(draft.race, (d) => withStake(d, line, value));
-                  if (!line.own) setStakes((now) => ({ ...now, [line.type]: value }));
-                }}
-                onClear={(line) => edit(draft.race, (d) => clearLine(d, line))}
-                onSplit={(line) => edit(draft.race, (d) => splitLine(d, line))}
-                onSelect={({ type, group }) => {
-                  setTab(TABS.find((t) => t.types.includes(type))!.key);
-                  if (group != null) edit(draft.race, (d) => activate(d, type, group));
-                }}
-                selected={(line) => isCurrent(draft) && tab === line.type && draft.active[line.type] === line.group}
-                onAdd={(type) => edit(draft.race, (d) => activate(d, type))}
               />
             ))}
           </ul>
         )}
-        {leaving ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2">
+        {asking ? (
+          <div role="alert" className="flex flex-wrap items-center justify-end gap-2">
             <p className="mr-auto text-sm">
-              {saved ? '変更を保存していません。' : `まだ記録していない馬券が ${formatCount(points)}点あります。`}
+              {asking === 'left'
+                ? `${editing?.dirty ? '変更' : '追加'}していない馬券があります。`
+                : saved
+                  ? '変更を保存していません。'
+                  : 'まだ記録していない馬券があります。'}
             </p>
-            <Button variant="outline" className="h-10" onClick={onClose}>
-              {saved ? '保存せずに閉じる' : '記録せずに閉じる'}
+            <Button variant="outline" className="h-10" onClick={asking === 'left' ? submit : onClose}>
+              {asking === 'left' ? 'このまま' : ''}
+              {saved ? '保存' : '記録'}
+              {asking === 'left' ? 'する' : 'せずに閉じる'}
             </Button>
-            <Button className="h-10" onClick={() => setLeaving(false)}>
+            <Button className="h-10" onClick={() => setAsking(null)}>
               {saved ? '編集に戻る' : '入力に戻る'}
             </Button>
           </div>
@@ -366,7 +431,7 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
                 {changes?.removed.length}点を削除
               </Button>
             ) : (
-              <Button className="h-10" disabled={points === 0 || (saved && !unsaved) || over != null || busy} onClick={submit}>
+              <Button className="h-10" disabled={points === 0 || (saved && !unsaved) || over != null || busy} onClick={() => (left ? setAsking('left') : submit())}>
                 {saved ? '保存する' : '記録する'}
               </Button>
             )}
@@ -377,104 +442,68 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
   );
 }
 
-/** 記録する馬券の、1 レース分。レース名を押すと、そのレースに戻って選び直せる。 */
+/** 記録する馬券の、1 レース分。馬券を押すと、その内容を選び直せる。 */
 function SlipGroup({
   race,
   lines,
-  current,
   otherDay,
-  onOpen,
-  onStake,
-  onClear,
-  onSplit,
-  onSelect,
   selected,
-  onAdd,
+  onSelect,
+  onRemove,
 }: {
   race: RaceSummary;
   lines: Line[];
-  current: boolean;
   /** 選択中の開催日と違うレースには、日付を添える。 */
   otherDay: boolean;
-  onOpen: () => void;
-  onStake: (line: Line, value: number) => void;
-  onClear: (line: Line) => void;
-  onSplit: (line: Line) => void;
-  /** 馬の一覧に戻して選び直す。 */
+  /** 変更中の馬券。 */
+  selected: number | null;
   onSelect: (line: Line) => void;
-  selected: (line: Line) => boolean;
-  /** 同じ券種で、別の買い目を選び始める。 */
-  onAdd: (type: SlipType) => void;
+  onRemove: (line: Line) => void;
 }) {
   const name = raceLabel(race);
-  const active = lines.find(selected);
   return (
     <li>
-      <div className="flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
-        {current ? (
-          <span className="font-bold text-foreground">{name}</span>
-        ) : (
-          <button
-            type="button"
-            aria-label={`${name} の選択に戻る`}
-            onClick={onOpen}
-            className={cn('rounded-sm underline underline-offset-2 hover:text-foreground', FOCUS)}
-          >
-            {otherDay && `${formatDayLabel(race.date)} `}
-            {name}
-          </button>
-        )}
-        {active && (
-          <Button variant="outline" size="sm" className="ml-2 px-2" onClick={() => onAdd(active.type)}>
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            別の{active.type}を追加
-          </Button>
-        )}
-        <span className="ml-auto font-mono tabular-nums">{formatYen(totalOf(lines))}</span>
+      <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
+        <span className="font-bold text-foreground">
+          {otherDay && `${formatDayLabel(race.date)} `}
+          {name}
+        </span>
+        <span className="font-mono tabular-nums">{formatYen(totalOf(lines))}</span>
       </div>
       <ul className="mt-1 flex flex-col gap-1">
         {lines.map((line) => {
-          const { type, combos, stake, text, group, own } = line;
-          const label = `${name} ${own || group != null ? keyOf(type, text) : type}`;
+          const { id, type, combos, stake, text } = line;
+          const on = selected === id;
           return (
-            <li
-              key={group ?? (own ? keyOf(type, text) : type)}
-              className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2"
-            >
-              <span className="flex min-w-0 items-baseline gap-2">
-                <button
-                  type="button"
-                  aria-label={`${label}を選び直す`}
-                  aria-pressed={selected(line)}
-                  onClick={() => onSelect(line)}
-                  className={cn('grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-baseline rounded-sm text-left hover:underline', FOCUS)}
-                >
-                  <span className="text-sm font-bold">{type}</span>
-                  <span className={cn('break-words text-xs', selected(line) ? 'font-bold' : 'text-muted-foreground')}>
-                    {text}
-                    {combos.length > 1 && <>{'\u2002'}<span className="whitespace-nowrap">{formatCount(combos.length)}点</span></>}
-                  </span>
-                </button>
-                {group == null && combos.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`${label}の金額を馬ごとに決める`}
-                    onClick={() => onSplit(line)}
-                    className={cn('shrink-0 rounded-sm text-2xs text-muted-foreground underline underline-offset-2 hover:text-foreground', FOCUS)}
-                  >
-                    馬ごと
-                  </button>
+            <li key={id} className="flex gap-1">
+              <button
+                type="button"
+                aria-pressed={on}
+                aria-label={`${name} ${keyOf(type, text)} ${combos.length}点 各${stake}円`}
+                onClick={() => onSelect(line)}
+                className={cn(
+                  'grid min-h-10 min-w-0 flex-1 grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-sm border px-3 py-1 text-left text-xs transition-colors',
+                  FOCUS,
+                  on
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-border bg-card hover:border-border-strong'
                 )}
-              </span>
-              <Stake label={`${label}の1点の金額`} value={stake} onChange={(value) => onStake(line, value)} />
+              >
+                <span className="text-sm font-bold">{type}</span>
+                <span className="break-words font-mono text-sm">{text}</span>
+                <span className={cn('whitespace-nowrap', !on && 'text-muted-foreground')}>
+                  {combos.length > 1 && `${formatCount(combos.length)}点 各`}
+                  {formatYen(stake)}
+                </span>
+              </button>
               <Button
                 variant="ghost"
-                size="sm"
-                className="px-2"
-                aria-label={`${label}を取り消す`}
-                onClick={() => onClear(line)}
+                size="icon"
+                className="h-10 shrink-0"
+                aria-label={`${name} ${keyOf(type, text)}を削除`}
+                onClick={() => onRemove(line)}
               >
-                取消
+                <X className="h-4 w-4" aria-hidden="true" />
               </Button>
             </li>
           );
@@ -486,48 +515,53 @@ function SlipGroup({
 
 /** 選択中のレースの、券種と馬の選択。 */
 function RaceForm({
-  draft,
-  edit,
+  race,
+  slip,
+  setSlip,
+  types,
   tab,
+  lineId,
   setTab,
 }: {
-  draft: Draft;
-  edit: (change: (d: Draft) => Draft) => void;
+  race: RaceSummary;
+  slip: Slip;
+  setSlip: (change: (now: Slip) => Slip) => void;
+  /** 馬の一覧の列にする券種。 */
+  types: SlipType[];
   tab: TabKey;
+  /** 変更中の馬券。 */
+  lineId?: number;
   setTab: (tab: TabKey) => void;
 }) {
-  const { race } = draft;
-  const slip = slipOf(draft);
   const detail = useRaceDetail(race.race_id);
-  const lines = linesOf(draft);
-  const setSlip = (change: (now: Slip) => Slip) => edit((d) => withSlip(d, change));
-  const { types } = TABS.find((t) => t.key === tab)!;
   const horses = [...(detail.data?.entries ?? [])]
     .filter((e): e is Horse => e.post_position != null)
     .sort((a, b) => a.post_position - b.post_position);
   const { label } = splitGrade(race.name ?? '', race.race_class ?? '');
+  const methods = methodsOf(types[0]);
+  // 一覧から馬券を選んだら、券種と先頭の馬から表示する
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (lineId != null && body.current) body.current.scrollTop = 0;
+  }, [lineId]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 sm:px-6">
+    <div ref={body} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 sm:px-6">
       <h3 className="text-sm font-bold">
         {raceLabel(race)} <span className="font-normal text-muted-foreground">{label}</span>
       </h3>
       <div role="group" aria-label="券種" className="-mx-4 flex shrink-0 gap-1 overflow-x-auto px-4 py-1 sm:mx-0 sm:px-0">
-        {TABS.map((t) => {
-          const n = pointsOf(lines.filter((l) => t.types.includes(l.type)));
-          return (
-            <Chip key={t.key} on={tab === t.key} className="shrink-0 px-3" onClick={() => setTab(t.key)}>
-              {t.label}
-              {n > 0 && <span className="ml-1 font-mono">{n}点</span>}
-            </Chip>
-          );
-        })}
+        {TABS.map((t) => (
+          <Chip key={t.key} on={tab === t.key} className="shrink-0 px-3" onClick={() => setTab(t.key)}>
+            {t.label}
+          </Chip>
+        ))}
       </div>
-      {types.length === 1 && (
+      {methods.length > 1 && (
         <Segmented
           label="買い方"
           className="shrink-0 self-start"
-          options={methodsOf(types[0]).map((value) => ({ value, label: METHOD_LABEL[value] }))}
+          options={methods.map((value) => ({ value, label: METHOD_LABEL[value] }))}
           value={selectionOf(slip, types[0]).method}
           onChange={(m) => setSlip((now) => withMethod(now, types[0], m))}
         />
@@ -581,14 +615,15 @@ function HorseTable({
           return (
             <span key={`${c.type}${c.index}`} role="columnheader" className="text-center text-2xs">
               {c.label}
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="sm"
                 aria-label={`${c.label}の馬を${full ? 'すべて外す' : 'すべて選ぶ'}`}
                 onClick={() => setSlip((now) => withColumn(now, c.type, c.index, full ? [] : all))}
-                className={cn('mx-auto mt-1 block rounded-sm px-2 text-muted-foreground underline underline-offset-2 hover:text-foreground', FOCUS)}
+                className="mt-1 w-full px-0"
               >
                 {full ? '解除' : '全頭'}
-              </button>
+              </Button>
             </span>
           );
         })}

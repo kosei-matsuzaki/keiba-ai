@@ -38,7 +38,7 @@ const MEASURES: { key: Measure; label: string }[] = [
   { key: 'ev', label: '期待値' },
 ];
 
-/** 狭い画面での並べ替えの選択肢。広い画面では、列の見出しを押す。 */
+/** 並べ替えの選択肢。 */
 const SORTS: { key: SortKey; label: string }[] = [
   ...BET_ORDER.flatMap((bet) =>
     MEASURES.map((m) => ({ key: `${bet}-${m.key}` as const, label: `${BET_LABEL[bet]}の${m.label}` }))
@@ -48,18 +48,15 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 
 /**
- * 広い画面では 1 頭を 1 行にする。狭い画面では「馬名」「単勝」「複勝」の 3 段に分け、
- * 単勝と複勝の同じ列を上下にそろえる。どちらも横には送らない。
+ * 1 頭の単勝と複勝を 2 段にし、同じ列を上下にそろえる。広い画面では左に馬名、右に着順を置き、
+ * 狭い画面では馬名と着順を上の段に置く。どちらも横には送らない。
  */
 const NARROW = 'grid-cols-[1.75rem_minmax(0,1fr)_5.5rem_2.5rem] ';
 const COLS = {
   results:
-    NARROW + 'lg:grid-cols-[1.75rem_minmax(9rem,14rem)_minmax(8rem,1fr)_3.75rem_3.5rem_minmax(8rem,1fr)_5.25rem_3.5rem_2.5rem]',
-  before:
-    NARROW + 'lg:grid-cols-[1.75rem_minmax(9rem,14rem)_minmax(8rem,1fr)_3.75rem_3.5rem_minmax(8rem,1fr)_5.25rem_3.5rem]',
+    NARROW + 'lg:grid-cols-[1.75rem_minmax(9rem,15rem)_2rem_minmax(8rem,1fr)_3.5rem_3.5rem_5.5rem_5.5rem_3.5rem_3rem]',
+  before: NARROW + 'lg:grid-cols-[1.75rem_minmax(9rem,15rem)_2rem_minmax(8rem,1fr)_3.5rem_3.5rem_5.5rem_3.5rem]',
 };
-/** 単勝と複勝の 3 列ずつを、薄い面で区切る。狭い画面では面にせず、中の列をそのまま並べる。 */
-const BAND = 'contents lg:col-span-3 lg:grid lg:grid-cols-subgrid lg:items-center lg:self-stretch lg:bg-foreground/[0.09] lg:px-3';
 
 /** 予測が無いレースの列。馬番、馬名、単勝、人気 (と着順)。 */
 const PLAIN = {
@@ -77,8 +74,8 @@ interface EdgeBoardProps {
 /**
  * 出馬表。単勝 (1着) と複勝 (3着以内) の、AI の予測、オッズ、期待値を 1 つの表に並べる。
  *
- * 広い画面では、比べる相手を下の段に置く。AI の下は市場の予測、オッズの下は確定オッズとする。
- * 狭い画面では、市場の予測を帯の縦線だけで示し、確定オッズは行を開くと見せる。
+ * 広い画面では、AI の隣に市場の予測を、オッズの隣に確定オッズを並べる。狭い画面では、市場の予測を
+ * 帯の縦線だけで示し、確定オッズは行を開くと見せる。
  */
 export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
   const [sort, setSort] = useState<SortKey | null>(null);
@@ -109,7 +106,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
   }, [edge]);
 
   const hasResults = entries.some((e) => e.finish_position != null);
-  // 予測の計算に使った発走前のオッズの下に、確定オッズを並べる
+  // 予測の計算に使った発走前のオッズの隣に、確定オッズを並べる
   const showFinal = hasResults && edge != null;
   // 当日のオッズが届くまでは、まだ購入候補を選んでいない
   const eve = edge != null && isEve(edge, raceDate);
@@ -126,16 +123,11 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
     });
   }
 
-  const head = (label: string, k: SortKey, { name, sub, className }: { name?: string; sub?: string; className?: string } = {}) => (
-    <div
-      key={k}
-      role="columnheader"
-      aria-sort={key === k ? 'descending' : 'none'}
-      className={cn('text-right', className)}
-    >
+  /** 予測が無いレースの、押すと並べ替わる見出し。 */
+  const head = (label: string, k: SortKey, className?: string) => (
+    <div role="columnheader" aria-sort={key === k ? 'descending' : 'none'} className={cn('text-right', className)}>
       <button
         type="button"
-        aria-label={name}
         onClick={() => setSort(k)}
         className={cn(
           'whitespace-nowrap rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary',
@@ -144,14 +136,8 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       >
         {label}
       </button>
-      {sub && <span className="block whitespace-nowrap">{sub}</span>}
     </div>
   );
-  const subOf: Record<Measure, string | undefined> = {
-    ai: '市場',
-    odds: showFinal ? '確定' : undefined,
-    ev: undefined,
-  };
 
   return (
     <section className="flex flex-col gap-3">
@@ -162,7 +148,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
               <Legend />
               オッズ {edge.odds_at ? `${clockOf(edge.odds_at)} 時点` : edge.minutes_before == null ? '発走前' : `発走約${edge.minutes_before}分前`}
               <Select value={key} onValueChange={(k) => setSort(k as SortKey)}>
-                <SelectTrigger aria-label="並べ替え" className="w-auto gap-2 lg:hidden">
+                <SelectTrigger aria-label="並べ替え" className="w-auto gap-2">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -192,40 +178,31 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
               <span className="text-right">期待値</span>
             </div>
           )}
-          {edge && (
-            <div aria-hidden="true" className={cn(line, 'hidden text-xs font-bold text-foreground lg:grid')}>
-              <span className="col-span-2" />
-              <span className={cn(BAND, 'pt-2')}>
-                <span className="col-span-3 text-center">単勝（1着）</span>
-              </span>
-              <span className={cn(BAND, 'pt-2')}>
-                <span className="col-span-3 text-center">複勝（3着以内）</span>
-              </span>
+          {edge ? (
+            <div role="row" className={cn(line, 'hidden py-2 lg:grid')}>
+              {['番', '馬名', '', '', 'AI', '市場', 'オッズ', showFinal && '確定', '期待値', hasResults && '着順']
+                .filter((x) => x !== false)
+                .map((label, i) => (
+                  <div
+                    key={i}
+                    role={label ? 'columnheader' : 'presentation'}
+                    className={cn(i === 0 ? 'text-center' : i > 1 && 'text-right')}
+                  >
+                    {label}
+                  </div>
+                ))}
+            </div>
+          ) : (
+            <div role="row" className={cn(line, 'py-2')}>
+              {head('番', 'no', 'text-center')}
+              <div role="columnheader">馬名</div>
+              {hasResults && head('着順', 'finish', 'order-last')}
+              {head('単勝', 'win-odds')}
+              <div role="columnheader" className="text-right">
+                人気
+              </div>
             </div>
           )}
-          <div role="row" className={cn(line, 'items-start', edge ? 'hidden lg:grid' : 'py-2')}>
-            {head('番', 'no', { className: cn('text-center', edge && 'pt-1') })}
-            <div role="columnheader" className={cn(edge && 'pt-1')}>
-              馬名
-            </div>
-            {hasResults && head('着順', 'finish', { className: cn('order-last', edge && 'pt-1') })}
-            {edge ? (
-              BET_ORDER.map((bet) => (
-                <div key={bet} role="presentation" className={cn(BAND, 'pb-2 pt-1 lg:items-start')}>
-                  {MEASURES.map((m) =>
-                    head(m.label, `${bet}-${m.key}`, { name: `${BET_LABEL[bet]}の${m.label}`, sub: subOf[m.key] })
-                  )}
-                </div>
-              ))
-            ) : (
-              <>
-                {head('単勝', 'win-odds')}
-                <div role="columnheader" className="text-right">
-                  人気
-                </div>
-              </>
-            )}
-          </div>
         </div>
 
         {rows.map(({ entry, runner, rank }) => {
@@ -238,12 +215,12 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                 className={cn(
                   line,
                   'cursor-pointer gap-y-1 border-b border-border last:border-0 hover:bg-card-elevated',
-                  edge ? 'py-3 lg:py-0' : 'py-2',
+                  edge ? 'py-3 lg:py-2' : 'py-2',
                   picked && 'bg-primary/10 hover:bg-primary/15'
                 )}
                 onClick={() => toggle(entry.horse_id)}
               >
-                <div role="cell">
+                <div role="cell" className={cn(edge && 'lg:row-span-2')}>
                   <Umaban n={entry.post_position} runners={entries.length} />
                 </div>
                 <div
@@ -251,7 +228,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                   className={cn(
                     'min-w-0',
                     edge && runner && 'mb-1 lg:mb-0',
-                    edge && 'lg:py-2',
+                    edge && 'lg:row-span-2',
                     edge && (hasResults ? 'col-span-2 lg:col-span-1' : 'col-span-3 lg:col-span-1')
                   )}
                 >
@@ -288,7 +265,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                 {hasResults && (
                   <Num
                     className={cn(
-                      edge ? 'lg:order-last' : 'order-last',
+                      edge ? 'lg:col-start-10 lg:row-span-2 lg:row-start-1' : 'order-last',
                       (entry.finish_position ?? 99) <= 3 ? 'font-bold' : 'text-muted-foreground'
                     )}
                   >
@@ -357,7 +334,7 @@ const settledOdds = (entry: EntrySummary, bet: EdgeBet) =>
       ? placeRange({ place_low: entry.odds_place[0], place_high: entry.odds_place[1] })
       : '—';
 
-/** 1 頭の 1 券種分の、AI の予測、オッズ、期待値。狭い画面では、券種の名前から始まる 1 段になる。 */
+/** 1 頭の 1 券種分の、AI の予測、オッズ、期待値。券種の名前から始まる 1 段にする。 */
 function Bet({
   bet,
   runner,
@@ -370,42 +347,29 @@ function Bet({
   final: EntrySummary | null;
   max: number;
 }) {
-  if (!runner) return <div role="cell" className={cn(BAND, 'hidden')} />;
+  // 予測の無い馬も、広い画面では段の位置を空けておく
+  if (!runner) return <div role="cell" className={cn('hidden h-6 lg:block', final ? 'col-span-7' : 'col-span-6')} />;
   const v = viewOf(runner, bet);
   return (
-    <div role="presentation" className={BAND}>
-      <span aria-hidden="true" className="whitespace-nowrap text-center text-2xs text-muted-foreground lg:hidden">
+    <>
+      <div role="cell" className="whitespace-nowrap text-center text-2xs text-muted-foreground">
         {BET_LABEL[bet]}
-      </span>
-      <div role="cell" className="flex items-center justify-end gap-3">
+      </div>
+      <div role="cell" className="flex items-center justify-end gap-3 lg:contents">
         <Lane ai={v.ai} market={v.market} max={max} />
-        <span className="w-11 shrink-0 text-right font-mono text-sm tabular-nums">
-          <span className="font-bold">{formatPercent(v.ai)}</span>
-          <Sub label="市場">{formatPercent(v.market)}</Sub>
+        <span className="w-11 shrink-0 text-right font-mono text-sm font-bold tabular-nums lg:w-auto">
+          {formatPercent(v.ai)}
         </span>
       </div>
-      <Num>
-        <span className="whitespace-nowrap">{bet === 'win' ? formatOdds(runner.win_odds) : placeRange(runner)}</span>
-        {final && <Sub label="確定">{settledOdds(final, bet)}</Sub>}
-      </Num>
-      <Num>
-        <span className={cn(v.ev >= 1 ? 'font-bold text-primary' : 'text-muted-foreground')}>{formatRatio(v.ev)}</span>
-      </Num>
-    </div>
+      <Num className="hidden text-muted-foreground lg:block">{formatPercent(v.market)}</Num>
+      <Num className="whitespace-nowrap">{bet === 'win' ? formatOdds(runner.win_odds) : placeRange(runner)}</Num>
+      {final && <Num className="hidden whitespace-nowrap text-muted-foreground lg:block">{settledOdds(final, bet)}</Num>}
+      <Num className={cn(v.ev >= 1 ? 'font-bold text-primary' : 'text-muted-foreground')}>{formatRatio(v.ev)}</Num>
+    </>
   );
 }
 
-/** 列の下の段。見出しの下の段と対応するので、名前は読み上げだけに入れる。狭い画面では省く。 */
-function Sub({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <span className="hidden whitespace-nowrap text-2xs font-normal text-muted-foreground lg:block">
-      <span className="sr-only">{label} </span>
-      {children}
-    </span>
-  );
-}
-
-/** 帯の見方。帯を示す広い画面だけに出す。 */
+/** 帯の見方。広い画面だけに出す。 */
 function Legend() {
   const items = [
     { mark: 'h-3.5 w-0.5 bg-foreground', label: '市場' },

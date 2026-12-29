@@ -101,8 +101,8 @@ describe('収支', () => {
     await user.click(screen.getByRole('button', { name: '券種 すべて' }));
     await user.click(screen.getByRole('option', { name: '複勝' }));
     await user.click(screen.getByRole('button', { name: '中山11R の馬券を編集' }));
-    await user.click(await screen.findByRole('button', { name: '中山11R 単勝を取り消す' }));
-    await user.click(screen.getByRole('button', { name: '中山11R 複勝を取り消す' }));
+    await user.click(await screen.findByRole('button', { name: '中山11R 単勝 5を削除' }));
+    await user.click(screen.getByRole('button', { name: '中山11R 複勝 5,7を削除' }));
     await user.click(screen.getByRole('button', { name: '3点を削除' }));
     await waitFor(() => expect(deleteBets).toHaveBeenCalledWith(bets.slice(0, 3).map((b) => b.id)));
   });
@@ -122,15 +122,22 @@ describe('収支', () => {
     expect(screen.queryByRole('button', { name: /表示/ })).toBeNull();
   });
 
-  it('まとめられない買い目が多ければ、的中したものだけを見せる', async () => {
+  it('点数や券種によらず、的中した買い目は同じ行で示す', async () => {
+    show([betOf({ bet_type: '単勝', combo: '5', paid: 300 }), betOf({ bet_type: '単勝', combo: '7', paid: 0 })]);
+    const hits = (await screen.findByText('的中')).parentElement!;
+    expect(within(hits).getAllByRole('img').map((x) => x.getAttribute('aria-label'))).toEqual(['5']);
+    expect(screen.getAllByRole('img', { name: '5' })).toHaveLength(2);
+  });
+
+  it('まとめられない買い目が多ければ畳み、的中した買い目だけを見せる', async () => {
     const many = Array.from({ length: 8 }, (_, i) =>
       betOf({ bet_type: '馬連', combo: `${i * 2 + 1}-${i * 2 + 2}`, paid: i === 3 ? 900 : 0 })
     );
     const user = show(many);
     expect(await screen.findByRole('img', { name: '7-8' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: '的中' })).toBeInTheDocument();
+    expect(screen.getByText('的中').parentElement).toContainElement(screen.getByRole('img', { name: '7-8' }));
     expect(screen.queryByRole('img', { name: '1-2' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'ほか7点を表示' }));
+    await user.click(screen.getByRole('button', { name: '買い目を表示' }));
     expect(screen.getByRole('img', { name: '1-2' })).toBeInTheDocument();
   });
 
