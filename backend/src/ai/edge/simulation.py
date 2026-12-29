@@ -13,8 +13,9 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Engine, text
 
-from ai.edge.train import MAX_WIN_ODDS
-from ai.edge.value import RULES
+from ai.edge.combo import KINDS
+from ai.edge.staking import BANK, UNIT
+from ai.edge.value import RULES, stakes_of
 
 # 画面で期待値の下限を下げられる範囲
 MIN_LEVEL = 1.0
@@ -84,17 +85,29 @@ def _level(ev: pd.Series) -> list[int]:
 
 
 def _rows(method: str, bet: str, df: pd.DataFrame) -> dict:
-    """1 点 1 行。``race`` は前の行からの差、``pay`` は 100 円あたりの払戻を 10 円単位にした値。"""
+    """1 点 1 行。``race`` は前の行からの差、``pay`` は 100 円あたりの払戻を 10 円単位にした値。
+
+    ``stake`` は 100 円単位の購入額で、無ければすべて 100 円。単勝のオッズと人気は、連系では分類しない。
+    """
     out = {
-        "method": method, "bet": bet, "odds": _band(df["odds"], ODDS), "rank": _band(df["rank"], RANKS),
+        "method": method, "bet": bet,
+        "odds": _band(df["odds"], ODDS) if "odds" in df else "-" * len(df),
+        "rank": _band(df["rank"], RANKS) if "rank" in df else "-" * len(df),
         "race": np.diff(df["race"], prepend=0).tolist(), "pay": (df["pay"] * 10).round().astype(int).tolist(),
     }
-    return out | ({"level": _level(df["ev"])} if "ev" in df else {})
+    if "ev" not in df:
+        return out
+    return out | {"level": _level(df["ev"]), "stake": (df["stake"] // UNIT).astype(int).tolist()}
 
 
-def build(engine: Engine, walkforward: pd.DataFrame) -> dict:
-    """``walkforward`` は、発走前のオッズでの前進検証の予測。オッズと人気の区分も発走前の値で決める。"""
-    df = walkforward[["race_id", "no", "win_odds", "p_win", "p_top3", "ev_win", "ev_place", "pay_win", "pay_place"]]
+def build(engine: Engine, walkforward: pd.DataFrame, combos: pd.DataFrame | None = None) -> dict:
+    """``walkforward`` は、発走前のオッズでの前進検証の予測。オッズと人気の区分も発走前の値で決める。
+
+    ``combos`` は連系の過去の購入候補 (``ai/edge/combo.py``)。
+    """
+    df = walkforward[
+        ["race_id", "no", "win_odds", "place_payout", "p_win", "p_top3", "ev_win", "ev_place", "pay_win", "pay_place"]
+    ]
     races = _races(engine, df.groupby("race_id")["no"].size())
     race_no = pd.Series(races.index, index=races["race_id"])
     df = df[df["race_id"].isin(race_no.index)]
@@ -104,15 +117,20 @@ def build(engine: Engine, walkforward: pd.DataFrame) -> dict:
     ).sort_values(["race", "no"]).reset_index(drop=True)
     rows = []
     for bet, score in (("win", "p_win"), ("place", "p_top3")):
-        view = df.assign(pay=df[f"pay_{bet}"], ev=df[f"ev_{bet}"].astype("float64").round(6))
+        view = df.assign(pay=df[f"pay_{bet}"], ev=df[f"ev_{bet}"].astype("float64").round(6), stake=stakes_of(df, bet))
         by_race = view.groupby("race")
-        rows.append(_rows("edge", bet, view[(view["ev"] >= MIN_LEVEL) & (view["win_odds"] < MAX_WIN_ODDS)]))
+        rows.append(_rows("edge", bet, view[view["stake"] > 0]))
         for method, chosen in (("top_pick", by_race[score].idxmax()), ("favorite", by_race["win_odds"].idxmin())):
             rows.append(_rows(method, bet, view.loc[chosen].drop(columns="ev")))
+    for bet in KINDS if combos is not None else ():
+        view = combos[(combos["bet"] == bet) & combos["race_id"].isin(race_no.index)]
+        view = view.assign(race=view["race_id"].map(race_no)).sort_values("race", kind="stable")
+        rows.append(_rows("edge", bet, view[["race", "ev", "stake", "pay"]]))
     days = races.groupby("date").size()
     return {
-        "rules": dict(RULES),
+        "rules": dict(RULES) | ({} if combos is None else dict.fromkeys(KINDS, MIN_LEVEL)),
         "min_level": MIN_LEVEL,
+        "bank": BANK,
         "days": days.index.tolist(),
         "races_per_day": days.tolist(),
         "race_dims": {

@@ -8,7 +8,7 @@ import { Combo } from '@/components/Combo';
 import { EdgeBoard } from '@/components/EdgeBoard';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
-import { PickList, PickResult } from '@/components/PickList';
+import { ComboList, PickList, PickResult } from '@/components/PickList';
 import { RacePicker } from '@/components/RacePicker';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Button } from '@/components/ui/button';
@@ -18,8 +18,7 @@ import { useEdgeRace } from '@/hooks/useEdge';
 import { useIsOwner } from '@/hooks/useHealth';
 import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { isNotFoundError } from '@/lib/api';
-import { TrioList } from '@/components/TrioList';
-import { candidatesOf, EVE_NOTE, isEve, oddsNote, picksOf, viewOf } from '@/lib/edge';
+import { candidatesOf, comboPicksOf, EVE_NOTE, isEve, oddsNote, picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
 import { groupByRace } from '@/lib/ledger';
 import { formatDayLabel, raceNumber, splitGrade, trackLabel } from '@/lib/races';
@@ -199,11 +198,11 @@ function Verdict({ edge, date, isPending }: { edge: EdgeRace | null; date: strin
     );
   }
   const best = Math.max(...edge.runners.map((r) => viewOf(r, 'win').ev));
-  const trio = edge.trio ?? [];
+  const combos = comboPicksOf(edge);
   const note = oddsNote(edge);
   return (
     <section className="flex flex-col gap-3">
-      <SectionHeading aside={<PickResult picks={picks} />}>購入候補</SectionHeading>
+      <SectionHeading aside={<PickResult races={[edge]} />}>購入候補</SectionHeading>
       {picks.length > 0 ? (
         <PickList picks={picks} />
       ) : (
@@ -212,10 +211,10 @@ function Verdict({ edge, date, isPending }: { edge: EdgeRace | null; date: strin
         </p>
       )}
       {note && <p className="text-2xs text-muted-foreground">{note}</p>}
-      {trio.length > 0 && (
+      {combos.length > 0 && (
         <div className="mt-2 flex flex-col gap-2">
-          <h3 className="text-sm font-bold">三連複（試験中）</h3>
-          <TrioList trio={trio} runners={edge.runners.length} />
+          <h3 className="text-sm font-bold">連系（試験中）</h3>
+          <ComboList combos={combos} runners={edge.runners.length} />
         </div>
       )}
     </section>

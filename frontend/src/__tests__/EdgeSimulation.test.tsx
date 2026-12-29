@@ -62,6 +62,20 @@ describe('EdgeSimulation', () => {
     expect(screen.getByText('条件に合う馬券がありません')).toBeInTheDocument();
   });
 
+  it('連系だけにすると、連系に無い購入方法と分類を外す', async () => {
+    const user = userEvent.setup();
+    await show();
+    expect(screen.getByText(/基準額 10,000円/)).toBeInTheDocument();
+    await user.click(group('購入方法').getByRole('button', { name: '1番人気' }));
+    expect(screen.getByText(/1点 100円ずつ/)).toBeInTheDocument();
+    await user.click(group('券種').getByRole('button', { name: '三連複' }));
+    await user.click(group('券種').getByRole('button', { name: '単勝' }));
+    expect(valueOf('点数')).toBe('2');
+    expect(valueOf('収支')).toBe('+5,600円');
+    expect(group('購入方法').queryByRole('button', { name: '1番人気' })).toBeNull();
+    expect(group('絞り込み').queryByRole('button', { name: '単勝オッズ' })).toBeNull();
+  });
+
   it('期待値で選ばない購入方法では、期待値の下限を操作できない', async () => {
     const user = userEvent.setup();
     await show();

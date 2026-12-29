@@ -1,14 +1,22 @@
 import { formatCombo } from '@/lib/betCombos';
 import { formatOdds } from '@/lib/formatters';
-import type { EdgeBet, EdgeRace, EdgeRunner } from '@/types/api';
+import type { EdgeBet, EdgeComboBet, EdgeRace, EdgeRunner } from '@/types/api';
 
-export const BET_LABEL: Record<EdgeBet, string> = { win: '単勝', place: '複勝' };
+export const BET_LABEL = { win: '単勝', place: '複勝' } as const satisfies Record<EdgeBet, string>;
+/** 連系 (試験中)。表示する順。 */
+export const COMBO_LABEL = {
+  quinella: '馬連', exacta: '馬単', trio: '三連複', trifecta: '三連単',
+} as const satisfies Record<EdgeComboBet, string>;
+export const COMBO_ORDER = Object.keys(COMBO_LABEL) as EdgeComboBet[];
+
+/** 購入額の項目が無い、以前の形のデータに使う 1 点の金額。 */
+const FLAT = 100;
 
 /** 券種ごとに違う項目名を 1 つの形にそろえる。 */
 export function viewOf(r: EdgeRunner, bet: EdgeBet) {
   return bet === 'win'
-    ? { ai: r.p_win, market: r.market_win, odds: r.win_odds, ev: r.ev_win, pick: r.pick_win, paid: r.return_win }
-    : { ai: r.p_top3, market: r.market_top3, odds: r.place_payout, ev: r.ev_place, pick: r.pick_place, paid: r.return_place };
+    ? { ai: r.p_win, market: r.market_win, odds: r.win_odds, ev: r.ev_win, pick: r.pick_win, stake: r.stake_win ?? FLAT, paid: r.return_win }
+    : { ai: r.p_top3, market: r.market_top3, odds: r.place_payout, ev: r.ev_place, pick: r.pick_place, stake: r.stake_place ?? FLAT, paid: r.return_place };
 }
 
 /** 表示する順。 */
@@ -33,13 +41,6 @@ export function factorsOf(r: EdgeRunner, bet: EdgeBet) {
 /** 複勝のオッズ。発表は「下限〜上限」の幅で行われる。 */
 export const placeRange = (r: { place_low: number; place_high: number }) =>
   `${formatOdds(r.place_low)}〜${formatOdds(r.place_high)}`;
-
-/** 直近の `span` 年に区切った回収率。`years` は 1 年ごとの成績。 */
-export function recentRoi(years: { year: number; bets: number; roi: number }[], span: number) {
-  const recent = years.slice(-span);
-  const bets = recent.reduce((sum, y) => sum + y.bets, 0);
-  return { from: recent[0]?.year, roi: bets ? recent.reduce((sum, y) => sum + y.roi * y.bets, 0) / bets : null };
-}
 
 /** 判断する時点。これより前の購入候補は暫定で、オッズの変動により入れ替わる。 */
 export const DECIDE_MINUTES = 6;
@@ -67,6 +68,9 @@ export interface Pick {
   market: number;
   odds: number;
   ev: number;
+  /** 購入額 (円)。 */
+  stake: number;
+  /** 100 円あたりの払戻。 */
   paid: number | null;
   /** 判断する時点のオッズで固定した候補か。成績は、固定した候補だけで計算する。 */
   fixed: boolean;
@@ -111,20 +115,28 @@ export function exampleRunners(runners: EdgeRunner[]) {
 
 /** 購入の記録と突き合わせられる形にした、1 レースの購入候補。 */
 export interface Candidate {
-  type: '単勝' | '複勝' | '三連複';
+  type: (typeof BET_LABEL)[EdgeBet] | (typeof COMBO_LABEL)[EdgeComboBet];
   combo: string;
   ev: number;
+  /** 購入額 (円)。 */
+  stake: number;
 }
 
-/** 発走前に選べた購入候補。単勝、複勝、三連複の順。 */
+/** 連系の購入候補 (試験中)。 */
+export const comboPicksOf = (race: EdgeRace) =>
+  (race.combos ?? []).map((c) => ({ ...c, type: COMBO_LABEL[c.bet], combo: formatCombo(c.numbers, COMBO_LABEL[c.bet]) }));
+export type ComboPick = ReturnType<typeof comboPicksOf>[number];
+
+/** 発走前に選べた購入候補。単勝、複勝、連系の順。 */
 export function candidatesOf(race: EdgeRace | undefined): Candidate[] {
   if (!race) return [];
   return [
     ...picksOf([race]).map((p) => ({
-      type: BET_LABEL[p.bet] as '単勝' | '複勝',
+      type: BET_LABEL[p.bet],
       combo: String(p.runner.post_position),
       ev: p.ev,
+      stake: p.stake,
     })),
-    ...(race.trio ?? []).map((t) => ({ type: '三連複' as const, combo: formatCombo(t.numbers, '三連複'), ev: t.ev })),
+    ...comboPicksOf(race).map(({ type, combo, ev, stake }) => ({ type, combo, ev, stake })),
   ];
 }

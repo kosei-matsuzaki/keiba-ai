@@ -102,21 +102,19 @@ describe('購入画面', () => {
   });
 
   it('当日の候補と同じ条件で検証した回収率を、近年の分と合わせて示す', async () => {
-    const bet = (roi: number, recent: number) => ({
-      chosen: { roi },
-      years: [
-        { year: 2022, bets: 100, roi: 2 },
-        ...[2023, 2024, 2025].map((year) => ({ year, bets: 100, roi: recent })),
-        { year: 2026, bets: 300, roi: recent + 0.2 },
-      ],
-    });
+    const bet = (roi: number, recent: number) => ({ chosen: { roi }, recent: { roi: recent } });
     vi.mocked(fetchEdgeReport).mockResolvedValue({
-      first_year: 2018, minutes: 6,
-      bets: { win: bet(1.08, 0.8), place: bet(1.03, 0.9) },
+      first_year: 2018, recent_from: 2023, minutes: 6,
+      bets: { win: bet(1.08, 0.9), place: bet(1.03, 1) },
+      combos: {
+        first_year: 2012,
+        bets: { quinella: bet(1.09, 0.99), exacta: bet(1.1, 0.89), trio: bet(1.07, 1.1), trifecta: bet(1.13, 1.2) },
+      },
     } as never);
     renderBuy();
     expect(await screen.findByText('2018年以降 単勝 108%・複勝 103%')).toBeInTheDocument();
     expect(screen.getByText('2023年以降 単勝 90%・複勝 100%')).toBeInTheDocument();
+    expect(screen.getByText('2012年以降 馬連 109%・馬単 110%・三連複 107%・三連単 113%')).toBeInTheDocument();
   });
 
   it('購入した候補には金額を添え、この日の記録だけをまとめる', async () => {
@@ -124,7 +122,7 @@ describe('購入画面', () => {
       total: 2, items: [betOf({ stake: 300 }), betOf({ race_id: '202606050711', paid: 0 })],
     });
     renderBuy();
-    expect(await (await section('発走前')).findByText('300円購入')).toBeInTheDocument();
+    expect(await (await section('発走前')).findByText('記録 300円')).toBeInTheDocument();
     const mine = await section('購入した馬券');
     expect(mine.getAllByRole('link').map((x) => x.textContent)).toEqual(['中山11R']);
   });
@@ -150,14 +148,16 @@ describe('購入画面', () => {
     expect(screen.queryByText('購入候補はありません。')).toBeNull();
   });
 
-  it('三連複は試験中と示す', async () => {
-    const trio = [{ numbers: [3, 5, 12], odds: 42.1, p: 0.03, ev: 1.26, paid: null }];
+  it('連系は試験中と示し、購入額を添える', async () => {
+    const combos = [{ bet: 'exacta' as const, numbers: [12, 3], price: 42.1, ev: 1.26, stake: 100, paid: null }];
     vi.mocked(fetchEdgeDay).mockResolvedValue({
       date: RACE_DAY,
-      races: [{ ...picksFor(races[2].race_id, '2026-12-26 15:05:00'), runners: [edgeRunner({})], trio }],
+      races: [{ ...picksFor(races[2].race_id, '2026-12-26 15:05:00'), runners: [edgeRunner({})], combos }],
     });
     renderBuy();
-    expect(await (await section('発走前')).findByText('試験中')).toBeInTheDocument();
+    const open = await section('発走前');
+    expect(await open.findByText('試験中')).toBeInTheDocument();
+    expect(open.getByText('馬単').closest('li')).toHaveTextContent('想定オッズ 42.1倍期待値1.26購入額100円');
   });
 
   it('開催の無い日は今日を開いて次の開催を示し、記録の画面は最後の開催日で開く', async () => {
@@ -191,14 +191,17 @@ describe('購入画面', () => {
       date: '2026-12-20',
       races: [{
         ...picksFor(past.race_id, '2026-12-20 10:54:00'), source: 'walkforward', odds: 'fixed',
-        runners: [edgeRunner({ post_position: 5, horse_name: '的中した馬', pick_place: true, return_place: 240 })],
+        runners: [edgeRunner({ post_position: 5, horse_name: '的中した馬', pick_place: true, stake_place: 200, return_place: 240 })],
+        combos: [{ bet: 'trifecta', numbers: [5, 1, 2], price: 90, ev: 1.1, stake: 100, paid: 0 }],
       }],
     });
     renderBuy('/buy?date=2026-12-20');
     const closed = await section('発走済み');
     expect(await closed.findByText('的中した馬')).toBeInTheDocument();
-    expect(closed.getByText('240円')).toBeInTheDocument();
+    expect(closed.getByText('480円')).toBeInTheDocument();
     expect(closed.getByText('240%')).toBeInTheDocument();
+    // 試験中の連系は、単勝・複勝と分けて集計する
+    expect(closed.getByText('0%').closest('p')).toHaveTextContent('試験中1点中 0点的中');
     expect(screen.queryByRole('heading', { name: '発走前' })).toBeNull();
   });
 

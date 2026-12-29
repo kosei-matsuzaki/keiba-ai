@@ -13,9 +13,9 @@ import {
 } from '@/components/ui/table';
 import { useEdgeRace } from '@/hooks/useEdge';
 import { cn } from '@/lib/cn';
-import { BET_LABEL, BET_ORDER, DECIDE_MINUTES, exampleRunners } from '@/lib/edge';
-import { formatCount, formatPercent } from '@/lib/formatters';
-import type { EdgeBand, EdgeMethod, EdgeReport, EdgeRunner, EdgeTrioReport } from '@/types/api';
+import { BET_LABEL, BET_ORDER, COMBO_LABEL, COMBO_ORDER, DECIDE_MINUTES, exampleRunners, viewOf } from '@/lib/edge';
+import { formatCount, formatPercent, formatYen } from '@/lib/formatters';
+import type { EdgeBand, EdgeMethod, EdgeReport, EdgeRunner } from '@/types/api';
 
 const BETS = BET_ORDER;
 
@@ -25,8 +25,9 @@ const EXAMPLE = { raceId: '202609050407', label: '2026年12月13日 阪神7R' };
 const METHOD_LABEL: Record<EdgeMethod['method'], string> = {
   favorite: '1番人気を毎レース購入',
   top_pick: 'AI の本命を毎レース購入',
-  first: '期待値で選択（オッズの推移を除く）',
-  value: '期待値で選択',
+  flat: '期待値で選択（1点 100円）',
+  first: '期待値で選択し、購入額を配分（オッズの推移を除く）',
+  value: '期待値で選択し、購入額を配分',
 };
 /** 採用している方法。 */
 const ADOPTED = 'value';
@@ -58,7 +59,7 @@ export function EdgeExplainer({ report }: { report: EdgeReport }) {
           <Calibration report={report} />
           <Moves report={report} />
           <Bands bands={report.bands} />
-          {report.trio && <TrioReport report={report.trio} />}
+          {report.combos && <Combos report={report} combos={report.combos} />}
         </div>
       )}
     </div>
@@ -66,7 +67,7 @@ export function EdgeExplainer({ report }: { report: EdgeReport }) {
 }
 
 function Flow({ report }: { report: EdgeReport }) {
-  const maxOdds = Math.max(...report.bands.win.map((b) => b.high));
+  const { bank, cap, unit } = report.staking;
   const steps: { title: string; body: ReactNode; exit?: string }[] = [
     {
       title: '情報の取得',
@@ -85,14 +86,17 @@ function Flow({ report }: { report: EdgeReport }) {
       body: '100円の購入に対する払戻の見込みを、倍率で表します。締切までに予想されるオッズの変動も含みます。',
     },
     {
-      title: '購入候補の決定',
+      title: '購入額の決定',
       body: (
         <>
-          期待値が単勝で {report.rules.win.toFixed(2)} 以上、複勝で {report.rules.place.toFixed(2)}{' '}
-          以上の馬を、発走 {DECIDE_MINUTES} 分前に購入候補として確定します。
+          発走 {DECIDE_MINUTES} 分前のオッズで計算し、期待値が {report.rules.win.toFixed(2)} を上回る馬に配分します。
+          <span className="my-2 block text-foreground">
+            購入額 = 基準額 {formatYen(bank)} ×（期待値 − 1）÷（オッズ − 1）
+          </span>
+          {formatYen(unit)}単位に四捨五入し、1点の上限は {formatYen(bank * cap)}とします。
         </>
       ),
-      exit: `単勝オッズが ${maxOdds} 倍以上の馬は除外します。`,
+      exit: `${formatYen(unit)}以上になった馬が、購入候補です。`,
     },
   ];
   return (
@@ -157,7 +161,7 @@ function Views({ features }: { features: number }) {
   );
 }
 
-const verdict = (r: EdgeRunner) => (r.pick_win ? '候補' : '見送り');
+const verdict = (r: EdgeRunner) => (r.pick_win ? formatYen(viewOf(r, 'win').stake) : '見送り');
 
 function Example() {
   const { data } = useEdgeRace(EXAMPLE.raceId);
@@ -180,7 +184,7 @@ function Example() {
             <TableHead className="text-right">AI の<wbr />予測</TableHead>
             <TableHead className="hidden sm:table-cell text-right">オッズ</TableHead>
             <TableHead className="whitespace-nowrap pr-0 text-right sm:pr-3">期待値</TableHead>
-            <TableHead className="hidden sm:table-cell">判定</TableHead>
+            <TableHead className="hidden sm:table-cell text-right">購入額</TableHead>
             <TableHead className="hidden sm:table-cell pr-0 text-right">着順</TableHead>
           </TableRow>
         </TableHeader>
@@ -203,7 +207,7 @@ function Example() {
                 {r.ev_win.toFixed(2)}
                 <span className="block text-2xs sm:hidden">{verdict(r)}</span>
               </TableCell>
-              <TableCell className={cn('hidden sm:table-cell', r.pick_win ? 'font-bold text-primary' : 'text-muted-foreground')}>
+              <TableCell className={cn('cell-num hidden sm:table-cell', r.pick_win ? 'font-bold text-primary' : 'text-muted-foreground')}>
                 {verdict(r)}
               </TableCell>
               <TableCell className="cell-num hidden sm:table-cell pr-0">{r.finish_position ?? '—'}</TableCell>
@@ -399,7 +403,7 @@ function Bands({ bands }: { bands: EdgeReport['bands'] }) {
           {bands.place.map((row, i) => (
             <TableRow key={row.low}>
               <TableCell className="whitespace-nowrap pl-0">
-                {row.low === 0 ? `${row.high}倍未満` : `${row.low}〜${row.high}倍`}
+                {row.low === 0 ? `${row.high}倍未満` : row.high >= 1000 ? `${row.low}倍以上` : `${row.low}〜${row.high}倍`}
               </TableCell>
               <TableCell className="cell-num hidden sm:table-cell text-muted-foreground">{formatCount(row.runners)}</TableCell>
               {BETS.map((b) => (
@@ -429,43 +433,46 @@ function BandCells({ band }: { band: EdgeBand }) {
   );
 }
 
-/** 三連複の成績。条件を決めた後の年の値も並べ、優位と言えるだけの根拠がまだ無いことを示す。 */
-function TrioReport({ report }: { report: EdgeTrioReport }) {
-  const rows = [
-    { label: `${report.first_year}年以降`, ...report.chosen },
-    { label: `${report.later_from}年以降のみ`, ...report.later },
-    ...report.drift
-      .filter((d) => d.sigma >= 0.1)
-      .map((d) => ({ label: `オッズが ±${Math.round(d.sigma * 100)}% 変動`, ...d })),
-  ];
+/** 連系の選び方と成績。近年の値も並べ、優位と言えるだけの根拠がまだ無いことを示す。 */
+function Combos({ report, combos }: { report: EdgeReport; combos: NonNullable<EdgeReport['combos']> }) {
+  const roi = (value: number | null) => (
+    <span className={cn('font-bold', (value ?? 0) >= 1 ? 'text-primary' : 'text-destructive')}>{formatPercent(value)}</span>
+  );
   return (
-    <section className="min-w-0 max-w-3xl">
-      <h3 className="text-base font-bold">三連複（試験中）</h3>
+    <section className="min-w-0 max-w-4xl">
+      <h3 className="text-base font-bold">連系（試験中）</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        締切後の確定オッズで計算（オッズ {report.max_odds} 倍未満、期待値 {report.rule.toFixed(2)} 以上）
+        組の期待値は、含まれる馬の単勝・複勝の期待値と、単勝の支持率、馬連のオッズから計算します。購入額の決め方は単勝・複勝と同じです。
       </p>
-      <Table aria-label="三連複の成績" className="mt-3 break-keep">
+      <Table aria-label="連系の成績" className="mt-3 break-keep">
         <TableHeader>
           <TableRow>
-            <TableHead className="pl-0">期間・条件</TableHead>
-            <TableHead className="text-right">点数</TableHead>
+            <TableHead className="pl-0">券種</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">点数</TableHead>
             <TableHead className="hidden text-right sm:table-cell">的中率</TableHead>
-            <TableHead className="text-right">回収率</TableHead>
-            <TableHead className="pr-0 text-right">95% 区間</TableHead>
+            <TableHead className="text-right">回収率<wbr />（{combos.first_year}年以降）</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">95% 区間</TableHead>
+            <TableHead className="text-right">{report.later_from}年<wbr />以降</TableHead>
+            <TableHead className="pr-0 text-right">{report.recent_from}年<wbr />以降</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((r) => (
-            <TableRow key={r.label}>
-              <TableCell className="pl-0">{r.label}</TableCell>
-              <TableCell className="cell-num">{formatCount(r.bets)}</TableCell>
-              <TableCell className="cell-num hidden sm:table-cell">{formatPercent(r.hit_rate)}</TableCell>
-              <TableCell className={cn('cell-num font-bold', (r.roi ?? 0) >= 1 ? 'text-primary' : 'text-destructive')}>{formatPercent(r.roi)}</TableCell>
-              <TableCell className="cell-num whitespace-nowrap pr-0 text-muted-foreground">
-                {r.ci ? `${formatPercent(r.ci[0], 0)}〜${formatPercent(r.ci[1], 0)}` : '—'}
-              </TableCell>
-            </TableRow>
-          ))}
+          {COMBO_ORDER.map((bet) => {
+            const { chosen, later, recent } = combos.bets[bet];
+            return (
+              <TableRow key={bet}>
+                <TableCell className="pl-0">{COMBO_LABEL[bet]}</TableCell>
+                <TableCell className="cell-num hidden sm:table-cell">{formatCount(chosen.bets)}</TableCell>
+                <TableCell className="cell-num hidden sm:table-cell">{formatPercent(chosen.hit_rate)}</TableCell>
+                <TableCell className="cell-num">{roi(chosen.roi)}</TableCell>
+                <TableCell className="cell-num hidden whitespace-nowrap text-muted-foreground sm:table-cell">
+                  {chosen.ci ? `${formatPercent(chosen.ci[0], 0)}〜${formatPercent(chosen.ci[1], 0)}` : '—'}
+                </TableCell>
+                <TableCell className="cell-num">{roi(later.roi)}</TableCell>
+                <TableCell className="cell-num pr-0">{roi(recent.roi)}</TableCell>
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </section>

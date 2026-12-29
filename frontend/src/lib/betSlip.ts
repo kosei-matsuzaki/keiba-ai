@@ -91,36 +91,76 @@ export const UNIT = 100;
 export interface Draft {
   race: RaceSummary;
   slip: Slip;
-  /** 三連複の購入候補。1 組ずつ選ぶもので、列の選択では表せない。 */
-  trio: string[];
+  /** 券種ごとの、連系の購入候補。1 組ずつ選ぶもので、列の選択では表せない。 */
+  combos: Partial<Record<SlipType, string[]>>;
   /** 券種ごとの、1 点の金額。 */
   stakes: Stakes;
+  /** 購入候補から選んだ買い目の金額。候補ごとに違うため、買い目 (`keyOf`) ごとに持つ。 */
+  amounts: Record<string, number>;
 }
 
-export const emptyDraft = (race: RaceSummary, stakes: Stakes = {}): Draft => ({ race, slip: {}, trio: [], stakes });
+export const emptyDraft = (race: RaceSummary, stakes: Stakes = {}): Draft => ({ race, slip: {}, combos: {}, stakes, amounts: {} });
 
-export const hasCandidate = (d: Draft, c: Candidate) =>
-  c.type === '三連複' ? d.trio.includes(c.combo) : pickedOf(d.slip, c.type)[0].includes(Number(c.combo));
+export const keyOf = (type: string, combo: string) => `${type} ${combo}`;
 
+const isSingle = (type: SlipType) => betK(type) === 1;
+
+export const hasCandidate = (d: Draft, { type, combo }: Pick<Candidate, 'type' | 'combo'>) =>
+  isSingle(type) ? pickedOf(d.slip, type)[0].includes(Number(combo)) : (d.combos[type]?.includes(combo) ?? false);
+
+const without = <T>(of: Record<string, T>, key: string) =>
+  Object.fromEntries(Object.entries(of).filter(([k]) => k !== key));
+
+/** 購入候補を選ぶ、または外す。選ぶと、金額は推奨の購入額になる。 */
 export function toggleCandidate(d: Draft, c: Candidate): Draft {
-  if (c.type !== '三連複') return { ...d, slip: toggleHorse(d.slip, c.type, 0, Number(c.combo)) };
-  return { ...d, trio: hasCandidate(d, c) ? d.trio.filter((x) => x !== c.combo) : [...d.trio, c.combo] };
+  const key = keyOf(c.type, c.combo);
+  const on = hasCandidate(d, c);
+  const amounts = on ? without(d.amounts, key) : { ...d.amounts, [key]: c.stake };
+  if (isSingle(c.type)) return { ...d, amounts, slip: toggleHorse(d.slip, c.type, 0, Number(c.combo)) };
+  const now = d.combos[c.type] ?? [];
+  return { ...d, amounts, combos: { ...d.combos, [c.type]: on ? now.filter((x) => x !== c.combo) : [...now, c.combo] } };
 }
 
-export const clearType = (d: Draft, type: SlipType): Draft => ({
-  ...d,
-  slip: { ...d.slip, [type]: undefined },
-  trio: type === '三連複' ? [] : d.trio,
-});
-
-/** 記録する馬券を、券種ごとにまとめたもの。買い目の無い券種は含まない。 */
-export function linesOf(d: Draft) {
-  return SLIP_TYPES.map((type) => ({
-    type,
-    combos: [...new Set([...combosOf(d.slip, type), ...(type === '三連複' ? d.trio : [])])],
-    stake: d.stakes[type] ?? UNIT,
-  })).filter((l) => l.combos.length > 0);
+/** 記録する馬券の 1 行。`own` は、購入候補から選んで金額を個別に持つ 1 点。 */
+export interface Line {
+  type: SlipType;
+  combos: string[];
+  stake: number;
+  own: boolean;
 }
 
-export const pointsOf = (lines: ReturnType<typeof linesOf>) => lines.reduce((n, l) => n + l.combos.length, 0);
-export const totalOf = (lines: ReturnType<typeof linesOf>) => lines.reduce((n, l) => n + l.combos.length * l.stake, 0);
+/** 行の買い目をまとめて外す。 */
+export function clearLine(d: Draft, { type, combos, own }: Line): Draft {
+  const amounts = own ? without(d.amounts, keyOf(type, combos[0])) : d.amounts;
+  if (isSingle(type)) {
+    const left = pickedOf(d.slip, type)[0].filter((no) => !combos.includes(String(no)));
+    return { ...d, amounts, slip: withColumn(d.slip, type, 0, left) };
+  }
+  return {
+    ...d,
+    amounts,
+    slip: own ? d.slip : { ...d.slip, [type]: undefined },
+    combos: { ...d.combos, [type]: d.combos[type]?.filter((c) => !combos.includes(c)) },
+  };
+}
+
+export const withStake = (d: Draft, { type, combos, own }: Line, value: number): Draft =>
+  own
+    ? { ...d, amounts: { ...d.amounts, [keyOf(type, combos[0])]: value } }
+    : { ...d, stakes: { ...d.stakes, [type]: value } };
+
+/** 記録する馬券。購入候補から選んだ買い目は 1 点ずつ、残りは券種ごとに 1 行にする。 */
+export function linesOf(d: Draft): Line[] {
+  return SLIP_TYPES.flatMap((type) => {
+    const all = [...new Set([...combosOf(d.slip, type), ...(d.combos[type] ?? [])])];
+    const own = all.filter((c) => keyOf(type, c) in d.amounts);
+    const rest = all.filter((c) => !own.includes(c));
+    return [
+      ...own.map((c) => ({ type, combos: [c], stake: d.amounts[keyOf(type, c)], own: true })),
+      ...(rest.length > 0 ? [{ type, combos: rest, stake: d.stakes[type] ?? UNIT, own: false }] : []),
+    ];
+  });
+}
+
+export const pointsOf = (lines: Line[]) => lines.reduce((n, l) => n + l.combos.length, 0);
+export const totalOf = (lines: Line[]) => lines.reduce((n, l) => n + l.combos.length * l.stake, 0);

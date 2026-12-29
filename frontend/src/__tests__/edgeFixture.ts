@@ -1,4 +1,4 @@
-import type { EdgeBetReport, EdgeReport, EdgeRunner, SimulationData } from '../types/api';
+import type { EdgeBetReport, EdgePeriods, EdgeReport, EdgeRunner, SimulationData } from '../types/api';
 
 export function edgeRunner(over: Partial<EdgeRunner>): EdgeRunner {
   return {
@@ -24,11 +24,16 @@ export function edgeRunner(over: Partial<EdgeRunner>): EdgeRunner {
   };
 }
 
-const summary = { bets: 100, roi: 1.1, ci: [1.02, 1.18] as [number, number], hit_rate: 0.25 };
+const summary = { bets: 100, stake: 20_000, roi: 1.1, ci: [1.02, 1.18] as [number, number], hit_rate: 0.25 };
+const periods: EdgePeriods = {
+  chosen: { ...summary, days: 50 },
+  later: { ...summary, days: 50, roi: 1.05 },
+  recent: { ...summary, days: 50, roi: 0.98 },
+  years: [{ year: 2025, ...summary }],
+};
 const bet = (rule: number): EdgeBetReport => ({
   rule,
-  chosen: { level: rule, ...summary },
-  years: [{ year: 2025, bets: 100, roi: 1.1 }],
+  ...periods,
   moved: { picks: 0.968, all: 1.004, spread: 0.12 },
 });
 const calibration = [
@@ -42,7 +47,8 @@ const methods: EdgeReport['methods']['win'] = [
 ];
 const bands = [
   { low: 0, high: 5, runners: 1000, ...summary, bets: 12 },
-  { low: 5, high: 60, runners: 2000, ...summary, bets: 0, roi: null, ci: null },
+  { low: 5, high: 100, runners: 2000, ...summary, bets: 0, roi: null, ci: null },
+  { low: 100, high: 1000, runners: 500, ...summary },
 ];
 
 export const edgeReport: EdgeReport = {
@@ -52,18 +58,23 @@ export const edgeReport: EdgeReport = {
   trained_at: '20260101T000000',
   trained_races: 1000,
   features: 200,
-  rules: { win: 1.1, place: 1.05 },
+  rules: { win: 1, place: 1 },
   methods: { win: methods, place: methods },
   bands: { win: bands, place: bands },
-  bets: { win: bet(1.1), place: bet(1.05) },
+  bets: { win: bet(1), place: bet(1) },
   calibration: { win: calibration, place: calibration },
   minutes: 6,
+  later_from: 2018,
+  recent_from: 2023,
+  combos: { first_year: 2012, bets: { quinella: periods, exacta: periods, trio: periods, trifecta: periods } },
+  staking: { bank: 10_000, cap: 0.05, unit: 100 },
 };
 
 /** 3 日・3 レース。レース 0 と 1 が東京、2 が中山。レース 2 は馬場状態が分からない。 */
 export const simulationData: SimulationData = {
-  rules: { win: 1.1, place: 1.05 },
+  rules: { win: 1.1, place: 1.05, trio: 1 },
   min_level: 1,
+  bank: 10_000,
   days: ['2024-12-01', '2024-12-08', '2025-01-05'],
   races_per_day: [1, 1, 1],
   race_dims: {
@@ -78,6 +89,7 @@ export const simulationData: SimulationData = {
   rows: [
     { method: 'edge', bet: 'place', race: [0, 1, 0, 1], pay: [24, 0, 11, 15], level: [106, 105, 102, 110], odds: '1101', rank: '1101' },
     { method: 'edge', bet: 'win', race: [0, 1], pay: [0, 80], level: [109, 130], odds: '11', rank: '11' },
+    { method: 'edge', bet: 'trio', race: [0, 2], pay: [0, 200], level: [101, 120], stake: [1, 3], odds: '--', rank: '--' },
     { method: 'favorite', bet: 'win', race: [0, 1, 1], pay: [18, 0, 0], odds: '000', rank: '000' },
   ],
 };

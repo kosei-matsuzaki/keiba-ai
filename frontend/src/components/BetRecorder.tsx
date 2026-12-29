@@ -16,11 +16,12 @@ import { useEdgeDay } from '@/hooks/useEdge';
 import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { useRacesByDate } from '@/hooks/useRacesByDate';
 import {
-  clearType,
+  clearLine,
   columnsOf,
   emptyDraft,
   hasCandidate,
   hintOf,
+  keyOf,
   linesOf,
   METHOD_LABEL,
   methodsOf,
@@ -34,7 +35,9 @@ import {
   UNIT,
   withColumn,
   withMethod,
+  withStake,
   type Draft,
+  type Line,
   type Slip,
   type SlipType,
   type Stakes,
@@ -62,8 +65,6 @@ const TABS: { key: TabKey; label: string; types: SlipType[] }[] = [
   { key: 'single', label: '単勝・複勝', types: ['単勝', '複勝'] },
   ...SLIP_TYPES.slice(2).map((type) => ({ key: type as TabKey, label: type, types: [type as SlipType] })),
 ];
-
-const keyOf = (type: string, combo: string) => `${type} ${combo}`;
 
 /**
  * 購入した馬券の記録。
@@ -206,11 +207,11 @@ export function BetRecorder({ target, onClose }: { target: RecordTarget; onClose
                     setDate(draft.race.date);
                     setRaceId(draft.race.race_id);
                   }}
-                  onStake={(type, value) => {
-                    edit(draft.race, (d) => ({ ...d, stakes: { ...d.stakes, [type]: value } }));
-                    setStakes((now) => ({ ...now, [type]: value }));
+                  onStake={(line, value) => {
+                    edit(draft.race, (d) => withStake(d, line, value));
+                    if (!line.own) setStakes((now) => ({ ...now, [line.type]: value }));
                   }}
-                  onClear={(type) => edit(draft.race, (d) => clearType(d, type))}
+                  onClear={(line) => edit(draft.race, (d) => clearLine(d, line))}
                 />
               ))}
             </ul>
@@ -260,13 +261,13 @@ function SlipGroup({
   onClear,
 }: {
   race: RaceSummary;
-  lines: ReturnType<typeof linesOf>;
+  lines: Line[];
   current: boolean;
   /** 選択中の開催日と違うレースには、日付を添える。 */
   otherDay: boolean;
   onOpen: () => void;
-  onStake: (type: SlipType, value: number) => void;
-  onClear: (type: SlipType) => void;
+  onStake: (line: Line, value: number) => void;
+  onClear: (line: Line) => void;
 }) {
   const name = raceLabel(race);
   return (
@@ -288,24 +289,28 @@ function SlipGroup({
         <span className="font-mono tabular-nums">{formatYen(totalOf(lines))}</span>
       </div>
       <ul className="mt-1 flex flex-col gap-1">
-        {lines.map(({ type, combos, stake }) => (
-          <li key={type} className="grid grid-cols-[3rem_minmax(0,1fr)_auto_auto] items-center gap-x-2">
-            <span className="text-sm font-bold">{type}</span>
-            <span className="truncate text-xs text-muted-foreground" title={combos.join('、')}>
-              {combos.length <= 3 ? combos.join('、') : `${formatCount(combos.length)}点`}
-            </span>
-            <Stake label={`${name} ${type}の1点の金額`} value={stake} onChange={(value) => onStake(type, value)} />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="px-2"
-              aria-label={`${name} ${type}を取り消す`}
-              onClick={() => onClear(type)}
-            >
-              取消
-            </Button>
-          </li>
-        ))}
+        {lines.map((line) => {
+          const { type, combos, stake, own } = line;
+          const label = `${name} ${own ? keyOf(type, combos[0]) : type}`;
+          return (
+            <li key={label} className="grid grid-cols-[3rem_minmax(0,1fr)_auto_auto] items-center gap-x-2">
+              <span className="text-sm font-bold">{type}</span>
+              <span className="truncate text-xs text-muted-foreground" title={combos.join('、')}>
+                {combos.length <= 3 ? combos.join('、') : `${formatCount(combos.length)}点`}
+              </span>
+              <Stake label={`${label}の1点の金額`} value={stake} onChange={(value) => onStake(line, value)} />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2"
+                aria-label={`${label}を取り消す`}
+                onClick={() => onClear(line)}
+              >
+                取消
+              </Button>
+            </li>
+          );
+        })}
       </ul>
     </li>
   );
@@ -354,7 +359,7 @@ function RaceForm({
           {candidates.map((c) => (
             <Chip key={keyOf(c.type, c.combo)} on={hasCandidate(draft, c)} onClick={() => edit((d) => toggleCandidate(d, c))}>
               {keyOf(c.type, c.combo)}
-              <span className="ml-1 font-normal">期待値 {formatRatio(c.ev)}</span>
+              <span className="ml-1 font-normal">期待値 {formatRatio(c.ev)}・{formatYen(c.stake)}</span>
             </Chip>
           ))}
         </div>

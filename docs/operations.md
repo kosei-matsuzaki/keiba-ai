@@ -193,15 +193,16 @@ uv run python -m jobs.ingest_results --start 2026-12-01 --end 2026-12-21  # 期�
 
 ```bash
 uv run python -m ai.edge.prerace early             # 2009〜2017 年の前進検証。最初に 1 回のみ実行する
-uv run python -m ai.edge.prerace                   # 2018 年以降の前進検証と、単勝・複勝のモデルの学習
-uv run python -m ai.edge.train                     # 三連複（試験中）のモデルも含めて、すべて学習する
-uv run python -m ai.edge.trio                      # 運用中のモデルに、三連複の係数と検証結果のみを加える
+uv run python -m ai.edge.prerace                   # 2018 年以降の前進検証と、全券種の学習
+uv run python -m ai.edge.combo                     # 運用中のモデルの、連系（試験中）の係数と検証結果のみを作り直す
+uv run python -m ai.edge.train                     # 以前の方法のモデルも含めて学習する（方法の比較にのみ使用）
 ```
 
-- 通常の再学習では `ai.edge.prerace` を使用する。所要時間は約 11 分、使用するメモリは最大で約 2.5GB である。
+- 通常の再学習では `ai.edge.prerace` を使用する。所要時間は約 20 分（うち連系が約 8 分）、使用するメモリは最大で約 2.5GB である。
   特徴量のキャッシュがない場合はさらに約 3 分かかり、最大で約 3GB を使用する
-- 単勝・複勝のモデルは 2004 年から、三連複（試験中）のモデルは 2015 年からのデータを使用する。特徴量のキャッシュは
-  `data/jravan/cache/edge-2004` と `data/jravan/cache/edge` に分けて保存する
+- 特徴量のキャッシュは、2004 年からのデータを `data/jravan/cache/edge-2004` に、以前の方法で使用する 2015 年からのデータを
+  `data/jravan/cache/edge` に保存する
+- 連系の学習に使用する 6 分前の馬連のオッズは `data/jravan/cache/pairs.pkl` に保存し、次回からは新しいレースの分のみを加える
 - `ai.edge.prerace early` の結果は `data/jravan/cache/edge-2004/value.pkl` に保存し、以後の学習でも使用する。
   特徴量や学習の設定を変えた場合は、再度実行する
 - 学習には、時系列オッズ（`jobs.fetch_jravan_odds`）と `extra.db` が必要である。開催日の自動更新が、新しいレースの分を取得する
@@ -209,7 +210,7 @@ uv run python -m ai.edge.trio                      # 運用中のモデルに、
   このファイルがないモデルでは、予想を表示しない
 - 結果は `data/models/edge/<日時>/` に保存し、すべて保存した後で `current.txt` を新しいモデルに切り替える。
   途中で停止した場合は、それまでのモデルを引き続き使用する
-- `ai.edge.train --skip-validation` では、三連複の検証を省き、前回の結果を引き継ぐ。単勝と複勝の検証は常に行う
+- `ai.edge.train --skip-validation` では、以前の方法の検証を省き、前回の結果を引き継ぐ。現在の方法の検証は常に行う
 
 ---
 

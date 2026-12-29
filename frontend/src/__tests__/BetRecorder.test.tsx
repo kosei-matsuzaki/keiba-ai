@@ -28,8 +28,8 @@ const edge: EdgeRace = {
   source: 'model',
   odds: 'fixed',
   odds_at: '2026-12-26 13:43:00',
-  runners: [edgeRunner({ post_position: 2, pick_win: true, ev_win: 1.2 }), edgeRunner({ post_position: 3 })],
-  trio: [{ numbers: [1, 2, 4], odds: 42, p: 0.03, ev: 1.3, paid: null }],
+  runners: [edgeRunner({ post_position: 2, pick_win: true, ev_win: 1.2, stake_win: 300 }), edgeRunner({ post_position: 3 })],
+  combos: [{ bet: 'trio', numbers: [1, 2, 4], price: 42, stake: 100, ev: 1.3, paid: null }],
 };
 const onClose = vi.fn();
 
@@ -144,18 +144,25 @@ describe('購入の記録', () => {
     expect(fetchRacesByDate).toHaveBeenLastCalledWith('2026-12-20');
   });
 
-  it('購入候補から開くと、候補を選んである', async () => {
+  it('購入候補から開くと、候補を推奨の購入額で選んである', async () => {
     const user = await open({
       preset: {
         race: races[0],
-        candidates: [{ type: '単勝', combo: '2', ev: 1.2 }, { type: '三連複', combo: '1-2-4', ev: 1.3 }],
+        candidates: [{ type: '単勝', combo: '2', ev: 1.2, stake: 300 }, { type: '三連複', combo: '1-2-4', ev: 1.3, stake: 200 }],
       },
     });
     const group = within(screen.getByRole('group', { name: '購入候補' }));
     expect(group.getByRole('button', { name: /^三連複 1-2-4/ })).toHaveAttribute('aria-pressed', 'true');
+    // 候補のほかに選んだ馬の金額は、候補とは別に決める
+    await user.click(button('3番 馬3 単勝'));
+    expect(screen.getByLabelText('中山8R 単勝 2の1点の金額')).toHaveValue('300');
+    expect(screen.getByLabelText('中山8R 単勝の1点の金額')).toHaveValue('100');
+    await user.click(button('中山8R 単勝を取り消す'));
+    expect(button('3番 馬3 単勝')).toHaveAttribute('aria-pressed', 'false');
     await user.click(group.getByRole('button', { name: /^単勝 2/ }));
+    await user.click(button('中山8R 三連複 1-2-4の1点の金額を増やす'));
     await user.click(button('記録する'));
-    expect(sent()[0].points).toEqual([{ bet_type: '三連複', combo: '1-2-4', stake: 100, source: 'recommendation' }]);
+    expect(sent()[0].points).toEqual([{ bet_type: '三連複', combo: '1-2-4', stake: 300, source: 'recommendation' }]);
   });
 
   it('レースの升目に、購入候補と購入済みのレースを言葉で示す', async () => {

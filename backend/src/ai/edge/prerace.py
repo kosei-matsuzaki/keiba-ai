@@ -22,7 +22,6 @@ import argparse
 import gc
 import gzip
 import json
-import shutil
 import sys
 from collections.abc import Iterable
 from contextlib import suppress
@@ -37,13 +36,14 @@ from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from ai.edge import trio
+from ai.edge import combo
 from ai.edge.data import results_table
 from ai.edge.extra import extra_table, mining_features
 from ai.edge.features import KEYS, feature_table
 from ai.edge.market import cache_dir, market_table
 from ai.edge.path import QUINELLA, WIN_PLACE, at_decision, past_paths, path_features
-from ai.edge.train import MAX_WIN_ODDS, _bands, _result, current_dir, edge_dir, picks, summary
+from ai.edge.staking import LATER_FROM, RECENT_FROM, UNIT, periods, result
+from ai.edge.train import edge_dir
 from ai.edge.value import (
     BETS,
     FILE,
@@ -61,6 +61,7 @@ from ai.edge.value import (
     moves,
     outputs,
     reasons_of,
+    stakes_of,
 )
 from core.logging import configure_logging, get_logger
 from core.paths import db_path
@@ -129,6 +130,9 @@ def fixed_odds(
                 if record is not None:
                     posts[race_id] = (datetime.fromisoformat(series.post_time), "")
                     records.append(record)
+                    pairs = s.get(OddsSeries, (race_id, QUINELLA))
+                    record = at_decision(pairs) if pairs is not None else None
+                    records += [record] if record is not None else []
     if not posts:
         return None
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
@@ -292,16 +296,27 @@ def early(engine: Engine, store: Engine) -> History:
 # ── 検証結果 ──────────────────────────────────────────────────────────────────
 
 _EV_BANDS = [0.0, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 100.0]
+_ODDS_BANDS = [0, 5, 10, 20, 40, 60, 100, 1000]
+
+
+def _bought(pred: pd.DataFrame, bet: str, stake: np.ndarray | int | None = None) -> pd.DataFrame:
+    """購入する馬と、その購入額。``stake`` を省くと、採用している配分になる。"""
+    out = pred.assign(stake=stakes_of(pred, bet) if stake is None else stake)
+    return out[out["stake"] > 0]
+
+
+def _result(q: pd.DataFrame, bet: str) -> dict:
+    return result(q, f"pay_{bet}")
 
 
 def _calibration(pred: pd.DataFrame, bet: str) -> list[dict]:
-    """期待値の帯ごとの、見込みと実際の回収率。購入の対象になるオッズの馬だけで求める。"""
-    df = pred[pred["win_odds"] < MAX_WIN_ODDS]
+    """期待値の帯ごとの、見込みと実際の回収率。どの馬も同じ額で計算する。"""
     out = []
     for low, high in pairwise(_EV_BANDS):
-        q = df[df[f"ev_{bet}"].ge(low) & df[f"ev_{bet}"].lt(high)]
+        q = pred[pred[f"ev_{bet}"].ge(low) & pred[f"ev_{bet}"].lt(high)]
         if len(q):
-            out.append({"low": low, "high": high, "expected": round(float(q[f"ev_{bet}"].mean()), 4), **_result(q, bet)})
+            row = _result(q.assign(stake=UNIT), bet)
+            out.append({"low": low, "high": high, "expected": round(float(q[f"ev_{bet}"].mean()), 4), **row})
     return out
 
 
@@ -309,40 +324,49 @@ def _moved(pred: pd.DataFrame, bet: str) -> dict:
     """判断した時点から確定までに、オッズが動いた比率。1 未満なら下がっている。"""
     now, close = ("win_odds", "close_win_odds") if bet == "win" else ("place_low", "close_place_low")
     move = np.log(pred[close] / pred[now])
-    usual = pred["win_odds"] < MAX_WIN_ODDS
-    chosen = picks(pred, bet, RULES[bet])
+    chosen = stakes_of(pred, bet) > 0
     return {
         "picks": round(float(np.exp(move[chosen].mean())), 4) if chosen.any() else None,
-        "all": round(float(np.exp(move[usual].mean())), 4),
-        "spread": round(float(move[usual].std()), 4),
+        "all": round(float(np.exp(move.mean())), 4),
+        "spread": round(float(move.std()), 4),
     }
 
 
 def _methods(pred: pd.DataFrame, bet: str) -> list[dict]:
     """購入方法を変えた成績。何が効いたかを示すために使う。"""
     p, race = "p_win" if bet == "win" else "p_top3", pred.groupby("race_id")
-    first = pred.assign(**{f"ev_{bet}": pred[f"ev_{bet}_first"]})
     chosen = {
-        "favorite": pred.loc[race["win_odds"].idxmin()],  # 1 番人気を毎レース購入する
-        "top_pick": pred.loc[race[p].idxmax()],  # AI の本命を毎レース購入する
-        "first": first[picks(first, bet, RULES[bet])],  # オッズの推移を使わない
-        "value": pred[picks(pred, bet, RULES[bet])],  # 採用している方法
+        "favorite": pred.loc[race["win_odds"].idxmin()].assign(stake=UNIT),  # 1 番人気を毎レース購入する
+        "top_pick": pred.loc[race[p].idxmax()].assign(stake=UNIT),  # AI の本命を毎レース購入する
+        "flat": pred[pred[f"ev_{bet}"] >= RULES[bet]].assign(stake=UNIT),  # 期待値で選び、同じ額を購入する
+        "first": _bought(pred.assign(**{f"ev_{bet}": pred[f"ev_{bet}_first"]}), bet),  # オッズの推移を使わない
+        "value": _bought(pred, bet),  # 採用している方法
     }
     return [{"method": name, **_result(q, bet)} for name, q in chosen.items() if len(q)]
 
 
+def _bands(pred: pd.DataFrame, bet: str) -> list[dict]:
+    """単勝オッズの帯ごとの、出走馬の数と購入候補の成績。"""
+    chosen, out = _bought(pred, bet), []
+    for low, high in pairwise(_ODDS_BANDS):
+        inside = [x["win_odds"].ge(low) & x["win_odds"].lt(high) for x in (pred, chosen)]
+        out.append({"low": low, "high": high, "runners": int(inside[0].sum()), **_result(chosen[inside[1]], bet)})
+    return out
+
+
 def build_report(pred: pd.DataFrame) -> dict:
     """検証結果。どの年も、その年より前だけで学習したモデルの値。"""
-    bets = {}
+    bets, days = {}, pred["date"].unique()
     for bet, rule in RULES.items():
-        q = pred[picks(pred, bet, rule)]
+        q = _bought(pred, bet)
         years = [{"year": int(y), **_result(g, bet)} for y, g in q.groupby("year")]
-        bets[bet] = {"rule": rule, "chosen": summary(pred, bet, rule), "years": years, "moved": _moved(pred, bet)}
+        bets[bet] = {"rule": rule, **periods(q, days, f"pay_{bet}"), "years": years, "moved": _moved(pred, bet)}
     return {
-        "first_year": int(pred["year"].min()), "last_date": pred["date"].max(),
+        "first_year": int(pred["year"].min()), "later_from": LATER_FROM, "recent_from": RECENT_FROM,
+        "last_date": pred["date"].max(),
         "races": int(pred["race_id"].nunique()), "minutes": round(float(pred["minutes"].mean())), "bets": bets,
         "methods": {b: _methods(pred, b) for b in RULES},
-        "bands": {b: _bands(pred, b, RULES[b]) for b in RULES},
+        "bands": {b: _bands(pred, b) for b in RULES},
         "calibration": {b: _calibration(pred, b) for b in RULES},
         "built_at": datetime.now(UTC).strftime("%Y%m%dT%H%M%S"),
     }
@@ -382,6 +406,8 @@ def build(folder: Path, engine: Engine, store: Engine) -> dict:
     first, _ = fit_first(rows, table.features, table.x, _moves(rows, frame))
     table.discard()
     ValueModel(first, second, payout, str(rows["date"].max())).save(folder / FILE)
+    del rows, table, frame, first, second
+    combo.build(folder, pd.read_pickle(folder / PRED_FILE)["pred"], store)
     return report
 
 
@@ -403,14 +429,11 @@ def main() -> int:
         history = early(engine, store)
         log.info("%s", json.dumps(build_report(history.pred), ensure_ascii=False))
         return 0
-    current = current_dir()
-    if current is None or not _early_file().exists():
-        log.error("先に python -m ai.edge.train と python -m ai.edge.prerace early を実行してください")
+    if not _early_file().exists():
+        log.error("先に python -m ai.edge.prerace early を実行してください")
         return 1
     out = edge_dir() / datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     out.mkdir()
-    for name in ("full.pkl", "report.json", "walkforward.pkl", trio.FILE):  # 三連複の計算は変えない
-        shutil.copy2(current / name, out / name)
     build(out, engine, store)
     (edge_dir() / "current.txt").write_text(out.name, encoding="utf-8")
     log.info("運用モデルを %s に切り替えました", out)

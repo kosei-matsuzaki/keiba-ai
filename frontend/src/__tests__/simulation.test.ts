@@ -19,7 +19,16 @@ describe('simulate', () => {
 
   it('期待値の下限を変えると、すべての券種に同じ値を当てる', () => {
     expect(run({ level: 100, filters: { bet: [1] } }).total.bets).toBe(4);
-    expect(run({ level: 120 }).total.bets).toBe(1); // 単勝の 1.30 のみ
+    expect(run({ level: 121 }).total.bets).toBe(1); // 単勝の 1.30 のみ
+  });
+
+  it('購入額の列があれば、収支と払戻に掛ける', () => {
+    // 三連複は 100 円の不的中と、300 円の 20 倍
+    const { total } = run({ filters: { bet: [4] } });
+    expect(total).toMatchObject({ bets: 2, stake: 400, paid: 6000 });
+    expect(total.average).toBeCloseTo(20);
+    // 単勝オッズの分類は無いため、絞り込むと除く
+    expect(run({ filters: { bet: [4], odds: [0, 1] } }).total.bets).toBe(0);
   });
 
   it('内訳は、その分類自身の絞り込みを除いて計算する', () => {
@@ -34,9 +43,10 @@ describe('simulate', () => {
   });
 
   it('分類できないレースは、絞り込むと除き、内訳にも含めない', () => {
-    expect(run({}, 'going').groups.reduce((n, g) => n + g.bets, 0)).toBe(3);
-    expect(run({ filters: { going: [0] } }).total.bets).toBe(3);
-    expect(run().total.bets).toBe(4);
+    const bet = [0, 1];
+    expect(run({ filters: { bet } }, 'going').groups.reduce((n, g) => n + g.bets, 0)).toBe(3);
+    expect(run({ filters: { bet, going: [0] } }).total.bets).toBe(3);
+    expect(run({ filters: { bet } }).total.bets).toBe(4);
   });
 
   it('的中が少ないうちは区間を出さない', () => {

@@ -1,4 +1,5 @@
 import { aggregate, NONE, type Filters, type Result, type Rows, type Table } from '@/lib/analysis';
+import { BET_LABEL, COMBO_LABEL } from '@/lib/edge';
 import type { SimulationBet, SimulationData, SimulationMethod } from '@/types/api';
 
 /** 絞り込みと内訳に使う分類。 */
@@ -8,10 +9,14 @@ export type Dim =
 
 export const DIM_LABEL: Record<Dim, string> = {
   year: '年', bet: '券種', course: '競馬場', class: 'クラス', surface: '芝・ダート', distance: '距離',
-  going: '馬場状態', field: '頭数', rank: '単勝人気', odds: 'オッズ', month: '月',
+  going: '馬場状態', field: '頭数', rank: '単勝人気', odds: '単勝オッズ', month: '月',
 };
-export const BETS: SimulationBet[] = ['win', 'place'];
-export const BET_NAME: Record<SimulationBet, string> = { win: '単勝', place: '複勝' };
+export const BET_NAME: Record<SimulationBet, string> = { ...BET_LABEL, ...COMBO_LABEL };
+/** 表示する順。先頭の `SINGLES` 個が単勝と複勝で、残りは連系 (試験中)。 */
+export const BETS = Object.keys(BET_NAME) as SimulationBet[];
+export const SINGLES = 2;
+/** 単勝と複勝だけにある分類。 */
+export const SINGLE_DIMS: Dim[] = ['rank', 'odds'];
 
 export interface Query {
   method: SimulationMethod;
@@ -24,6 +29,7 @@ export interface Simulation extends Table<Dim> {
   rows: (Rows<Dim> & { method: SimulationMethod; bet: SimulationBet })[];
   rules: SimulationData['rules'];
   minLevel: number;
+  bank: number;
 }
 
 const decode = (codes: string) =>
@@ -59,11 +65,13 @@ export function decodeSimulation(data: SimulationData): Simulation {
     codes.bet = new Uint8Array(race.length).fill(BETS.indexOf(r.bet));
     for (const [dim, of] of Object.entries(byRace)) codes[dim as Dim] = Uint8Array.from(race, (x) => of[x]);
     return {
-      method: r.method, bet: r.bet, race, codes, stake: null, level: r.level ?? null,
-      paid: Float32Array.from(r.pay, (x) => x * 10),
+      method: r.method, bet: r.bet, race, codes,
+      stake: r.stake ? Uint16Array.from(r.stake, (x) => x * 100) : null,
+      level: r.level ?? null,
+      paid: Float32Array.from(r.pay, (x, i) => x * 10 * (r.stake?.[i] ?? 1)),
     };
   });
-  return { days: data.days, dayOf, labels, rows, rules: data.rules, minLevel: data.min_level };
+  return { days: data.days, dayOf, labels, rows, rules: data.rules, minLevel: data.min_level, bank: data.bank };
 }
 
 export function simulate(sim: Simulation, { method, level, filters }: Query, by: Dim): Result {

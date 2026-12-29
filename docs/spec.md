@@ -330,7 +330,7 @@ CREATE TABLE race_odds_snapshots (
 | GET | `/api/edge/days/{date}` | 200 | その日の全レースの予測。オッズが揃っていないレースは含まない |
 | GET | `/api/edge/races/{race_id}` | 200 / 404 | 1 レースの予測。オッズが揃っていない場合は 404 |
 | GET | `/api/edge/report` | 200 / 404 | 前進検証の結果。未学習の場合は 404 |
-| GET | `/api/edge/simulation` | 200 / 404 | 前進検証の予測を画面で集計するためのデータ（約 3 MB）。列の意味は `ai/edge/simulation.py` にある |
+| GET | `/api/edge/simulation` | 200 / 404 | 前進検証の予測を画面で集計するためのデータ（約 2.5 MB）。列の意味は `ai/edge/simulation.py` にある |
 
 レースごとに次の値を返す。
 
@@ -340,8 +340,8 @@ CREATE TABLE race_odds_snapshots (
 | `odds` | `fixed`: 発走の約 6 分前のオッズで固定した予測 / `live`: 最後に取得したオッズ |
 | `minutes_before` | `fixed` のとき、使用したオッズが発表された時点（発走の何分前か） |
 | `odds_at` | 発走前のオッズの時点（日本時間）。過去のレースの場合は `null` |
-| `runners[]` | 馬番、馬名、着順、払戻（`return_*`）、オッズ、市場の予測（`market_*`）、AI の予測（`p_*`）、払戻の見込み、期待値（`ev_*`）、購入候補か（`pick_*`）、AI と市場の予測の差の内訳（`factors`、単勝・複勝ごとに最大 10 件。単位は確率） |
-| `trio[]` | 三連複の購入候補（試験中）。馬番の組（`numbers`）、オッズ、的中確率（`p`）、期待値（`ev`）、払戻（`paid`）。全券種のオッズが揃っていないレースと、過去のレースでは空 |
+| `runners[]` | 馬番、馬名、着順、払戻（`return_*`）、オッズ、市場の予測（`market_*`）、AI の予測（`p_*`）、払戻の見込み、期待値（`ev_*`）、購入額（`stake_*`、円）、購入候補か（`pick_*`。購入額が 0 円でない馬）、AI と市場の予測の差の内訳（`factors`、単勝・複勝ごとに最大 10 件。単位は確率） |
+| `combos[]` | 連系の購入候補（試験中）。券種（`bet`: `quinella` 馬連 / `exacta` 馬単 / `trio` 三連複 / `trifecta` 三連単）、馬番の組（`numbers`。馬単と三連単は着順どおり）、期待値（`ev`）、的中した場合の倍率の見込み（`price`）、購入額（`stake`、円）、払戻（`paid`）。馬連のオッズが揃っていないレースと、2011 年以前のレースでは空 |
 
 ### 購入記録
 
@@ -401,7 +401,7 @@ CREATE TABLE race_odds_snapshots (
 - 3 秒未満の値は、環境変数で指定した場合も含めて 3 秒として扱う
 - 廃止したキーがファイルに残っていても、読み込み時に無視する
 - 以前のモデルの CLI が使用する購入方法の設定も同じファイルから読み込む
-- Edge の購入条件は設定に含まれず、`ai/edge/value.py` の `RULES` と、`ai/edge/trio.py` の `RULE`・`MAX_ODDS` で決まる
+- Edge の購入条件は設定に含まれず、`ai/edge/value.py` の `RULES` と、`ai/edge/staking.py` の `BANK`・`CAP`・`UNIT` で決まる
 
 ## 環境変数
 
@@ -411,7 +411,7 @@ CREATE TABLE race_odds_snapshots (
 | `KEIBA_CORS_EXTRA` | なし | API | 追加で許可するオリジン（カンマ区切り） |
 | `KEIBA_DATA_DIR` | リポジトリの `data/` | 全体 | データベース、モデル、設定の保存先。既定値は `.git` のある階層を基準とし、実行した場所には左右されない |
 | `KEIBA_DB_DIR` | `<data>/jravan`（無ければ `<data>`） | 全体 | `keiba.db`、`odds.db` とそのキャッシュの場所。netkeiba から作成した以前のデータベースを使用する場合に `data` を指定する |
-| `KEIBA_EDGE_SINCE` | `2015` | 三連複（試験中） | 特徴量と学習に使用する最も古い年。単勝・複勝のモデルには影響せず、2004 年で固定している（`ai/edge/value.py` の `SINCE`） |
+| `KEIBA_EDGE_SINCE` | `2015` | 以前の方法のモデル（比較用） | 特徴量と学習に使用する最も古い年。運用中のモデルには影響せず、2004 年で固定している（`ai/edge/value.py` の `SINCE`） |
 | `KEIBA_ODDS_DB` | `<KEIBA_DB_DIR>/odds.db` | 全体 | オッズ用データベースの場所 |
 | `KEIBA_LOG_DIR` | なし | 全体 | 指定すると `<dir>/<name>-<日時>.log` にもログを出力する |
 | `KEIBA_USER_AGENT` | 研究用の文字列 | 取得 | User-Agent |

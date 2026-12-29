@@ -25,16 +25,20 @@ def data(app_with_temp_db):
         s.commit()
     wf = pd.DataFrame(
         [
-            # race, no, odds, p_win, p_top3, ev_win, ev_place, pay_win, pay_place
-            (A, 1, 2.0, 0.40, 0.70, 0.80, 0.90, 0.0, 1.1),
-            (A, 2, 10.0, 0.11, 0.35, 1.10, 1.05, 10.0, 2.4),
-            (A, 3, 70.0, 0.05, 0.10, 3.50, 1.50, 0.0, 0.0),
-            (B, 1, 3.0, 0.30, 0.60, 0.90, 1.0499, 0.0, 1.3),
-            (B, 2, 4.0, 0.35, 0.50, 1.40, 0.95, 4.0, 1.5),
+            # race, no, odds, place_payout, p_win, p_top3, ev_win, ev_place, pay_win, pay_place
+            (A, 1, 2.0, 1.2, 0.40, 0.70, 0.80, 0.90, 0.0, 1.1),
+            (A, 2, 10.0, 2.0, 0.11, 0.35, 1.10, 1.05, 10.0, 2.4),
+            (A, 3, 70.0, 9.0, 0.05, 0.10, 3.50, 1.01, 0.0, 0.0),
+            (B, 1, 3.0, 2.0, 0.30, 0.60, 0.90, 1.0499, 0.0, 1.3),
+            (B, 2, 4.0, 2.0, 0.35, 0.50, 1.40, 0.95, 4.0, 1.5),
         ],
-        columns=["race_id", "no", "win_odds", "p_win", "p_top3", "ev_win", "ev_place", "pay_win", "pay_place"],
+        columns=["race_id", "no", "win_odds", "place_payout", "p_win", "p_top3", "ev_win", "ev_place", "pay_win", "pay_place"],
     ).astype({"ev_win": "float32", "ev_place": "float32"})
-    return simulation.build(engine, wf)
+    combos = pd.DataFrame(
+        [(A, "trio", 1.25, 200, 31.4), (B, "trio", 1.5, 100, 0.0), ("202699999999", "trio", 1.5, 100, 0.0)],
+        columns=["race_id", "bet", "ev", "stake", "pay"],
+    )
+    return simulation.build(engine, wf, combos)
 
 
 def rows(data, method, bet):
@@ -55,12 +59,20 @@ def test_races_are_sorted_by_date_and_labelled(data):
     assert labels("going") == ["稍重", "良"]
 
 
-def test_level_keeps_the_boundary_of_the_rule(data):
-    """基準ちょうどの馬は含み、わずかに足りない馬は含まない。60 倍以上の馬は期待値にかかわらず除く。"""
+def test_only_bets_with_a_stake_are_listed(data):
+    """期待値が 1.0 を超えても、100 円に満たない馬は含めない。単勝 60 倍以上の馬も対象にする。"""
     win, place = rows(data, "edge", "win"), rows(data, "edge", "place")
-    assert (win["level"], win["pay"]) == ([140, 110], [40, 100])
-    assert (place["level"], place["pay"]) == ([104, 105], [13, 24])
+    assert (win["level"], win["pay"], win["stake"]) == ([140, 110, 350], [40, 100, 0], [5, 1, 4])
+    assert (place["level"], place["pay"], place["stake"]) == ([104, 105], [13, 24], [5, 5])
     assert list(itertools.accumulate(place["race"])) == [0, 1]
+
+
+def test_combos_are_listed_without_the_odds_of_a_single_horse(data):
+    trio = rows(data, "edge", "trio")
+    assert (trio["level"], trio["pay"], trio["stake"]) == ([150, 125], [0, 314], [1, 2])
+    assert (list(itertools.accumulate(trio["race"])), trio["odds"], trio["rank"]) == ([0, 1], "--", "--")
+    assert data["rules"]["trio"] == 1.0
+    assert rows(data, "edge", "exacta")["pay"] == []
 
 
 def test_baselines_have_one_row_per_race(data):

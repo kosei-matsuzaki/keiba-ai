@@ -191,11 +191,11 @@ def test_report_has_the_numbers_the_screen_shows(history):
     assert (report["first_year"], report["minutes"], win["rule"]) == (2009, 6, 1.0)
     assert sum(y["bets"] for y in win["years"]) == win["chosen"]["bets"]
     methods = {m["method"]: m for m in report["methods"]["win"]}
-    assert set(methods) == {"favorite", "top_pick", "first", "value"}
+    assert set(methods) == {"favorite", "top_pick", "flat", "first", "value"}
     assert methods["value"]["roi"] == win["chosen"]["roi"]
     assert methods["favorite"]["bets"] == methods["top_pick"]["bets"] == h.pred["race_id"].nunique()
     calibration = report["calibration"]["win"]
-    assert sum(c["bets"] for c in calibration) == int((h.pred["win_odds"] < 60).sum())
+    assert sum(c["bets"] for c in calibration) == len(h.pred)
     assert all(c["low"] <= c["expected"] < c["high"] for c in calibration)
     assert sum(b["bets"] for b in report["bands"]["win"]) == win["chosen"]["bets"]
     assert win["moved"]["all"] == pytest.approx(1.0, abs=0.02)

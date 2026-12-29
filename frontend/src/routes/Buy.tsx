@@ -5,13 +5,13 @@ import { ExternalLink, Plus } from 'lucide-react';
 
 import { BetLog, SumColumns } from '@/components/BetLog';
 import { BetRecorder, type RecordTarget } from '@/components/BetRecorder';
+import { Combo } from '@/components/Combo';
 import { EmptyState } from '@/components/EmptyState';
 import { RacelessDay } from '@/components/RacelessDay';
 import { PageHeader } from '@/components/PageHeader';
-import { PickResult } from '@/components/PickList';
+import { Cell, Outcome, PickResult } from '@/components/PickList';
 import { RaceDayPopover } from '@/components/RaceDayPopover';
 import { SectionHeading } from '@/components/SectionHeading';
-import { TrioNumbers } from '@/components/TrioList';
 import { Umaban } from '@/components/Umaban';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -22,16 +22,18 @@ import { useNow } from '@/hooks/useNow';
 import { useRaceDays } from '@/hooks/useRaceDays';
 import { racesByDate } from '@/hooks/useRacesByDate';
 import { fetchEdgeDay } from '@/lib/api';
-import { formatCombo } from '@/lib/betCombos';
 import { cn } from '@/lib/cn';
 import {
   BET_LABEL,
+  BET_ORDER,
+  COMBO_LABEL,
+  COMBO_ORDER,
+  comboPicksOf,
   DECIDE_MINUTES,
   EVE_NOTE,
   isEve,
   picksOf,
   placeRange,
-  recentRoi,
   type Pick,
 } from '@/lib/edge';
 import { formatOdds, formatPercent, formatRatio, formatYen } from '@/lib/formatters';
@@ -45,8 +47,6 @@ const LIVE = { refetchInterval: 60_000, refetchOnWindowFocus: true, staleTime: 0
 /** これより古いオッズと更新は、購入前に確認するよう知らせる。 */
 const OLD_MINUTES = 90;
 const SOON_MINUTES = 15;
-/** 近年の成績として示す年数。 */
-const RECENT_YEARS = 4;
 const IPAT = 'https://www.ipat.jra.go.jp/';
 
 /** 購入 — その日の購入候補を発走順に並べ、購入した馬券を記録する画面。初めは今日を開き、過去の開催日も開ける。 */
@@ -90,7 +90,7 @@ export function Buy() {
   const started = (r: RaceSummary) =>
     r.date < today || (r.post_time != null && timeOf(r.post_time) <= now);
   const withPicks = races.filter(
-    (r) => picks.some((p) => p.raceId === r.race_id) || edges.get(r.race_id)?.trio?.length
+    (r) => picks.some((p) => p.raceId === r.race_id) || edges.get(r.race_id)?.combos?.length
   );
   const open = withPicks.filter((r) => !started(r));
   const closed = withPicks.filter(started);
@@ -174,7 +174,7 @@ export function Buy() {
               )}
               {ahead.length < races.length && (
                 <section className="flex flex-col gap-3">
-                  <SectionHeading aside={<PickResult picks={picks} />}>発走済み</SectionHeading>
+                  <SectionHeading aside={<PickResult races={edgeQuery.data?.races ?? []} />}>発走済み</SectionHeading>
                   {closed.length > 0 ? (
                     <ul className="flex flex-col gap-2">{closed.map(card)}</ul>
                   ) : (
@@ -225,22 +225,31 @@ export function Buy() {
   );
 }
 
-/** 過去の検証で、同じ条件で選んだ場合の回収率。 */
+/** 過去の検証で、同じ条件と購入額で購入した場合の回収率。 */
 function Record() {
   const { data: report } = useEdgeReport();
-  const bets = report?.bets;
-  if (!report || !bets) return null;
-  const [win, place] = [recentRoi(bets.win.years, RECENT_YEARS), recentRoi(bets.place.years, RECENT_YEARS)];
+  if (!report?.bets.win.recent) return null;
+  const { bets, combos } = report;
+  const rows = [
+    { label: '検証の回収率', from: report.first_year, of: BET_ORDER.map((b) => ({ name: BET_LABEL[b], ...bets[b] })) },
+    ...(combos
+      ? [{ label: '試験中', from: combos.first_year, of: COMBO_ORDER.map((b) => ({ name: COMBO_LABEL[b], ...combos.bets[b] })) }]
+      : []),
+  ];
   return (
-    <dl className="flex flex-wrap gap-x-4 gap-y-1 text-2xs text-muted-foreground">
-      <dt>検証の回収率</dt>
-      {[
-        { from: report.first_year, win: bets.win.chosen.roi, place: bets.place.chosen.roi },
-        { from: win.from, win: win.roi, place: place.roi },
-      ].map((x) => (
-        <dd key={x.from}>
-          {x.from}年以降 単勝 {formatPercent(x.win, 0)}・複勝 {formatPercent(x.place, 0)}
-        </dd>
+    <dl className="flex flex-col gap-1 text-2xs text-muted-foreground">
+      {rows.map(({ label, from, of }) => (
+        <div key={label} className="flex flex-wrap gap-x-4 gap-y-1">
+          <dt>{label}</dt>
+          {[
+            { year: from, roi: of.map((x) => x.chosen.roi) },
+            { year: report.recent_from, roi: of.map((x) => x.recent.roi) },
+          ].map(({ year, roi }) => (
+            <dd key={year}>
+              {year}年以降 {of.map((x, i) => `${x.name} ${formatPercent(roi[i], 0)}`).join('・')}
+            </dd>
+          ))}
+        </div>
       ))}
     </dl>
   );
@@ -311,6 +320,7 @@ function RaceCard({
             key={`${p.bet}-${p.runner.post_position}`}
             bet={BET_LABEL[p.bet]}
             ev={p.ev}
+            stake={p.stake}
             paid={p.paid}
             bought={boughtOf(BET_LABEL[p.bet], String(p.runner.post_position))}
           >
@@ -323,17 +333,22 @@ function RaceCard({
             </div>
           </CandidateRow>
         ))}
-        {(edge.trio ?? []).map((t) => {
-          const combo = formatCombo(t.numbers, '三連複');
-          return (
-            <CandidateRow key={combo} bet="三連複" note="試験中" ev={t.ev} paid={t.paid} bought={boughtOf('三連複', combo)}>
-              <div>
-                <TrioNumbers numbers={t.numbers} runners={race.n_runners ?? 18} />
-                <div className="mt-1 text-2xs text-muted-foreground">オッズ {formatOdds(t.odds)}倍</div>
-              </div>
-            </CandidateRow>
-          );
-        })}
+        {comboPicksOf(edge).map((c) => (
+          <CandidateRow
+            key={`${c.type} ${c.combo}`}
+            bet={c.type}
+            note="試験中"
+            ev={c.ev}
+            stake={c.stake}
+            paid={c.paid}
+            bought={boughtOf(c.type, c.combo)}
+          >
+            <div className="min-w-0">
+              <Combo type={c.type} combo={c.combo} runners={edge.runners.length} className="flex-wrap" />
+              <div className="mt-1 text-2xs text-muted-foreground">想定オッズ {formatOdds(c.price)}倍</div>
+            </div>
+          </CandidateRow>
+        ))}
       </ul>
       {open && at && edge.odds_at && (
         <p className={cn('mt-1 text-2xs', minutesSince(edge.odds_at, now) >= OLD_MINUTES ? 'text-warning' : 'text-muted-foreground')}>
@@ -351,11 +366,12 @@ function RaceCard({
   );
 }
 
-/** 購入候補 1 点。右端に、確定していれば結果を、購入していればその金額を示す。 */
+/** 購入候補 1 点。購入していれば、その金額を加える。 */
 function CandidateRow({
   bet,
   note,
   ev,
+  stake,
   paid,
   bought,
   children,
@@ -363,30 +379,24 @@ function CandidateRow({
   bet: string;
   note?: string;
   ev: number;
+  stake: number;
   paid: number | null;
   bought: number;
   children: ReactNode;
 }) {
   return (
-    <li className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.5rem_4.5rem] items-center gap-x-2 py-2">
+    <li className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.5rem_5rem] items-center gap-x-2 py-2">
       <span className="whitespace-nowrap text-sm font-bold">
         {bet}
         {note && <span className="block text-2xs font-normal text-warning">{note}</span>}
       </span>
       <div className="flex min-w-0 items-center gap-2">{children}</div>
+      <Cell label="期待値">
+        <span className={cn(!note && 'text-primary')}>{formatRatio(ev)}</span>
+      </Cell>
       <div className="text-right">
-        <div className="text-2xs text-muted-foreground">期待値</div>
-        <div className={cn('font-mono text-sm font-bold tabular-nums', !note && 'text-primary')}>
-          {formatRatio(ev)}
-        </div>
-      </div>
-      <div className="text-right">
-        {paid !== null && (
-          <div className={cn('font-mono text-sm tabular-nums', paid > 0 ? 'font-bold text-success' : 'text-muted-foreground')}>
-            {paid > 0 ? formatYen(paid) : '不的中'}
-          </div>
-        )}
-        {bought > 0 && <div className="text-2xs text-muted-foreground">{formatYen(bought)}購入</div>}
+        <Outcome stake={stake} paid={paid} />
+        {bought > 0 && <div className="text-2xs text-muted-foreground">記録 {formatYen(bought)}</div>}
       </div>
     </li>
   );

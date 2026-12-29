@@ -50,7 +50,7 @@ cd cloud && pnpm test
 - 過去のレースには、そのレースより前の年だけで学習した検証時の予測を返す (`ai/edge/service.py`)。運用モデルで予測すると、結果を学習した状態の値になり、成績が良く見える
 - 画面の購入候補と成績は、発走の約 6 分前のオッズで固定した値だけを使う (`ai/edge/prerace.py`)。開いた時点の最新のオッズで選び直すと、締切後のオッズで選んだ、実際には買えない候補の成績になる
 - `python -m ai.edge.prerace` と `python -m ai.edge.train` は、終わると `data/models/edge/current.txt` を新しいモデルに書き換える。運用モデルを替えるかどうかは、前進検証の結果をユーザーに見せて決めてもらう
-- 単勝・複勝の予測は `ai/edge/value.py`、購入条件はその `RULES`。`ai/edge/model.py` と `train.RULES` は三連複 (試験中) と以前の型のもので、画面の単勝・複勝には使わない。三連複の条件は `ai/edge/trio.py` の `RULE`・`MAX_ODDS` にある。同じ検証期間を見て調整し直すと、回収率が見かけだけ上がる
+- 単勝・複勝の予測は `ai/edge/value.py`、連系 (試験中) は `ai/edge/combo.py`、購入額は `ai/edge/staking.py` (基準額 1 万円のケリー配分、100 円単位の四捨五入)。購入候補は購入額が 0 円でない馬と組で、単勝 60 倍未満の制限は無い。`ai/edge/model.py`・`timing.py`・`train.py` は以前の方法との比較用で、画面には使わない。同じ検証期間を見て条件を調整し直すと、回収率が見かけだけ上がる
 - 以前のモデルの CLI を触る前に [docs/archive/set-transformer.md](docs/archive/set-transformer.md) を読む。`predict_race` 系に `session=` を渡さない、特徴量を変える環境変数に `KEIBA_DISABLE_FRAME_CACHE=1` を付けない、backtest で `--start` を省く、のいずれもエラーにならず値だけが狂う
 
 ### 画面と文書

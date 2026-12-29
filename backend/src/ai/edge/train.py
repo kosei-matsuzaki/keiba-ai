@@ -24,7 +24,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ai.edge import trio
 from ai.edge.data import training_table
 from ai.edge.market import cache_dir
 from ai.edge.model import VARIANTS, EdgeModel
@@ -221,7 +220,7 @@ def main() -> int:
     if args.skip_validation:
         if current is None:
             parser.error("--skip-validation には、前回の検証結果が必要です")
-        for name in ("report.json", "walkforward.pkl", trio.FILE):
+        for name in ("report.json", "walkforward.pkl"):
             if (current / name).exists():
                 shutil.copy2(current / name, out / name)
     else:
@@ -235,7 +234,6 @@ def main() -> int:
         del wf
         for part in out.glob("fold_*.pkl"):
             part.unlink()
-        trio.build(out)
         df = pd.read_pickle(table)
     EdgeModel.fit(df, "full").save(out / "full.pkl")
     del df

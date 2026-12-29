@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { combosOf, hintOf, methodsOf, withColumn, withMethod, type Slip, type SlipType } from '../lib/betSlip';
+import { clearLine, combosOf, emptyDraft, hasCandidate, hintOf, linesOf, toggleCandidate, methodsOf, withColumn, withMethod, withStake, type Slip, type SlipType } from '../lib/betSlip';
+import { raceOf } from './betFixture';
 
 const pick = (type: SlipType, columns: number[][], slip: Slip = {}) =>
   columns.reduce((s, horses, i) => withColumn(s, type, i, horses), slip);
@@ -32,6 +33,21 @@ describe('記録する馬券の選択', () => {
     expect(hintOf(pick('馬連', [[1]]), '馬連')).toBe('2頭目の馬を選ぶと、買い目ができます。');
     expect(hintOf(pick('馬連', [[1], [2]]), '馬連')).toBeNull();
     expect(hintOf(pick('三連複', [[1, 2]], withMethod({}, '三連複', 'box')), '三連複')).toMatch(/^3頭以上/);
+  });
+
+  it('購入候補は 1 点ずつの行にし、消しても、ほかの買い目を残す', () => {
+    const [a, b] = [
+      { type: '馬連' as const, combo: '1-2', ev: 1.1, stake: 300 },
+      { type: '馬連' as const, combo: '4-5', ev: 1.2, stake: 200 },
+    ];
+    const draft = [a, b].reduce(toggleCandidate, { ...emptyDraft(raceOf(1, '10:00')), slip: pick('馬連', [[1], [3, 6]]) });
+    expect(linesOf(draft).map((l) => [l.combos.join(), l.stake])).toEqual([['1-2', 300], ['4-5', 200], ['1-3,1-6', 100]]);
+    const [first, , rest] = linesOf(draft);
+    expect(linesOf(withStake(draft, first, 500))[0].stake).toBe(500);
+    expect(linesOf(clearLine(draft, rest)).map((l) => l.combos.join())).toEqual(['1-2', '4-5']);
+    const left = clearLine(draft, first);
+    expect(linesOf(left).map((l) => l.combos.join())).toEqual(['4-5', '1-3,1-6']);
+    expect(hasCandidate(left, a)).toBe(false);
   });
 
   it('軸ながしを選べるのは三連複だけとする', () => {

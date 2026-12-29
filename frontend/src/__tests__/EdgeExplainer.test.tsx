@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -12,7 +12,7 @@ import { fetchEdgeRace } from '../lib/api';
 
 const longshot = edgeRunner({
   post_position: 17, horse_name: '割安な馬', win_odds: 28.5, p_win: 0.05, market_win: 0.041,
-  ev_win: 1.43, pick_win: true, finish_position: 2,
+  ev_win: 1.43, pick_win: true, stake_win: 200, finish_position: 2,
 });
 const favorite = edgeRunner({
   post_position: 12, horse_name: '本命の馬', win_odds: 3.2, p_win: 0.24, market_win: 0.23,
@@ -43,18 +43,18 @@ beforeEach(() => {
 });
 
 describe('EdgeExplainer', () => {
-  it('開くと、購入の基準を検証結果の値で説明する', () => {
+  it('開くと、購入額の決め方を API の値で説明する', () => {
     open();
-    expect(screen.getByText(/単勝で 1\.10 以上、複勝で 1\.05/)).toBeInTheDocument();
-    expect(screen.getByText(/単勝オッズが 60 倍以上の馬は除外します/)).toBeInTheDocument();
+    expect(screen.getByText(/基準額 10,000円 ×/)).toBeInTheDocument();
+    expect(screen.getByText(/1点の上限は 500円/)).toBeInTheDocument();
   });
 
-  it('例の表に、割安な馬の候補と本命の見送りを並べる', async () => {
+  it('例の表に、割安な馬の購入額と本命の見送りを並べる', async () => {
     open();
     const table = await screen.findByRole('table', { name: '単勝の計算の例' });
     const pick = within(table).getByText('割安な馬').closest('tr')!;
     expect(within(pick).getByText('1.43')).toBeInTheDocument();
-    expect(within(pick).getAllByText('候補')).not.toHaveLength(0);
+    expect(within(pick).getAllByText('200円')).not.toHaveLength(0);
     const top = within(table).getByText('本命の馬').closest('tr')!;
     expect(within(top).getAllByText('見送り')).not.toHaveLength(0);
   });
@@ -96,25 +96,22 @@ describe('EdgeExplainer', () => {
     expect(within(table).getByText('単勝オッズ').closest('tr')).toHaveTextContent('−3.2%+0.4%±12%');
   });
 
-  it('三連複は、検証済みのときだけ試験中として成績を示す', () => {
-    const result = { bets: 100, roi: 1.24, ci: [1.05, 1.43] as [number, number], hit_rate: 0.03 };
-    open({
-      ...edgeReport,
-      trio: {
-        rule: 1.2, max_odds: 100, first_year: 2019, later_from: 2023, days: 50, chosen: result,
-        later: { ...result, roi: 0.98 }, drift: [{ sigma: 0.05, ...result }, { sigma: 0.1, ...result }],
-      },
-    });
-    const table = screen.getByRole('table', { name: '三連複の成績' });
-    expect(within(table).getByText('2023年以降のみ').closest('tr')).toHaveTextContent('98.0%');
-    expect(within(table).getAllByRole('row')).toHaveLength(4); // 見出し、全期間、2023年以降、±10%
+  it('連系は、検証済みのときだけ試験中として、近年の成績と並べて示す', () => {
+    open();
+    const table = screen.getByRole('table', { name: '連系の成績' });
+    expect(within(table).getByText('馬単').closest('tr')).toHaveTextContent('110.0%102%〜118%105.0%98.0%');
+    expect(within(table).getAllByRole('row')).toHaveLength(5);
+    cleanup();
+    open({ ...edgeReport, combos: undefined });
+    expect(screen.queryByText('連系（試験中）')).toBeNull();
   });
 
   it('候補の無いオッズ帯は回収率を出さない', () => {
     open();
     const table = screen.getByRole('table', { name: '単勝オッズごとの購入候補と回収率' });
-    const row = within(table).getByText('5〜60倍').closest('tr')!;
+    const row = within(table).getByText('5〜100倍').closest('tr')!;
     expect(within(row).getAllByText('—')).toHaveLength(2);
+    expect(within(table).getByText('100倍以上')).toBeInTheDocument();
   });
 });
 

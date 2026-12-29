@@ -23,11 +23,12 @@ import pandas as pd
 
 from ai.edge.features import KEYS
 from ai.edge.model import _FROM_PAST_RUNS, _NO_PAST_RUNS, OTHER_REASON, REASONS
+from ai.edge.staking import stakes
 
 BETS = ("win", "place")
 # 特徴量の集計と 1 段目の学習に使う最も古い年。2015 年からの場合との比較で決めた (docs/ai-model.md)
 SINCE = "2004"
-# 期待値がこの値以上の馬を購入候補にする。1.0 は収支が均衡する水準
+# 購入する期待値の下限。1.0 は収支が均衡する水準。購入額は ai/edge/staking.py で決め、0 円の馬は候補にしない
 RULES = {"win": 1.0, "place": 1.0}
 MARKET = ["win_share", "place_low", "place_high"]
 FILE = "value.pkl"
@@ -299,6 +300,11 @@ def outputs(now: pd.DataFrame, score: dict[str, np.ndarray], payout: Payout) -> 
         out[f"ev_{bet}"] = np.exp(score[bet])
         out[p] = (out[f"ev_{bet}"] / out[odds]).clip(upper=0.99)
     return out
+
+
+def stakes_of(pred: pd.DataFrame, bet: str) -> np.ndarray:
+    """馬ごとの購入額 (円)。0 なら購入候補にしない。"""
+    return stakes(pred[f"ev_{bet}"], pred["win_odds" if bet == "win" else "place_payout"])
 
 
 def reasons_of(pred: pd.DataFrame, parts: dict[str, np.ndarray], starts: pd.Series) -> Reasons:

@@ -50,16 +50,22 @@ class EdgeRunner(BaseModel):
     ev_place: float
     pick_win: bool
     pick_place: bool
+    # 購入額 (円)。0 なら購入候補ではない
+    stake_win: int
+    stake_place: int
     factors: EdgeFactors
 
 
-class EdgeTrio(BaseModel):
-    """三連複の購入候補 (試験中)。"""
+class EdgeCombo(BaseModel):
+    """連系の購入候補 (試験中)。"""
 
+    bet: Literal["quinella", "exacta", "trio", "trifecta"]
+    # 馬単と三連単は着順どおり
     numbers: list[int]
-    odds: float
-    p: float
     ev: float
+    # 的中した場合の倍率の見込み。単勝の支持率から求めた値で、発表されたオッズではない
+    price: float
+    stake: int
     # 100 円あたりの払戻。外れは 0、結果が未確定なら None
     paid: int | None
 
@@ -75,7 +81,7 @@ class EdgeRace(BaseModel):
     # fixed のとき、オッズが発表されたのは発走の何分前か
     minutes_before: int | None = None
     runners: list[EdgeRunner]
-    trio: list[EdgeTrio] = []
+    combos: list[EdgeCombo] = []
 
 
 class EdgeDay(BaseModel):

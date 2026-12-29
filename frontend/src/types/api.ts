@@ -223,6 +223,8 @@ export interface HorseHistoryResponse {
 // ── Edge モデル (ai/edge) ─────────────────────────────────────────────────────
 
 export type EdgeBet = 'win' | 'place';
+/** 連系 (試験中)。馬連、馬単、三連複、三連単の順。 */
+export type EdgeComboBet = 'quinella' | 'exacta' | 'trio' | 'trifecta';
 
 export interface EdgeRunner {
   post_position: number;
@@ -246,6 +248,9 @@ export interface EdgeRunner {
   ev_place: number;
   pick_win: boolean;
   pick_place: boolean;
+  /** 購入額 (円)。公開用の過去のレースは、送り直すまでこの項目が無い。 */
+  stake_win?: number;
+  stake_place?: number;
   /**
    * AI の予測と市場の予測の差のうち、影響の大きい要因。effect の単位は確率。
    * 公開用の過去のレースは、送り直すまで以前の形のままで、この項目が無い。
@@ -264,15 +269,19 @@ export interface EdgeRace {
   /** fixed のとき、オッズが発表されたのは発走の何分前か。 */
   minutes_before?: number | null;
   runners: EdgeRunner[];
-  /** 三連複の購入候補 (試験中)。期待値の高い順。 */
-  trio?: EdgeTrio[];
+  /** 連系の購入候補 (試験中)。公開用の過去のレースは、送り直すまでこの項目が無い。 */
+  combos?: EdgeCombo[];
 }
 
-export interface EdgeTrio {
+export interface EdgeCombo {
+  bet: EdgeComboBet;
+  /** 馬単と三連単は着順どおり。 */
   numbers: number[];
-  odds: number;
-  p: number;
   ev: number;
+  /** 的中した場合の倍率の見込み。単勝の支持率から求めた値で、発表されたオッズではない。 */
+  price: number;
+  /** 購入額 (円)。 */
+  stake: number;
   /** 100 円あたりの払戻。不的中は 0、結果が未確定なら null。 */
   paid: number | null;
 }
@@ -283,54 +292,46 @@ export interface EdgeDay {
 }
 
 export interface EdgeSummary {
-  level: number;
   bets: number;
+  /** 購入額の合計 (円)。 */
+  stake: number;
   roi: number | null;
   ci: [number, number] | null;
   hit_rate: number | null;
 }
 
-export interface EdgeBetReport {
+/** 期間ごとの成績。`days` は検証した開催日の数。 */
+export interface EdgePeriods {
+  chosen: EdgeSummary & { days: number };
+  later: EdgeSummary & { days: number };
+  recent: EdgeSummary & { days: number };
+  years: (EdgeSummary & { year: number })[];
+}
+
+export interface EdgeBetReport extends EdgePeriods {
   rule: number;
-  chosen: EdgeSummary;
-  years: { year: number; bets: number; roi: number }[];
   /** 判断した時点から確定までの、オッズの変化の比率。spread は馬ごとのばらつき (対数の標準偏差)。 */
   moved: { picks: number | null; all: number; spread: number };
 }
 
-/** 期待値の帯 (low 以上 high 未満) ごとの、見込みと実際の回収率。 */
-export interface EdgeCalibration extends Omit<EdgeSummary, 'level'> {
+export interface EdgeCalibration extends EdgeSummary {
   low: number;
   high: number;
   /** 期待値の平均。 */
   expected: number;
 }
 
-/** 購入方法ごとの成績。first はオッズの推移を使用しない場合、value は採用している方法。 */
-export interface EdgeMethod extends Omit<EdgeSummary, 'level'> {
-  method: 'favorite' | 'top_pick' | 'first' | 'value';
+export interface EdgeMethod extends EdgeSummary {
+  method: 'favorite' | 'top_pick' | 'flat' | 'first' | 'value';
 }
 
-/** 単勝オッズの帯 (low 以上 high 未満) ごとの、出走馬の数と購入候補の成績。 */
-export interface EdgeBand extends Omit<EdgeSummary, 'level'> {
+export interface EdgeBand extends EdgeSummary {
   low: number;
   high: number;
   runners: number;
 }
 
-/** 三連複の検証結果。`later` は、条件を選んだ後の年だけの成績。 */
-export interface EdgeTrioReport {
-  rule: number;
-  max_odds: number;
-  first_year: number;
-  later_from: number;
-  days: number;
-  chosen: Omit<EdgeSummary, 'level'>;
-  later: Omit<EdgeSummary, 'level'>;
-  drift: (Omit<EdgeSummary, 'level'> & { sigma: number })[];
-}
-
-export type SimulationBet = EdgeBet;
+export type SimulationBet = EdgeBet | EdgeComboBet;
 /** edge: 期待値で選んだ購入候補、top_pick: AI の本命、favorite: 1番人気。 */
 export type SimulationMethod = 'edge' | 'top_pick' | 'favorite';
 
@@ -338,6 +339,8 @@ export type SimulationMethod = 'edge' | 'top_pick' | 'favorite';
 export interface SimulationData {
   rules: Partial<Record<SimulationBet, number>>;
   min_level: number;
+  /** 購入額の基準額 (円)。 */
+  bank: number;
   days: string[];
   races_per_day: number[];
   /** 1 レース 1 文字の区分の番号 (36 進)。分類できなければ `-`。 */
@@ -357,6 +360,8 @@ export interface SimulationData {
     pay: number[];
     /** 期待値 (0.01 単位、切り捨て)。 */
     level?: number[];
+    /** 購入額 (100 円単位)。無ければすべて 100 円。 */
+    stake?: number[];
   }[];
 }
 
@@ -373,7 +378,13 @@ export interface EdgeReport {
   methods: Record<EdgeBet, EdgeMethod[]>;
   bands: Record<EdgeBet, EdgeBand[]>;
   calibration: Record<EdgeBet, EdgeCalibration[]>;
-  trio?: EdgeTrioReport;
+  /** 成績を分けて示す期間の、最初の年。 */
+  later_from: number;
+  recent_from: number;
+  /** 連系 (試験中) の成績。検証の開始年は、単勝・複勝と違う。 */
+  combos?: { first_year: number; bets: Record<EdgeComboBet, EdgePeriods> };
+  /** 購入額の決め方。基準額 (円)、1 点の上限の割合、単位 (円)。 */
+  staking: { bank: number; cap: number; unit: number };
   /** 購入候補を選んだオッズは、発走の約何分前の値か。 */
   minutes: number;
 }

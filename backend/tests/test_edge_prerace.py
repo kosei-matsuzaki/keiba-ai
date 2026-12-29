@@ -98,13 +98,6 @@ class Model:
         return pred, Reasons(["騎手"], {b: z.astype("uint8") for b, z in zeros.items()}, {b: z + 0.1 for b, z in zeros.items()})
 
 
-class AllOddsModel:
-    """三連複の計算に使う型。"""
-
-    def predict(self, frame):  # noqa: ANN001, ANN201
-        return frame.assign(model="all")
-
-
 @pytest.fixture()
 def predict(in_memory_engine, tmp_path, monkeypatch):
     """確定オッズ 9.0 倍のレースを予測する関数。``missing`` は、検証の期間にあるのに時系列オッズが無いレース。"""
@@ -124,9 +117,8 @@ def predict(in_memory_engine, tmp_path, monkeypatch):
     empty = pd.DataFrame(columns=["race_id", "minutes"])
     keys = pd.DataFrame({"race_id": [RACE] * 2, "no": [1, 2]})
     monkeypatch.setattr(service, "_folder", lambda: tmp_path)
-    monkeypatch.setattr(service, "_trio", lambda folder: None)
+    monkeypatch.setattr(service, "_combos", lambda folder: None)
     monkeypatch.setattr(service, "_model", lambda folder: Model())
-    monkeypatch.setattr(service, "_all_odds_model", lambda folder: AllOddsModel())
     monkeypatch.setattr(service, "feature_table", lambda engine, since: None)
     monkeypatch.setattr(service, "extra_table", lambda engine, since: keys)
     monkeypatch.setattr(service, "mining_features", lambda frame: keys)
@@ -158,26 +150,36 @@ def test_model_that_knows_the_result_is_never_used(predict):
 def test_no_candidates_from_the_odds_of_the_day_before(predict, monkeypatch, tmp_path):
     from db.jravan_import import odds_rows, write_odds
 
-    def candidates() -> tuple[bool, bool, int]:
+    def candidates() -> tuple:
         race = predict()
-        return race["runners"][0]["pick_win"], race["runners"][0]["pick_place"], len(race["trio"])
+        first = race["runners"][0]
+        return first["pick_win"], first["stake_win"], first["pick_place"], len(race["combos"])
 
-    monkeypatch.setattr(service, "usable_variant", lambda signals: None if signals.empty else "full")
-    monkeypatch.setattr(service, "_trio", lambda folder: {"model": None})
-    monkeypatch.setattr(service.trio, "load_odds", lambda s, race_id, *, confirmed: {"三連複": {}})
-    monkeypatch.setattr(service.trio, "trio_picks", lambda model, odds, rows: [{"numbers": [1, 2, 3]}])
-    assert candidates() == (True, False, 1)
+    row = {"bet": "quinella", "numbers": [1, 2], "ev": 1.2, "price": 9.0, "stake": 100}
+    monkeypatch.setattr(service, "_combos", lambda folder: ({"quinella": None}, None, {}))
+    monkeypatch.setattr(service.combo, "candidates", lambda models, pred, pairs: {r: [dict(row)] for r in pred["race_id"].unique()})
+    assert candidates() == (True, 500, False, 1)
+    assert predict()["combos"][0]["paid"] is None  # 結果はまだ無い
     write_odds(make_odds_engine(tmp_path / "odds.db"), odds_rows([_record(POST - timedelta(hours=14), 9.0)], "x"))
-    assert candidates() == (False, False, 0)
+    assert candidates() == (False, 0, False, 0)
     assert predict()["runners"][0]["ev_win"] == 4.5  # 予想は前日から見られる
 
 
-def test_trio_uses_the_model_with_all_odds(predict, monkeypatch):
-    monkeypatch.setattr(service, "usable_variant", lambda signals: None if signals.empty else "full")
-    monkeypatch.setattr(service, "_trio", lambda folder: {"model": None})
-    monkeypatch.setattr(service.trio, "load_odds", lambda s, race_id, *, confirmed: {"三連複": {}})
-    monkeypatch.setattr(
-        service.trio, "trio_picks",
-        lambda model, odds, rows: [{"numbers": [1, 2, 3], "model": rows["model"].iloc[0]}],
-    )
-    assert predict()["trio"][0]["model"] == "all"
+def test_report_weights_each_bet_by_its_stake():
+    """単勝 60 倍以上の馬も対象にし、購入額が 0 円の馬は除く。"""
+    pred = pd.DataFrame({
+        "race_id": ["a", "a", "b", "b"], "no": [1, 2, 1, 2], "year": 2020, "date": ["2020-01-05"] * 2 + ["2020-01-06"] * 2,
+        "win_odds": [3.0, 80.0, 2.0, 50.0], "place_low": 1.5, "close_win_odds": [3.0, 80.0, 2.0, 50.0], "close_place_low": 1.5,
+        "place_payout": 2.0, "p_win": [0.4, 0.02, 0.3, 0.02], "p_top3": 0.4, "minutes": 6.0,
+        "ev_win": [1.1, 1.9, 0.8, 1.02], "ev_place": 0.9, "ev_win_first": 0.5, "ev_place_first": 0.5,
+        "pay_win": [3.0, 0.0, 2.0, 0.0], "pay_place": 0.0,
+    })  # fmt: skip
+    report = prerace.build_report(pred)
+    # 3 倍・期待値 1.1 は 500 円、80 倍・期待値 1.9 は 100 円、50 倍・期待値 1.02 は 0 円
+    chosen = report["bets"]["win"]["chosen"]
+    assert (chosen["bets"], chosen["stake"], chosen["roi"], chosen["days"]) == (2, 600, 2.5, 2)
+    methods = {m["method"]: m for m in report["methods"]["win"]}
+    assert (methods["flat"]["bets"], methods["flat"]["roi"]) == (3, 1.0)
+    assert "first" not in methods  # 1 点も購入しない方法は載せない
+    assert [b["bets"] for b in report["bands"]["win"]] == [1, 0, 0, 0, 0, 1, 0]
+    assert report["bets"]["place"]["chosen"]["roi"] is None

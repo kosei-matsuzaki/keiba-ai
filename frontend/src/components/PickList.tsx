@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
+import { Combo } from '@/components/Combo';
 import { Umaban } from '@/components/Umaban';
 import { cn } from '@/lib/cn';
-import { BET_LABEL, placeRange, type Pick } from '@/lib/edge';
-import { formatCount, formatOdds, formatPercent, formatRatio } from '@/lib/formatters';
+import { BET_LABEL, comboPicksOf, picksOf, placeRange, type ComboPick, type Pick } from '@/lib/edge';
+import { formatOdds, formatPercent, formatRatio, formatYen } from '@/lib/formatters';
+import type { EdgeRace } from '@/types/api';
 
 interface PickListProps {
   picks: Pick[];
@@ -22,7 +24,7 @@ export function PickList({ picks, race }: PickListProps) {
         return (
           <li
             key={`${p.raceId}-${p.bet}-${p.runner.post_position}`}
-            className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.75rem_3.25rem] items-center gap-x-3 px-3 py-2 sm:grid-cols-[2.5rem_minmax(0,1fr)_7.5rem_5.5rem_4rem_6rem]"
+            className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.75rem_5.5rem] items-center gap-x-3 px-3 py-2 sm:grid-cols-[2.5rem_minmax(0,1fr)_7.5rem_5.5rem_4rem_5.5rem]"
           >
             <span className="text-sm font-bold">{BET_LABEL[p.bet]}</span>
             <div className="flex min-w-0 items-center gap-2">
@@ -50,15 +52,7 @@ export function PickList({ picks, race }: PickListProps) {
             <Cell label="期待値">
               <span className="text-primary">{formatRatio(p.ev)}</span>
             </Cell>
-            {p.paid != null && (
-              <Cell label="結果">
-                {p.paid > 0 ? (
-                  <span className="text-primary">{formatCount(p.paid)}円</span>
-                ) : (
-                  <span className="font-normal text-muted-foreground">不的中</span>
-                )}
-              </Cell>
-            )}
+            <Outcome stake={p.stake} paid={p.paid} />
           </li>
         );
       })}
@@ -66,7 +60,43 @@ export function PickList({ picks, race }: PickListProps) {
   );
 }
 
-function Cell({
+/** 連系の購入候補 (試験中)。 */
+export function ComboList({ combos, runners }: { combos: ComboPick[]; runners: number }) {
+  return (
+    <ul className="divide-y divide-border rounded-sm bg-card">
+      {combos.map((c) => (
+        <li
+          key={`${c.type} ${c.combo}`}
+          className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem_5.5rem] items-center gap-x-3 px-3 py-2 sm:grid-cols-[2.75rem_minmax(0,1fr)_7.5rem_4rem_5.5rem]"
+        >
+          <span className="text-sm font-bold">{c.type}</span>
+          <Combo type={c.type} combo={c.combo} runners={runners} className="flex-wrap" />
+          <Cell label="想定オッズ" className="hidden sm:block">
+            {formatOdds(c.price)}
+          </Cell>
+          <Cell label="期待値">{formatRatio(c.ev)}</Cell>
+          <Outcome stake={c.stake} paid={c.paid} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 購入額。結果が確定していれば、その金額で購入した場合の払戻を加える。 */
+export function Outcome({ stake, paid }: { stake: number; paid: number | null }) {
+  if (paid === null) return <Cell label="購入額">{formatYen(stake)}</Cell>;
+  return (
+    <Cell label={`購入額 ${formatYen(stake)}`}>
+      {paid > 0 ? (
+        <span className="text-success">{formatYen((paid * stake) / 100)}</span>
+      ) : (
+        <span className="font-normal text-muted-foreground">不的中</span>
+      )}
+    </Cell>
+  );
+}
+
+export function Cell({
   label,
   className,
   children,
@@ -77,27 +107,34 @@ function Cell({
 }) {
   return (
     <div className={cn('text-right', className)}>
-      <div className="text-2xs text-muted-foreground">{label}</div>
+      <div className="whitespace-nowrap text-2xs text-muted-foreground">{label}</div>
       <div className="font-mono text-sm font-bold tabular-nums">{children}</div>
     </div>
   );
 }
 
-/** 1 点 100 円で購入した場合の、確定済みの分の収支。締切前に選べなかった候補は数えない。 */
-export function PickResult({ picks }: { picks: Pick[] }) {
-  const done = picks.filter((p) => p.fixed && p.paid != null);
+/** 購入候補を推奨の購入額で購入した場合の、確定済みの分の成績。締切前に選べなかった候補は数えない。 */
+export function PickResult({ races }: { races: EdgeRace[] }) {
+  const fixed = races.filter((r) => r.odds === 'fixed');
+  const combos = fixed.flatMap(comboPicksOf);
+  return (
+    <div className="flex flex-col items-end">
+      <ResultLine bets={picksOf(fixed)} />
+      <ResultLine label="試験中" bets={combos} />
+    </div>
+  );
+}
+
+function ResultLine({ label, bets }: { label?: string; bets: { stake: number; paid: number | null }[] }) {
+  const done = bets.filter((b) => b.paid !== null);
   if (done.length === 0) return null;
-  const paid = done.reduce((s, p) => s + (p.paid ?? 0), 0);
-  const hits = done.filter((p) => (p.paid ?? 0) > 0).length;
-  const roi = paid / (done.length * 100);
+  const roi = done.reduce((s, b) => s + (b.paid! * b.stake) / 100, 0) / done.reduce((s, b) => s + b.stake, 0);
   return (
     <p className="text-sm text-muted-foreground">
-      {done.length}点中 {hits}点的中、回収率{' '}
+      {label && <span className="mr-2 text-2xs text-warning">{label}</span>}
+      {done.length}点中 {done.filter((b) => b.paid! > 0).length}点的中、回収率{' '}
       <span
-        className={cn(
-          'font-mono text-base font-bold tabular-nums',
-          roi >= 1 ? 'text-primary' : 'text-destructive'
-        )}
+        className={cn('font-mono text-base font-bold tabular-nums', roi >= 1 ? 'text-primary' : 'text-destructive')}
       >
         {formatPercent(roi, 0)}
       </span>

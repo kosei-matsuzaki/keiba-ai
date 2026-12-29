@@ -6,8 +6,8 @@
 購入候補は、判断する時点 (発走の約 6 分前) のオッズで選んだものに固定する。終わったレースを確定オッズで
 計算すると、購入できなかった候補の成績になる (``ai/edge/prerace.py``)。
 
-単勝・複勝の候補は ``ai/edge/value.py`` のモデルで計算する。三連複 (試験中) の候補だけは、全券種の
-オッズから確率を求めるモデル (``ai/edge/model.py``) を使う。
+期待値は、単勝・複勝が ``ai/edge/value.py``、連系 (試験中) が ``ai/edge/combo.py``、購入額は
+``ai/edge/staking.py`` で計算する。購入額が 0 円の馬と組は候補にしない。
 """
 
 from __future__ import annotations
@@ -24,21 +24,21 @@ import pandas as pd
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from ai.edge import prerace, simulation, trio, value
+from ai.edge import combo, prerace, simulation, staking, value
 from ai.edge.extra import extra_table, mining_features
 from ai.edge.features import KEYS, feature_table, with_race_day_values
 from ai.edge.market import load_signals
-from ai.edge.model import EdgeModel, usable_variant
+from ai.edge.model import usable_variant
 from ai.edge.path import live_paths, path_features
-from ai.edge.train import current_dir, picks
-from ai.edge.value import RULES, SINCE, Reasons, ValueModel
+from ai.edge.train import current_dir
+from ai.edge.value import RULES, SINCE, Reasons, ValueModel, stakes_of
 from core.bet_types import normalize_combo
 from db.jravan_db import make_jravan_engine
 from db.models.entry import Entry
 from db.models.horse import Horse
 from db.models.payout import Payout
 from db.models.race import Race, is_central_race
-from db.odds_db import RaceOdds, odds_session_scope
+from db.odds_db import RaceOdds, decompress_odds, odds_session_scope
 from db.session import session_scope
 
 _MIN_FACTOR = 0.0005  # 0.1 ポイントに満たない要因は返さず、画面で「その他」にまとめる
@@ -61,27 +61,18 @@ def _model(folder: str) -> ValueModel:
 
 
 @lru_cache(maxsize=1)
-def _all_odds_model(folder: str) -> EdgeModel:
-    """三連複の計算に使う、全券種のオッズから確率を求めるモデル。"""
-    return EdgeModel.load(Path(folder) / "full.pkl")
-
-
-@lru_cache(maxsize=1)
-def _trio(folder: str) -> dict | None:
-    """三連複の係数 (``model``) と、過去のレースの購入候補 (``past``)。
-
-    ``past`` は確定オッズで選んだものなので、画面には出さない。三連複の過去の推移は提供されていない。
-    """
-    path = Path(folder) / trio.FILE
-    return pickle.loads(path.read_bytes()) if path.exists() else None  # noqa: S301 — 自分で保存したファイル
+def _combos(folder: str) -> tuple[dict[str, combo.ComboModel], pd.DataFrame, dict[str, np.ndarray]] | None:
+    """(連系の式, 過去の購入候補, レースごとの行番号)。まだ学習していなければ None。"""
+    path = Path(folder) / combo.FILE
+    if not path.exists():
+        return None
+    saved = pickle.loads(path.read_bytes())  # noqa: S301 — 自分で保存したファイル
+    return saved["models"], saved["past"], saved["past"].groupby("race_id").indices
 
 
 @lru_cache(maxsize=1)
 def _report(folder: str) -> dict:
-    confirmed, fixed = (
-        json.loads((Path(folder) / f).read_text(encoding="utf-8")) for f in ("report.json", prerace.REPORT_FILE)
-    )
-    return ({"trio": confirmed["trio"]} if "trio" in confirmed else {}) | fixed
+    return json.loads((Path(folder) / prerace.REPORT_FILE).read_text(encoding="utf-8"))
 
 
 def _folder() -> Path | None:
@@ -95,12 +86,16 @@ def load_report() -> dict | None:
     folder = _folder()
     if folder is None:
         return None
-    return _report(str(folder)) | {"trained_at": folder.name, "rules": RULES}
+    return _report(str(folder)) | {
+        "trained_at": folder.name, "rules": RULES,
+        "staking": {"bank": staking.BANK, "cap": staking.CAP, "unit": staking.UNIT},
+    }
 
 
 @lru_cache(maxsize=1)
 def _simulation(folder: str, engine: Engine) -> bytes:
-    data = simulation.build(engine, _walkforward(folder)[0])
+    combos = _combos(folder)
+    data = simulation.build(engine, _walkforward(folder)[0], combos[1] if combos else None)
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
 
@@ -112,7 +107,7 @@ def load_simulation(engine: Engine) -> bytes | None:
 
 def _runners(pred: pd.DataFrame, reasons: Reasons) -> list[dict]:
     """``reasons`` は ``pred`` と同じ行の並び。"""
-    pred = pred.assign(pick_win=picks(pred, "win", RULES["win"]), pick_place=picks(pred, "place", RULES["place"]))
+    pred = pred.assign(stake_win=stakes_of(pred, "win"), stake_place=stakes_of(pred, "place"))
     out = []
     for i, row in enumerate(pred.to_dict("records")):
         factors = {
@@ -131,8 +126,8 @@ def _runners(pred: pd.DataFrame, reasons: Reasons) -> list[dict]:
                     for k in ("win_odds", "place_low", "place_high", "market_win", "market_top3",
                               "p_win", "p_top3", "place_payout", "ev_win", "ev_place")
                 },
-                "pick_win": bool(row["pick_win"]),
-                "pick_place": bool(row["pick_place"]),
+                **{f"pick_{b}": bool(row[f"stake_{b}"]) for b in RULES},
+                **{f"stake_{b}": int(row[f"stake_{b}"]) for b in RULES},
                 "factors": factors,
             }
         )
@@ -154,7 +149,8 @@ def _attach_facts(engine: Engine, races: dict[str, dict]) -> dict[str, dict]:
             (r, bet, normalize_combo(combo)): amount
             for r, bet, combo, amount in s.execute(
                 select(Payout.race_id, Payout.bet_type, Payout.combo, Payout.amount).where(
-                    Payout.race_id.in_(list(races)), Payout.bet_type.in_(["単勝", "複勝", "三連複"])
+                    Payout.race_id.in_(list(races)),
+                    Payout.bet_type.in_(["単勝", "複勝", *(k.name for k in combo.KINDS.values())]),
                 )
             )
         }
@@ -165,9 +161,10 @@ def _attach_facts(engine: Engine, races: dict[str, dict]) -> dict[str, dict]:
             h["horse_name"], h["finish_position"] = runners.get((race_id, no), (None, None))
             for bet, key in (("単勝", "return_win"), ("複勝", "return_place")):
                 h[key] = paid.get((race_id, bet, str(no)), 0) if race_id in settled else None
-        for c in race["trio"]:
-            combo = "-".join(map(str, c["numbers"]))
-            c["paid"] = paid.get((race_id, "三連複", combo), 0) if race_id in settled else None
+        for c in race["combos"]:
+            kind = combo.KINDS[c["bet"]]
+            key = (race_id, kind.name, ("→" if kind.ordered else "-").join(map(str, c["numbers"])))
+            c["paid"] = paid.get(key, 0) if race_id in settled else None
     return races
 
 
@@ -181,12 +178,13 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
     if folder is None:
         return {}
     walkforward, rows_of, reasons, missing = _walkforward(str(folder))
-    combos = _trio(str(folder))
+    models, past, combo_rows = _combos(str(folder)) or (None, None, {})
     result = {
         r: {
             "source": "walkforward", "odds": "fixed",
             "minutes_before": round(float(walkforward["minutes"].iloc[rows_of[r][0]])),
-            "runners": _runners(walkforward.iloc[rows_of[r]], reasons.take(rows_of[r])), "trio": [],
+            "runners": _runners(walkforward.iloc[rows_of[r]], reasons.take(rows_of[r])),
+            "combos": combo.as_dicts(past.iloc[combo_rows[r]]) if r in combo_rows else [],
         }
         for r in race_ids
         if r in rows_of
@@ -197,19 +195,22 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
     parts: list[pd.DataFrame] = []
     state: dict[str, str] = {}
     taken: dict[str, dict] = {}  # 発走前のオッズの時点
-    pools: dict[str, dict] = {}  # 三連複の計算に使うオッズ
+    pairs: list[tuple[str, int, float]] = []  # 連系の計算に使う、馬連のオッズ
 
     def read(s: Session, race_id: str, name: str) -> bool:
         """予測に使うオッズを集める。揃っていなければ False。"""
         signals = load_signals(s, race_id, confirmed=False)
-        usable = usable_variant(signals)
-        if usable is None:
+        if usable_variant(signals) is None:
             return False
         parts.append(signals)
         state[race_id] = name
-        odds = trio.load_odds(s, race_id, confirmed=False) if combos and usable == "full" else None
-        if odds is not None:
-            pools[race_id] = odds
+        quinella = s.scalar(
+            select(RaceOdds.data).where(
+                RaceOdds.race_id == race_id, RaceOdds.bet_type == "馬連", RaceOdds.is_confirmed == 0, RaceOdds.n_combos > 0
+            )
+        )
+        if quinella is not None:
+            pairs.extend(combo.pair_rows(race_id, decompress_odds(quinella)))
         at = s.scalar(
             select(RaceOdds.official_datetime).where(RaceOdds.race_id == race_id, RaceOdds.bet_type == "単勝")
         )
@@ -233,21 +234,17 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
     if frame.empty:
         return result
     pred, reasons = _model(str(folder)).predict(frame)
-    # 三連複の係数は、全券種のオッズを使うモデルの予測に合わせて求めてある
-    with_all = _features(engine, signals[signals["race_id"].isin(pools)])
-    full = _all_odds_model(str(folder)).predict(with_all) if len(with_all) else with_all
-    combo_rows = dict(iter(full.groupby("race_id")))
     eve = _on_eve(engine, {r: t["odds_at"] for r, t in taken.items()})
+    today = pred[~pred["race_id"].isin(eve)]
+    found = combo.candidates(models, today, combo.pair_table(pairs)) if models else {}
     for race_id, rows in pred.groupby("race_id").indices.items():
         runners = _runners(pred.iloc[rows], reasons.take(rows))
-        triples = []
         if race_id in eve:
             for h in runners:
-                h["pick_win"] = h["pick_place"] = False
-        elif race_id in combo_rows:
-            triples = trio.trio_picks(combos["model"], pools[race_id], combo_rows[race_id])
+                h.update({f"pick_{b}": False for b in RULES} | {f"stake_{b}": 0 for b in RULES})
         result[race_id] = {
-            "source": "model", "odds": state[race_id], **taken[race_id], "runners": runners, "trio": triples,
+            "source": "model", "odds": state[race_id], **taken[race_id], "runners": runners,
+            "combos": found.get(race_id, []),
         }
     return result
 
@@ -262,20 +259,11 @@ def _on_eve(engine: Engine, odds_at: dict[str, str | None]) -> set[str]:
     return {r for r, day in days if (odds_at[r] or day)[:10] < day}
 
 
-def _features(engine: Engine, signals: pd.DataFrame, since: str | None = None) -> pd.DataFrame:
-    """オッズ ``signals`` に、``since`` 年からのレースで集計した特徴量を付ける。省くと三連複のモデルが使う年になる。"""
-    if signals.empty:
-        return signals
-    with _lock:  # 特徴量の作り直しは 1〜2 分かかるため、同時に 2 本走らせない
-        rows = with_race_day_values(engine, feature_table(engine, since=since), signals["race_id"].unique().tolist())
-    return signals.merge(rows, on=KEYS)
-
-
 def _inputs(engine: Engine, signals: pd.DataFrame, posts: dict[str, tuple[datetime, str]]) -> pd.DataFrame:
     """オッズ ``signals`` に、特徴量とオッズの推移を付ける。``posts`` は判断する時点を過ぎたレース。"""
     ids = signals["race_id"].unique().tolist()
-    frame = _features(engine, signals, SINCE)
-    with _lock:
+    with _lock:  # 特徴量の作り直しは 1〜2 分かかるため、同時に 2 本走らせない
+        frame = signals.merge(with_race_day_values(engine, feature_table(engine, since=SINCE), ids), on=KEYS)
         frame = frame.merge(extra_table(engine, since=SINCE), on=KEYS, how="left")
     if frame.empty:
         return frame
