@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 
 import { BetLog, SumColumns } from '@/components/BetLog';
-import { BetRecorder } from '@/components/BetRecorder';
+import { BetRecorder, type RecordTarget } from '@/components/BetRecorder';
 import { Combo } from '@/components/Combo';
 import { EdgeBoard } from '@/components/EdgeBoard';
 import { EmptyState } from '@/components/EmptyState';
@@ -11,7 +11,7 @@ import { Fold, FoldList } from '@/components/Fold';
 import { GradeTag } from '@/components/GradeTag';
 import { IpatLink } from '@/components/IpatLink';
 import { PageHeader } from '@/components/PageHeader';
-import { ComboList, PickList, PickResult } from '@/components/PickList';
+import { PickList, PickResult } from '@/components/PickList';
 import { PickTotal } from '@/components/PickTotal';
 import { RacePicker } from '@/components/RacePicker';
 import { RecordButton } from '@/components/RecordButton';
@@ -44,7 +44,7 @@ export function RaceDetail() {
   const edgeQuery = useEdgeRace(race_id, live);
   const betsQuery = useBetList();
   const owner = useIsOwner();
-  const [recording, setRecording] = useState(false);
+  const [target, setTarget] = useState<RecordTarget | null>(null);
 
   const race = raceQuery.data;
   const date = searchParams.get('date') ?? race?.date;
@@ -91,12 +91,33 @@ export function RaceDetail() {
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6">
       <div className="flex flex-col gap-4">
-        <Button asChild variant="ghost" size="sm" className="-ml-2 self-start px-2">
-          <Link to={back} aria-label="レース一覧へ戻る">
-            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            {formatDayLabel(race.date)} のレース一覧
-          </Link>
-        </Button>
+        <div className="flex items-center justify-between gap-2">
+          <Button asChild variant="ghost" size="sm" className="-ml-2 pl-2 pr-0">
+            <Link to={back} aria-label="レース一覧へ戻る">
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {formatDayLabel(race.date)}
+                <span className="hidden min-[380px]:inline"> のレース一覧</span>
+              </span>
+            </Link>
+          </Button>
+          <span className="flex items-center gap-2">
+            {hasEntries && !started && <IpatLink />}
+            {hasEntries && owner && (
+              <RecordButton
+                disabled={edgeQuery.isPending || betsQuery.isPending}
+                onClick={() =>
+                  setTarget({
+                    date: race.date,
+                    raceId: race.race_id,
+                    // まだ記録が無ければ、購入候補を選んだ状態で開く
+                    preset: { race, candidates: bets.length === 0 ? candidatesOf(edge ?? undefined) : [] },
+                  })
+                }
+              />
+            )}
+          </span>
+        </div>
         <RacePicker date={race.date} current={race.race_id} className="xl:grid-cols-2 xl:gap-x-8" />
 
         <PageHeader
@@ -130,12 +151,7 @@ export function RaceDetail() {
                 ))}
             </ul>
           }
-        >
-          {hasEntries && !started && <IpatLink />}
-          {hasEntries && owner && (
-            <RecordButton disabled={edgeQuery.isPending || betsQuery.isPending} onClick={() => setRecording(true)} />
-          )}
-        </PageHeader>
+        />
       </div>
 
       {!hasEntries ? (
@@ -146,7 +162,10 @@ export function RaceDetail() {
             <Advice edge={edge} date={race.date} started={started} now={now} isPending={edgeQuery.isPending} />
             {bets.length > 0 && (
               <Fold title="購入した馬券" meta={`${bets.length}点`} aside={<SumColumns sum={sumOf(bets)} />}>
-                <BetLog races={groupByRace(bets)} onAdd={() => setRecording(true)} bare />
+                <BetLog
+                  races={groupByRace(bets)}
+                  onEdit={() => setTarget({ date: race.date, raceId: race.race_id, edit: true })}
+                />
               </Fold>
             )}
           </FoldList>
@@ -154,17 +173,7 @@ export function RaceDetail() {
           {(race.payouts?.length ?? 0) > 0 && <Payouts payouts={race.payouts ?? []} runners={race.entries.length} />}
         </>
       )}
-      {recording && (
-        <BetRecorder
-          target={{
-            date: race.date,
-            raceId: race.race_id,
-            // まだ記録が無ければ、購入候補を選んだ状態で開く
-            preset: { race, candidates: bets.length === 0 ? candidatesOf(edge ?? undefined) : [] },
-          }}
-          onClose={() => setRecording(false)}
-        />
-      )}
+      {target && <BetRecorder target={target} onClose={() => setTarget(null)} />}
     </div>
   );
 }
@@ -199,13 +208,7 @@ function Advice({
   return (
     <Fold title={title} meta={<PickTotal edge={edge} race={{ date }} />} aside={<PickResult races={[edge]} />}>
       <div className="flex flex-col">
-        {picks.length > 0 && <PickList picks={picks} />}
-        {combos.length > 0 && (
-          <>
-            <h4 className={cn('pb-2 text-sm font-bold', picks.length > 0 && 'border-t border-border pt-4')}>連系（試験中）</h4>
-            <ComboList combos={combos} runners={edge.runners.length} />
-          </>
-        )}
+        <PickList picks={picks} combos={combos} runners={edge.runners.length} />
         {note && (
           <p className={cn('border-t border-border py-3 text-2xs', old ? 'text-warning' : 'text-muted-foreground')}>
             {at && !started && `${at} 時点の`}

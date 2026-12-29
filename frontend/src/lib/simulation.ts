@@ -12,7 +12,7 @@ export const DIM_LABEL: Record<Dim, string> = {
   going: '馬場状態', field: '頭数', rank: '単勝人気', odds: '単勝オッズ', month: '月',
 };
 export const BET_NAME: Record<SimulationBet, string> = { ...BET_LABEL, ...COMBO_LABEL };
-/** 表示する順。先頭の `SINGLES` 個が単勝と複勝で、残りは連系 (試験中)。 */
+/** 表示する順。先頭の `SINGLES` 個が単勝と複勝で、残りは連系。 */
 export const BETS = Object.keys(BET_NAME) as SimulationBet[];
 export const SINGLES = 2;
 /** 単勝と複勝だけにある分類。 */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { clearLine, combosOf, emptyDraft, hasCandidate, hintOf, linesOf, toggleCandidate, methodsOf, withColumn, withMethod, withStake, type Slip, type SlipType } from '../lib/betSlip';
-import { raceOf } from './betFixture';
+import { changesOf, clearLine, combosOf, draftOf, emptyDraft, hasCandidate, hintOf, linesOf, toggleCandidate, methodsOf, selectionOf, withColumn, withMethod, withStake, type Slip, type SlipType } from '../lib/betSlip';
+import { betOf, raceOf } from './betFixture';
 
 const pick = (type: SlipType, columns: number[][], slip: Slip = {}) =>
   columns.reduce((s, horses, i) => withColumn(s, type, i, horses), slip);
@@ -54,5 +54,38 @@ describe('記録する馬券の選択', () => {
     expect(methodsOf('単勝')).toEqual(['formation']);
     expect(methodsOf('三連単')).not.toContain('nagashi');
     expect(methodsOf('三連複')).toContain('nagashi');
+  });
+});
+
+describe('記録済みの馬券の編集', () => {
+  const race = raceOf(1, '10:00');
+  const saved = (bet_type: string, combos: string[], stake = 100) => combos.map((combo) => betOf({ bet_type, combo, stake }));
+
+  it('買い方の形に戻し、何も変えなければ差が無い', () => {
+    const trio = pick('三連複', [[1, 2], [3, 4, 5, 6]], withMethod({}, '三連複', 'nagashi'));
+    const bets = [
+      ...saved('三連複', combosOf(trio, '三連複').map((c) => c.replace(/-/g, ' - '))),
+      ...saved('三連単', combosOf(pick('三連単', [[1], [2, 3], [2, 3, 4]]), '三連単'), 200),
+      ...saved('馬連', ['1-2', '3-4']),
+      ...saved('馬連', ['5-6'], 700),
+      ...saved('単勝', ['4', '9']),
+      ...saved('単勝', ['7'], 500),
+    ];
+    const draft = draftOf(race, bets);
+    expect(selectionOf(draft.slip, '三連複').method).toBe('nagashi');
+    expect(linesOf(draft).filter((l) => l.type === '三連単').map((l) => [l.combos.length, l.stake, l.own])).toEqual([[4, 200, false]]);
+    expect(linesOf(draft).filter((l) => l.type === '単勝').map((l) => [l.combos.join(), l.stake])).toEqual([['7', 500], ['4,9', 100]]);
+    expect(changesOf(bets, linesOf(draft))).toEqual({ removed: [], added: [] });
+  });
+
+  it('外した買い目と金額を変えた買い目だけを差にし、枠連は残す', () => {
+    const bets = [...saved('複勝', ['3', '5']), ...saved('馬連', ['1-2'], 300), ...saved('枠連', ['1-1'])];
+    const draft = draftOf(race, bets);
+    const pair = linesOf(draft).find((l) => l.type === '馬連')!;
+    const next = { ...withStake(draft, pair, 500), slip: { ...draft.slip, ...pick('複勝', [[3]]) } };
+    expect(changesOf(bets, linesOf(next))).toEqual({
+      removed: [bets[1].id, bets[2].id],
+      added: [{ type: '馬連', combo: '1-2', stake: 500 }],
+    });
   });
 });

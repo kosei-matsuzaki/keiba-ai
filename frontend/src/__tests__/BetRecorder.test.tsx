@@ -10,6 +10,7 @@ import { edgeRunner } from './edgeFixture';
 
 vi.mock('../lib/api', () => ({
   createBetsBulk: vi.fn(),
+  deleteBets: vi.fn(),
   fetchBets: vi.fn(),
   fetchEdgeDay: vi.fn(),
   fetchHealth: vi.fn(),
@@ -20,7 +21,7 @@ vi.mock('../lib/api', () => ({
   isNotFoundError: vi.fn().mockReturnValue(false),
 }));
 
-import { createBetsBulk, fetchBets, fetchEdgeDay, fetchRaceDetail, fetchRacesByDate } from '../lib/api';
+import { createBetsBulk, deleteBets, fetchBets, fetchEdgeDay, fetchRaceDetail, fetchRacesByDate } from '../lib/api';
 
 const races = [raceOf(8, '13:50'), raceOf(9, '14:25')];
 const edge: EdgeRace = {
@@ -52,6 +53,7 @@ beforeEach(() => {
   vi.mocked(fetchEdgeDay).mockResolvedValue({ date: RACE_DAY, races: [edge] });
   vi.mocked(fetchBets).mockResolvedValue({ total: 0, items: [] });
   vi.mocked(createBetsBulk).mockResolvedValue({ total: 1, items: [] });
+  vi.mocked(deleteBets).mockResolvedValue(undefined as never);
 });
 
 describe('購入の記録', () => {
@@ -193,5 +195,59 @@ describe('購入の記録', () => {
     await waitFor(() => expect(button('記録する')).toBeEnabled());
     expect(button('1番 馬1 単勝')).toHaveAttribute('aria-pressed', 'true');
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('購入した馬券の編集', () => {
+  const race_id = races[0].race_id;
+  const bets = [
+    betOf({ race_id, bet_type: '単勝', combo: '2', stake: 300, source: 'recommendation' }),
+    betOf({ race_id, bet_type: '複勝', combo: '3', stake: 200 }),
+    betOf({ race_id: races[1].race_id, bet_type: '単勝', combo: '1' }),
+  ];
+  const edit = () => {
+    vi.mocked(fetchBets).mockResolvedValue({ total: bets.length, items: bets });
+    return open({ edit: true });
+  };
+
+  it('いまの馬券を選んだ状態で開き、変えた分だけを置き換える', async () => {
+    const user = await edit();
+    expect(screen.getByRole('dialog', { name: '購入した馬券を編集' })).toBeInTheDocument();
+    // 編集中にほかのレースへは移らない
+    expect(screen.queryByRole('button', { name: /^中山9R/ })).toBeNull();
+    expect(button('2番 馬2 単勝')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('3番 馬3 複勝')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('保存する')).toBeDisabled();
+    await user.click(button('中山8R 単勝の1点の金額を増やす'));
+    await user.click(button('4番 馬4 複勝'));
+    await user.click(button('保存する'));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sent()).toEqual([{
+      race_id,
+      replace_ids: [bets[0].id],
+      points: [
+        { bet_type: '単勝', combo: '2', stake: 400, source: 'recommendation' },
+        { bet_type: '複勝', combo: '4', stake: 200, source: 'manual' },
+      ],
+    }]);
+  });
+
+  it('すべて外すと、削除のボタンに変わる', async () => {
+    const user = await edit();
+    await user.click(button('すべて外す'));
+    await user.click(button('2点を削除'));
+    await waitFor(() => expect(deleteBets).toHaveBeenCalledWith([bets[0].id, bets[1].id]));
+    expect(createBetsBulk).not.toHaveBeenCalled();
+  });
+
+  it('変更を保存していないときだけ、閉じる前に確認する', async () => {
+    const user = await edit();
+    await user.click(button('2番 馬2 単勝'));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alert')).toHaveTextContent('変更を保存していません。');
+    await user.click(button('編集に戻る'));
+    await user.click(button('2番 馬2 単勝'));
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalled();
   });
 });

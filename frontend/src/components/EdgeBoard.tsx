@@ -4,9 +4,10 @@ import { ChevronRight } from 'lucide-react';
 import { HorsePastRuns } from '@/components/HorsePastRuns';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Umaban } from '@/components/Umaban';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/cn';
 import { BET_LABEL, BET_ORDER, factorsOf, isEve, placeRange, scaleMax, viewOf } from '@/lib/edge';
-import { formatOdds, formatPercent, formatRatio, formatYen } from '@/lib/formatters';
+import { formatOdds, formatPercent, formatRatio } from '@/lib/formatters';
 import { clockOf } from '@/lib/raceTime';
 import type { EdgeBet, EdgeRace, EdgeRunner, EntrySummary } from '@/types/api';
 
@@ -37,17 +38,25 @@ const MEASURES: { key: Measure; label: string }[] = [
   { key: 'ev', label: '期待値' },
 ];
 
+/** 狭い画面での並べ替えの選択肢。広い画面では、列の見出しを押す。 */
+const SORTS: { key: SortKey; label: string }[] = [
+  ...BET_ORDER.flatMap((bet) =>
+    MEASURES.map((m) => ({ key: `${bet}-${m.key}` as const, label: `${BET_LABEL[bet]}の${m.label}` }))
+  ),
+  { key: 'no', label: '馬番' },
+  { key: 'finish', label: '着順' },
+];
+
 /**
- * 広い画面では 1 頭を 1 行に、狭い画面では 1 頭を「馬名」と「単勝と複勝の 6 列」の 2 段にする。
- * どちらも横に送らずに、単勝と複勝を見比べられる幅に収める。
+ * 広い画面では 1 頭を 1 行にする。狭い画面では「馬名」「単勝」「複勝」の 3 段に分け、
+ * 単勝と複勝の同じ列を上下にそろえる。どちらも横には送らない。
  */
+const NARROW = 'grid-cols-[1.75rem_minmax(0,1fr)_5.5rem_2.5rem] ';
 const COLS = {
   results:
-    'grid-cols-[1.75rem_2.5rem_minmax(2.25rem,1fr)_2.5rem_2.5rem_minmax(3.75rem,1.5fr)_2.5rem] ' +
-    'lg:grid-cols-[1.75rem_minmax(9rem,14rem)_minmax(7rem,1fr)_3.75rem_3.5rem_minmax(7rem,1fr)_5.25rem_3.5rem_2.5rem]',
+    NARROW + 'lg:grid-cols-[1.75rem_minmax(9rem,14rem)_minmax(7rem,1fr)_3.75rem_3rem_minmax(7rem,1fr)_5.25rem_3rem_2.5rem]',
   before:
-    'grid-cols-[1.75rem_2.5rem_minmax(2.25rem,1fr)_2.5rem_2.5rem_minmax(3.75rem,1.5fr)_2.5rem] ' +
-    'lg:grid-cols-[1.75rem_minmax(9rem,14rem)_minmax(7rem,1fr)_3.75rem_3.5rem_minmax(7rem,1fr)_5.25rem_3.5rem]',
+    NARROW + 'lg:grid-cols-[1.75rem_minmax(9rem,14rem)_minmax(7rem,1fr)_3.75rem_3rem_minmax(7rem,1fr)_5.25rem_3rem]',
 };
 /** 予測が無いレースの列。馬番、馬名、単勝、人気 (と着順)。 */
 const PLAIN = {
@@ -65,8 +74,8 @@ interface EdgeBoardProps {
 /**
  * 出馬表。単勝 (1着) と複勝 (3着以内) の、AI の予測、オッズ、期待値を 1 つの表に並べる。
  *
- * どの列も 2 段で、比べる相手を下の段に置く。AI の下は市場の予測、オッズの下は確定オッズ、
- * 期待値の下は購入額とする。予測の差が大きくても、控除率を超えなければ購入候補にならない。
+ * 広い画面では、比べる相手を下の段に置く。AI の下は市場の予測、オッズの下は確定オッズとする。
+ * 狭い画面では、市場の予測を帯の縦線だけで示し、確定オッズは行を開くと見せる。
  */
 export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
   const [sort, setSort] = useState<SortKey | null>(null);
@@ -102,7 +111,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
   // 当日のオッズが届くまでは、まだ購入候補を選んでいない
   const eve = edge != null && isEve(edge, raceDate);
   const line = cn(
-    'grid items-center gap-x-1.5 px-2 sm:px-3 lg:gap-x-3',
+    'grid items-center gap-x-2 px-3 lg:gap-x-3',
     (edge ? COLS : PLAIN)[hasResults ? 'results' : 'before']
   );
 
@@ -138,7 +147,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
   const subOf: Record<Measure, string | undefined> = {
     ai: '市場',
     odds: showFinal ? '確定' : undefined,
-    ev: eve ? undefined : '購入額',
+    ev: undefined,
   };
 
   return (
@@ -146,9 +155,21 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       <SectionHeading
         aside={
           edge && (
-            <span className="flex items-center gap-x-4 text-2xs text-muted-foreground">
+            <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-2xs text-muted-foreground">
               <Legend />
               オッズ {edge.odds_at ? `${clockOf(edge.odds_at)} 時点` : edge.minutes_before == null ? '発走前' : `発走約${edge.minutes_before}分前`}
+              <Select value={key} onValueChange={(k) => setSort(k as SortKey)}>
+                <SelectTrigger aria-label="並べ替え" className="w-auto gap-2 lg:hidden">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SORTS.filter((x) => hasResults || x.key !== 'finish').map((x) => (
+                    <SelectItem key={x.key} value={x.key}>
+                      {x.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </span>
           )
         }
@@ -158,18 +179,29 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       <div role="table" aria-label="出馬表" className="rounded-sm bg-card">
         <div className="sticky top-0 z-10 rounded-t-sm border-b border-border-strong bg-card py-2 text-2xs text-muted-foreground">
           {edge && (
-            <div aria-hidden="true" className={cn(line, 'pb-1 text-xs font-bold text-foreground')}>
-              <span className="lg:col-span-2" />
+            <div aria-hidden="true" className={cn(line, 'lg:hidden')}>
+              <span className="col-span-2 flex items-center gap-1">
+                <span className="h-3 w-0.5 bg-foreground" />
+                市場
+                <span className="ml-auto">AI</span>
+              </span>
+              <span className="text-right">オッズ</span>
+              <span className="text-right">期待値</span>
+            </div>
+          )}
+          {edge && (
+            <div aria-hidden="true" className={cn(line, 'hidden pb-1 text-xs font-bold text-foreground lg:grid')}>
+              <span className="col-span-2" />
               <span className="col-span-3 text-center">単勝（1着）</span>
               <span className="col-span-3 border-l border-border text-center">複勝（3着以内）</span>
             </div>
           )}
-          <div role="row" className={cn(line, 'items-start')}>
+          <div role="row" className={cn(line, 'items-start', edge && 'hidden lg:grid')}>
             {head('番', 'no', { className: 'text-center' })}
-            <div role="columnheader" className={cn(edge && 'hidden lg:block')}>
+            <div role="columnheader">
               馬名
             </div>
-            {hasResults && head('着順', 'finish', { className: cn(edge ? 'hidden lg:order-last lg:block' : 'order-last') })}
+            {hasResults && head('着順', 'finish', { className: 'order-last' })}
             {edge ? (
               BET_ORDER.flatMap((bet) =>
                 MEASURES.map((m) =>
@@ -196,26 +228,27 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                 role="row"
                 className={cn(
                   line,
-                  'cursor-pointer gap-y-1 border-b border-border py-2 last:border-0 hover:bg-card-elevated',
+                  'cursor-pointer gap-y-1 border-b border-border last:border-0 hover:bg-card-elevated',
+                  edge ? 'py-3 lg:py-2' : 'py-2',
                   picked && 'bg-primary/10 hover:bg-primary/15'
                 )}
                 onClick={() => toggle(entry.horse_id)}
               >
-                <div role="cell" className={cn(edge && 'row-span-2 self-start lg:row-span-1 lg:self-center')}>
+                <div role="cell">
                   <Umaban n={entry.post_position} runners={entries.length} />
                 </div>
                 <div
                   role="cell"
                   className={cn(
                     'min-w-0',
-                    edge && (hasResults ? 'col-span-5' : 'col-span-6'),
-                    edge && 'flex items-baseline gap-x-2 lg:col-span-1 lg:block'
+                    edge && runner && 'mb-1 lg:mb-0',
+                    edge && (hasResults ? 'col-span-2 lg:col-span-1' : 'col-span-3 lg:col-span-1')
                   )}
                 >
                   <button
                     type="button"
                     aria-expanded={isOpen}
-                    className="flex max-w-full shrink-0 items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                    className="flex max-w-full items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
                   >
                     <span className="truncate text-sm font-bold">{entry.horse_name ?? entry.horse_id}</span>
                     <ChevronRight
@@ -261,7 +294,6 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                       runner={runner}
                       final={showFinal ? entry : null}
                       max={max[bet]}
-                      eve={eve}
                     />
                   ))
                 ) : (
@@ -276,7 +308,13 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                   {runner && (
                     <div className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
                       {BET_ORDER.map((bet) => (
-                        <Factors key={bet} runner={runner} bet={bet} short={!eve && isShort(runner, bet)} />
+                        <Factors
+                          key={bet}
+                          runner={runner}
+                          bet={bet}
+                          short={!eve && isShort(runner, bet)}
+                          final={showFinal ? entry : null}
+                        />
                       ))}
                     </div>
                   )}
@@ -301,64 +339,57 @@ function isShort(runner: EdgeRunner, bet: EdgeBet) {
   return ev >= 1 && !pick;
 }
 
-/** 1 頭の 1 券種分の、AI の予測、オッズ、期待値。 */
+/** 確定したオッズ。複勝は、発表が届いていなければ「—」。 */
+const settledOdds = (entry: EntrySummary, bet: EdgeBet) =>
+  bet === 'win'
+    ? formatOdds(entry.odds_win)
+    : entry.odds_place
+      ? placeRange({ place_low: entry.odds_place[0], place_high: entry.odds_place[1] })
+      : '—';
+
+/** 1 頭の 1 券種分の、AI の予測、オッズ、期待値。狭い画面では、券種の名前から始まる 1 段になる。 */
 function Bet({
   bet,
   runner,
   final,
   max,
-  eve,
 }: {
   bet: EdgeBet;
   runner: EdgeRunner | null;
   /** 確定オッズを示すときに渡す。 */
   final: EntrySummary | null;
   max: number;
-  eve: boolean;
 }) {
-  const edgeOf = bet === 'place' && 'self-stretch border-l border-border';
-  if (!runner) return <><Num className={cn(edgeOf)} /><Num /><Num /></>;
+  const edgeOf = bet === 'place' && 'lg:self-stretch lg:border-l lg:border-border';
+  if (!runner) return [0, 1, 2].map((i) => <Num key={i} className={cn('hidden lg:block', i === 0 && edgeOf)} />);
   const v = viewOf(runner, bet);
-  const odds = bet === 'win' ? formatOdds(runner.win_odds) : placeRange(runner);
-  const settled =
-    bet === 'win'
-      ? formatOdds(final?.odds_win)
-      : final?.odds_place
-        ? placeRange({ place_low: final.odds_place[0], place_high: final.odds_place[1] })
-        : '—';
   return (
     <>
+      <span aria-hidden="true" className="whitespace-nowrap text-center text-2xs text-muted-foreground lg:hidden">
+        {BET_LABEL[bet]}
+      </span>
       <div role="cell" className={cn('flex items-center justify-end gap-3', edgeOf)}>
         <Lane ai={v.ai} market={v.market} max={max} />
-        <span className="shrink-0 text-right font-mono text-sm tabular-nums lg:w-11">
+        <span className="w-11 shrink-0 text-right font-mono text-sm tabular-nums">
           <span className="font-bold">{formatPercent(v.ai)}</span>
           <Sub label="市場">{formatPercent(v.market)}</Sub>
         </span>
       </div>
       <Num>
-        <span className="whitespace-nowrap">{odds}</span>
-        {final ? <Sub label="確定">{settled}</Sub> : <Blank />}
+        <span className="whitespace-nowrap">{bet === 'win' ? formatOdds(runner.win_odds) : placeRange(runner)}</span>
+        {final && <Sub label="確定">{settledOdds(final, bet)}</Sub>}
       </Num>
       <Num>
         <span className={cn(v.ev >= 1 ? 'font-bold text-primary' : 'text-muted-foreground')}>{formatRatio(v.ev)}</span>
-        {!eve && v.pick ? (
-          <Sub label="購入額" className="font-bold text-primary">
-            {formatYen(v.stake)}
-          </Sub>
-        ) : !eve && isShort(runner, bet) ? (
-          <Sub label="購入額">0円</Sub>
-        ) : (
-          <Blank />
-        )}
       </Num>
     </>
   );
 }
 
-/** 列の下の段。見出しの下の段と対応するので、名前は読み上げだけに入れる。 */
-function Sub({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+/** 列の下の段。見出しの下の段と対応するので、名前は読み上げだけに入れる。狭い画面では省く。 */
+function Sub({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <span className={cn('block whitespace-nowrap text-2xs font-normal text-muted-foreground', className)}>
+    <span className="hidden whitespace-nowrap text-2xs font-normal text-muted-foreground lg:block">
       <span className="sr-only">{label} </span>
       {children}
     </span>
@@ -375,7 +406,7 @@ function Legend() {
   return (
     <>
       {items.map(({ mark, label }) => (
-        <span key={label} className="hidden items-center gap-1.5 lg:inline-flex">
+        <span key={label} className="hidden items-center gap-2 lg:inline-flex">
           <span className={mark} aria-hidden="true" />
           {label}
         </span>
@@ -383,13 +414,6 @@ function Legend() {
     </>
   );
 }
-
-/** 下の段が無い列も、数字の高さを隣の列とそろえる。 */
-const Blank = () => (
-  <span aria-hidden="true" className="block text-2xs">
-    &nbsp;
-  </span>
-);
 
 function Num({ className, children }: { className?: string; children?: ReactNode }) {
   return (
@@ -399,12 +423,12 @@ function Num({ className, children }: { className?: string; children?: ReactNode
   );
 }
 
-/** 市場 (縦線) から AI までの差を示す帯。数値を隣に並べるので、読み上げない。狭い画面では省く。 */
+/** 市場 (縦線) から AI までの差を示す帯。数値を隣に並べるので、読み上げない。 */
 function Lane({ ai, market, max }: { ai: number; market: number; max: number }) {
   const a = Math.min(ai / max, 1) * 100;
   const m = Math.min(market / max, 1) * 100;
   return (
-    <span aria-hidden="true" className="relative hidden h-6 min-w-0 flex-1 border-l border-border lg:block">
+    <span aria-hidden="true" className="relative h-6 min-w-0 flex-1 border-l border-border">
       <span
         className={cn('absolute top-1/2 h-2 -translate-y-1/2', ai >= market ? 'bg-primary' : 'bg-subtle-foreground/50')}
         style={{ left: `${Math.min(a, m)}%`, width: `${Math.abs(a - m)}%` }}
@@ -418,7 +442,17 @@ function Lane({ ai, market, max }: { ai: number; market: number; max: number }) 
 const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : '±'}${(Math.abs(value) / 10).toFixed(1)}`;
 
 /** 1 つの券種について、市場の予測から AI の予測までの差を要因ごとに示す。 */
-function Factors({ runner, bet, short }: { runner: EdgeRunner; bet: EdgeBet; short: boolean }) {
+function Factors({
+  runner,
+  bet,
+  short,
+  final,
+}: {
+  runner: EdgeRunner;
+  bet: EdgeBet;
+  short: boolean;
+  final: EntrySummary | null;
+}) {
   const { ai, market, odds, ev } = viewOf(runner, bet);
   const { total, items } = factorsOf(runner, bet);
   const value = (
@@ -429,6 +463,7 @@ function Factors({ runner, bet, short }: { runner: EdgeRunner; bet: EdgeBet; sho
       <span className="ml-2 text-muted-foreground">
         AI の予測 {formatPercent(ai, 1)} × {bet === 'win' ? '単勝オッズ' : '払戻の推定'} {formatOdds(odds)}倍
       </span>
+      {final && <span className="block text-muted-foreground lg:hidden">確定オッズ {settledOdds(final, bet)}</span>}
       {short && <span className="ml-2">配分が50円未満のため、購入なし</span>}
     </p>
   );
@@ -451,7 +486,7 @@ function Factors({ runner, bet, short }: { runner: EdgeRunner; bet: EdgeBet; sho
               {f.label}
               <span
                 className={cn(
-                  'ml-1.5 font-mono font-bold tabular-nums',
+                  'ml-2 font-mono font-bold tabular-nums',
                   f.value > 0 ? 'text-primary' : 'text-destructive'
                 )}
               >

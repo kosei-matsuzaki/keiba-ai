@@ -230,7 +230,7 @@ describe('Races', () => {
       expect(screen.getByRole('link', { name: '中山11R' })).toBeInTheDocument();
     });
 
-    it('結果が出たら、購入候補の成績を連系と分けて示す', async () => {
+    it('結果が出たら、連系も合わせて購入候補の成績を示す', async () => {
       vi.mocked(fetchEdgeDay).mockResolvedValue({
         date: RACE_DAY,
         races: [{
@@ -241,8 +241,7 @@ describe('Races', () => {
       });
       renderRaces();
       expect(await screen.findByText('購入候補の成績')).toBeInTheDocument();
-      expect(screen.getByText('240%')).toBeInTheDocument();
-      expect(screen.getByText('0%').closest('p')).toHaveTextContent('試験中1点中 0点的中');
+      expect(screen.getByText('160%').closest('p')).toHaveTextContent('2点中 1点的中');
     });
 
     it('開催の無い日の記録は、最後の開催日で開く', async () => {

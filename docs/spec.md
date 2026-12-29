@@ -341,7 +341,7 @@ CREATE TABLE race_odds_snapshots (
 | `minutes_before` | `fixed` のとき、使用したオッズが発表された時点（発走の何分前か） |
 | `odds_at` | 発走前のオッズの時点（日本時間）。過去のレースの場合は `null` |
 | `runners[]` | 馬番、馬名、着順、払戻（`return_*`）、オッズ、市場の予測（`market_*`）、AI の予測（`p_*`）、払戻の見込み、期待値（`ev_*`）、購入額（`stake_*`、円）、購入候補か（`pick_*`。購入額が 0 円でない馬）、AI と市場の予測の差の内訳（`factors`、単勝・複勝ごとに最大 10 件。単位は確率） |
-| `combos[]` | 連系の購入候補（試験中）。券種（`bet`: `quinella` 馬連 / `exacta` 馬単 / `trio` 三連複 / `trifecta` 三連単）、馬番の組（`numbers`。馬単と三連単は着順どおり）、期待値（`ev`）、的中した場合の倍率の見込み（`price`）、購入額（`stake`、円）、払戻（`paid`）。馬連のオッズが揃っていないレースと、2011 年以前のレースでは空 |
+| `combos[]` | 連系の購入候補。券種（`bet`: `quinella` 馬連 / `exacta` 馬単 / `trio` 三連複 / `trifecta` 三連単）、馬番の組（`numbers`。馬単と三連単は着順どおり）、期待値（`ev`）、的中した場合の倍率の見込み（`price`）、購入額（`stake`、円）、払戻（`paid`）。馬連のオッズが揃っていないレースと、2011 年以前のレースでは空 |
 
 ### 購入記録
 
@@ -349,7 +349,7 @@ CREATE TABLE race_odds_snapshots (
 |---|---|---|---|
 | GET | `/api/bets?race_id=&race_ids=&from=&to=&source=&settled=` | 200 | 一覧 |
 | POST | `/api/bets` | 201 / 404 | 1 点を登録する。レースが未登録の場合は 404 |
-| POST | `/api/bets/bulk` | 201 / 404 | 1 レースで購入した馬券をまとめて登録する（最大 1,000 点）。`points` の 1 件ごとに、券種（`bet_type`）、買い目（`combo`）、金額（`stake`）、購入元（`source`）を指定する。券種は混在してよい |
+| POST | `/api/bets/bulk` | 201 / 404 | 1 レースで購入した馬券をまとめて登録する（最大 1,000 点）。`points` の 1 件ごとに、券種（`bet_type`）、買い目（`combo`）、金額（`stake`）、購入元（`source`）を指定する。券種は混在してよい。`replace_ids`（省略可、最大 2,000 件）を渡すと、同じレースのその記録を、同じ処理の中で削除してから登録する。どちらかが失敗した場合は、どちらも反映しない |
 | POST | `/api/bets/bulk_delete` | 200 | まとめて削除する（最大 2,000 件） |
 | GET | `/api/bets/{bet_id}` | 200 / 404 | 1 件の取得 |
 | PUT | `/api/bets/{bet_id}` | 200 / 404 / 409 | メモの更新。確定済みは 409 |

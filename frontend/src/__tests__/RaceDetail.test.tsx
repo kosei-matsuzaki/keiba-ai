@@ -319,7 +319,7 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(cells.slice(2)).toEqual([
       '2着',
       '17.0%市場 16.0%', '5.0確定 8.0', '0.85',
-      '60.0%市場 50.0%', '1.5〜2.1確定 1.9〜2.8', '1.12購入額 100円',
+      '60.0%市場 50.0%', '1.5〜2.1確定 1.9〜2.8', '1.12',
     ]);
     // 確定した複勝オッズが届いていない馬
     expect(a).toHaveTextContent('1.5〜2.1確定 —');
@@ -335,13 +335,13 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(board().getAllByRole('row')[1]).toHaveTextContent('テスト馬A');
   });
 
-  it('期待値が 1 以上でも購入額が 100 円に届かない馬は、0円と示して理由を添える', async () => {
+  it('期待値が 1 以上でも購入額が 100 円に届かない馬は、行を開くと理由を示す', async () => {
     vi.mocked(fetchEdgeRace).mockResolvedValue({
       ...edge, runners: [edgeRunner({ post_position: 1, ev_win: 1.03 }), edge.runners[1]],
     });
     renderRaceDetail();
     await screen.findByRole('button', { name: '複勝の期待値' });
-    expect(board().getAllByRole('row')[1]).toHaveTextContent('1.03購入額 0円');
+    expect(screen.queryByText('配分が50円未満のため、購入なし')).toBeNull();
     await userEvent.click(screen.getByText('テスト馬A'));
     expect(screen.getAllByText('配分が50円未満のため、購入なし')).toHaveLength(1);
   });
@@ -359,12 +359,12 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(screen.getByText('不的中')).toBeInTheDocument();
   });
 
-  it('連系は試験中と示し、点数を分けて数える', async () => {
+  it('連系の候補も、単勝と複勝に続けて同じ一覧に並べ、合わせて数える', async () => {
     const combos = [{ bet: 'exacta' as const, numbers: [12, 3], price: 42.1, ev: 1.26, stake: 200, paid: null }];
     vi.mocked(fetchEdgeRace).mockResolvedValue({ ...edge, combos });
     renderRaceDetail();
     const row = await advice();
-    expect(row).toHaveTextContent('1点・100円試験中 1点・200円');
+    expect(row).toHaveTextContent('2点・300円');
     await userEvent.click(row);
     expect(screen.getByText('馬単').closest('li')).toHaveTextContent('想定オッズ42.1期待値1.26購入額200円');
   });
@@ -464,7 +464,8 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     const row = await screen.findByRole('button', { name: /^購入した馬券/ });
     expect(row).toHaveTextContent('1点購入700円');
     await userEvent.click(row);
-    expect(screen.getByRole('button', { name: '中山1R の記録を編集' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '中山1R の馬券を編集' }));
+    expect(await screen.findByRole('dialog', { name: '購入した馬券を編集' })).toBeInTheDocument();
   });
 
   it('オッズが揃っていないレースでは、出馬表だけを馬番順に表示する', async () => {

@@ -163,6 +163,21 @@ test('おかしな入力を記録しない', async () => {
   assert.deepEqual((await res.json()).items.map((b) => b.bet_type), ['単勝', '複勝']);
 });
 
+test('編集では、同じレースの記録だけを置き換え、削除も PC に渡す', async () => {
+  const site = await ready();
+  const point = (combo, stake = 100) => ({ bet_type: '単勝', combo, stake, source: 'manual' });
+  const save = (body) => site.call('/api/bets/bulk', { method: 'POST', body: { race_id: RACE, ...body } });
+  const { items } = await (await save({ points: [point('1'), point('2')] })).json();
+  assert.equal((await save({ points: [point('19')], replace_ids: [items[0].id] })).status, 422);
+  assert.equal((await save({ points: [point('3')], replace_ids: ['x'] })).status, 422);
+  assert.equal((await get(site, 'bets')).total, 2);
+  assert.equal((await save({ points: [point('3', 500)], replace_ids: [items[0].id] })).status, 201);
+  const left = (await get(site, 'bets')).items.map((b) => [b.combo, b.stake]).sort();
+  assert.deepEqual(left, [['2', 100], ['3', 500]]);
+  const changes = (await (await site.sync('changes')).json()).items;
+  assert.equal(changes.find((c) => c.uid === String(items[0].id)).deleted, true);
+});
+
 test('件数が多くても、すべての記録を新しい順に返す', async () => {
   const site = await ready();
   const bets = Array.from({ length: 4500 }, (_, i) =>

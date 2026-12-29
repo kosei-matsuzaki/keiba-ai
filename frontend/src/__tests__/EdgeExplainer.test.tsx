@@ -96,14 +96,14 @@ describe('EdgeExplainer', () => {
     expect(within(table).getByText('単勝オッズ').closest('tr')).toHaveTextContent('−3.2%+0.4%±12%');
   });
 
-  it('連系は、検証済みのときだけ試験中として、近年の成績と並べて示す', () => {
+  it('連系は、検証済みのときだけ、近年の成績と並べて示す', () => {
     open();
     const table = screen.getByRole('table', { name: '連系の成績' });
     expect(within(table).getByText('馬単').closest('tr')).toHaveTextContent('110.0%102%〜118%105.0%98.0%');
     expect(within(table).getAllByRole('row')).toHaveLength(5);
     cleanup();
     open({ ...edgeReport, combos: undefined });
-    expect(screen.queryByText('連系（試験中）')).toBeNull();
+    expect(screen.queryByRole('table', { name: '連系の成績' })).toBeNull();
   });
 
   it('候補の無いオッズ帯は回収率を出さない', () => {

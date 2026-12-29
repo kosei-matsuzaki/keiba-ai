@@ -1,5 +1,5 @@
 import { SearchX } from 'lucide-react';
-import { Fragment, useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 
 import { Breakdown } from '@/components/analysis/Breakdown';
 import { FilterBar } from '@/components/analysis/FilterBar';
@@ -148,15 +148,13 @@ function Conditions({
         <div className="flex flex-wrap items-center gap-1">
           {BETS.map((bet, i) =>
             sim.rules[bet] === undefined ? null : (
-              <Fragment key={bet}>
-                {i === SINGLES && <span className="ml-2 text-2xs text-warning">試験中</span>}
-                <Chip
-                  on={filters.bet?.includes(i)}
-                  onClick={() => setQuery((q) => ({ ...q, filters: toggled(q.filters, 'bet', i) }))}
-                >
-                  {BET_NAME[bet]}
-                </Chip>
-              </Fragment>
+              <Chip
+                key={bet}
+                on={filters.bet?.includes(i)}
+                onClick={() => setQuery((q) => ({ ...q, filters: toggled(q.filters, 'bet', i) }))}
+              >
+                {BET_NAME[bet]}
+              </Chip>
             )
           )}
         </div>

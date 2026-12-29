@@ -3,7 +3,7 @@ import { formatOdds } from '@/lib/formatters';
 import type { EdgeBet, EdgeComboBet, EdgeRace, EdgeRunner } from '@/types/api';
 
 export const BET_LABEL = { win: '単勝', place: '複勝' } as const satisfies Record<EdgeBet, string>;
-/** 連系 (試験中)。表示する順。 */
+/** 連系。表示する順。 */
 export const COMBO_LABEL = {
   quinella: '馬連', exacta: '馬単', trio: '三連複', trifecta: '三連単',
 } as const satisfies Record<EdgeComboBet, string>;
@@ -121,14 +121,10 @@ export interface Candidate {
   stake: number;
 }
 
-/** 連系の購入候補 (試験中)。 */
+/** 連系の購入候補。 */
 export const comboPicksOf = (race: EdgeRace) =>
   (race.combos ?? []).map((c) => ({ ...c, type: COMBO_LABEL[c.bet], combo: formatCombo(c.numbers, COMBO_LABEL[c.bet]) }));
 export type ComboPick = ReturnType<typeof comboPicksOf>[number];
-
-const totalOf = (bets: { stake: number }[]) => ({ points: bets.length, stake: bets.reduce((s, b) => s + b.stake, 0) });
-/** 購入候補の点数と購入額。連系 (試験中) は分けて数える。 */
-export const pickTotals = (race: EdgeRace) => ({ main: totalOf(picksOf([race])), trial: totalOf(comboPicksOf(race)) });
 
 /** 発走前に選べた購入候補。単勝、複勝、連系の順。 */
 export function candidatesOf(race: EdgeRace | undefined): Candidate[] {

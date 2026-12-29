@@ -181,6 +181,28 @@ class TestCreateBetsBulk:
             "distance": 2400, "track_condition": None, "n_runners": None, "post_time": None,
         }
 
+    def test_bulk_replaces_records_of_the_same_race_only(self, app_with_temp_db: FastAPI) -> None:
+        """編集では、置き換える記録の削除と登録を同時に行う。失敗したら、どちらも行わない。"""
+        engine = _get_engine_and_session(app_with_temp_db)
+        with Session(engine) as session:
+            _insert_race(session)
+            _insert_race(session, "202406010102")
+
+        with TestClient(app_with_temp_db) as client:
+            def add(race_id: str, *points: dict, **extra: object) -> object:
+                return client.post("/api/bets/bulk", json={"race_id": race_id, "points": points, **extra})
+
+            first = add("202406010101", _point("単勝", "1"), _point("複勝", "1")).json()["items"]
+            other = add("202406010102", _point("単勝", "9")).json()["items"][0]
+            ids = [first[0]["id"], other["id"]]
+            assert add("NONEXISTENT", _point("単勝", "2"), replace_ids=ids).status_code == 404
+            assert client.get("/api/bets").json()["total"] == 3
+            assert add("202406010101", _point("単勝", "2", 300), replace_ids=ids).status_code == 201
+            left = client.get("/api/bets").json()["items"]
+        assert sorted((b["race_id"][-2:], b["bet_type"], b["combo"], b["stake"]) for b in left) == [
+            ("01", "単勝", "2", 300), ("01", "複勝", "1", 100), ("02", "単勝", "9", 100),
+        ]
+
     def test_bulk_without_points_422(self, app_with_temp_db: FastAPI) -> None:
         with TestClient(app_with_temp_db) as client:
             resp = client.post("/api/bets/bulk", json={"race_id": "202406010101", "points": []})

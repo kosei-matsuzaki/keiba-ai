@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 /** 購入の記録を開くボタン。レースと収支の画面で共用する。 */
 export function RecordButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
   return (
-    <Button onClick={onClick} disabled={disabled}>
+    <Button className="px-3 sm:px-4" onClick={onClick} disabled={disabled}>
       <Plus className="h-4 w-4" aria-hidden="true" />
       購入を記録
     </Button>

@@ -7,8 +7,15 @@ import { BET_LABEL, comboPicksOf, picksOf, placeRange, type ComboPick, type Pick
 import { formatOdds, formatPercent, formatRatio, formatYen } from '@/lib/formatters';
 import type { EdgeRace } from '@/types/api';
 
-/** 購入候補の一覧。結果が確定していれば、的中と払戻も並べる。 */
-export function PickList({ picks }: { picks: Pick[] }) {
+interface PickListProps {
+  picks: Pick[];
+  combos: ComboPick[];
+  /** このレースの頭数 (枠の色に使う)。 */
+  runners: number;
+}
+
+/** 1 レースの購入候補の一覧。結果が確定していれば、的中と払戻も並べる。 */
+export function PickList({ picks, combos, runners }: PickListProps) {
   return (
     <ul className="divide-y divide-border border-t border-border">
       {picks.map((p) => {
@@ -42,18 +49,10 @@ export function PickList({ picks }: { picks: Pick[] }) {
           </li>
         );
       })}
-    </ul>
-  );
-}
-
-/** 連系の購入候補 (試験中)。 */
-export function ComboList({ combos, runners }: { combos: ComboPick[]; runners: number }) {
-  return (
-    <ul className="divide-y divide-border border-t border-border">
       {combos.map((c) => (
         <li
           key={`${c.type} ${c.combo}`}
-          className="grid grid-cols-[3rem_minmax(0,1fr)_2.5rem_4.5rem] items-center gap-x-2 py-3 sm:gap-x-3 sm:grid-cols-[3rem_minmax(0,1fr)_7.5rem_4rem_5.5rem]"
+          className="grid grid-cols-[3rem_minmax(0,1fr)_2.5rem_4.5rem] items-center gap-x-2 py-3 sm:gap-x-3 sm:grid-cols-[3rem_minmax(0,1fr)_5.5rem_4rem_5.5rem]"
         >
           <span className="text-sm font-bold">{c.type}</span>
           <Combo type={c.type} combo={c.combo} runners={runners} className="flex-wrap" />
@@ -102,22 +101,11 @@ export function Cell({
 /** 購入候補を推奨の購入額で購入した場合の、確定済みの分の成績。締切前に選べなかった候補は数えない。 */
 export function PickResult({ races }: { races: EdgeRace[] }) {
   const fixed = races.filter((r) => r.odds === 'fixed');
-  const combos = fixed.flatMap(comboPicksOf);
-  return (
-    <div className="flex flex-col sm:items-end">
-      <ResultLine bets={picksOf(fixed)} />
-      <ResultLine label="試験中" bets={combos} />
-    </div>
-  );
-}
-
-function ResultLine({ label, bets }: { label?: string; bets: { stake: number; paid: number | null }[] }) {
-  const done = bets.filter((b) => b.paid !== null);
+  const done = [...picksOf(fixed), ...fixed.flatMap(comboPicksOf)].filter((b) => b.paid !== null);
   if (done.length === 0) return null;
   const roi = done.reduce((s, b) => s + (b.paid! * b.stake) / 100, 0) / done.reduce((s, b) => s + b.stake, 0);
   return (
     <p className="text-sm text-muted-foreground">
-      {label && <span className="mr-2 text-2xs text-warning">{label}</span>}
       {done.length}点中 {done.filter((b) => b.paid! > 0).length}点的中、回収率{' '}
       <span
         className={cn('font-mono text-base font-bold tabular-nums', roi >= 1 ? 'text-primary' : 'text-destructive')}

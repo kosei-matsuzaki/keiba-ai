@@ -1,6 +1,7 @@
-import { betK, expandCombos, isOrdered } from '@/lib/betCombos';
+import { betK, expandCombos, formatCombo, isOrdered } from '@/lib/betCombos';
 import type { Candidate } from '@/lib/edge';
-import type { BetType, RaceSummary } from '@/types/api';
+import { formationOf, numbersOf } from '@/lib/formation';
+import type { BetRecordOut, BetType, RaceSummary } from '@/types/api';
 
 /** 記録の画面で選んでいる馬と、その点数。 */
 
@@ -164,3 +165,56 @@ export function linesOf(d: Draft): Line[] {
 
 export const pointsOf = (lines: Line[]) => lines.reduce((n, l) => n + l.combos.length, 0);
 export const totalOf = (lines: Line[]) => lines.reduce((n, l) => n + l.combos.length * l.stake, 0);
+
+type Saved = Pick<BetRecordOut, 'id' | 'bet_type' | 'combo' | 'stake'>;
+const comboOf = ({ bet_type, combo }: Saved) => formatCombo(numbersOf(combo), bet_type as BetType);
+
+/** 同じ金額の買い目を、馬の選択に戻す。1 つの買い方で表せなければ null。 */
+function slipOf(type: SlipType, combos: string[]): Slip | null {
+  if (isSingle(type)) return withColumn({}, type, 0, combos.map(Number));
+  const rows = formationOf(type, combos);
+  if (!rows) return null;
+  const method = rows[0].label === 'ボックス' ? 'box' : rows[0].label === '軸' && type === '三連複' ? 'nagashi' : 'formation';
+  const slip = rows.reduce((s, { horses }, i) => withColumn(s, type, i, horses), withMethod({}, type, method));
+  return combosOf(slip, type).length === combos.length ? slip : null;
+}
+
+/** 記録済みの馬券を、選び直せる形に戻す。最も点数の多い金額を馬の選択で表し、残りは 1 点ずつの行にする。 */
+export function draftOf(race: RaceSummary, bets: Saved[]): Draft {
+  const draft = emptyDraft(race);
+  for (const type of SLIP_TYPES) {
+    const stakes = new Map<string, number>();
+    for (const b of bets) if (b.bet_type === type) stakes.set(comboOf(b), (stakes.get(comboOf(b)) ?? 0) + b.stake);
+    const combos = [...stakes.keys()];
+    const groups = [...new Set(stakes.values())]
+      .map((stake) => ({ stake, combos: combos.filter((c) => stakes.get(c) === stake) }))
+      .sort((a, b) => b.combos.length - a.combos.length);
+    const main = groups.find((g) => slipOf(type, g.combos));
+    const rest = combos.filter((c) => !main?.combos.includes(c));
+    if (main) {
+      // 単勝と複勝は、金額が違う馬も同じ列で選ぶ
+      draft.slip = { ...draft.slip, ...slipOf(type, isSingle(type) ? combos : main.combos) };
+      draft.stakes = { ...draft.stakes, [type]: main.stake };
+    }
+    if (rest.length > 0 && !isSingle(type)) draft.combos[type] = rest;
+    for (const c of rest) draft.amounts[keyOf(type, c)] = stakes.get(c)!;
+  }
+  return draft;
+}
+
+/** 記録済みの馬券と、編集した後の馬券との差。金額を変えた買い目は、消して登録し直す。 */
+export function changesOf(bets: Saved[], lines: Line[]) {
+  const want = new Map(lines.flatMap((l) => l.combos.map((combo) => [keyOf(l.type, combo), { type: l.type, combo, stake: l.stake }])));
+  const have = new Map<string, Saved[]>();
+  for (const b of bets) {
+    // 枠連は選び直せないため、そのまま残す
+    if (!(SLIP_TYPES as readonly string[]).includes(b.bet_type)) continue;
+    const key = keyOf(b.bet_type, comboOf(b));
+    have.set(key, [...(have.get(key) ?? []), b]);
+  }
+  const same = (key: string) => have.get(key)?.reduce((s, b) => s + b.stake, 0) === want.get(key)?.stake;
+  return {
+    removed: [...have].flatMap(([key, of]) => (same(key) ? [] : of.map((b) => b.id))),
+    added: [...want].flatMap(([key, point]) => (same(key) ? [] : [point])),
+  };
+}

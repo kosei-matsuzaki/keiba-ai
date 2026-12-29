@@ -95,14 +95,15 @@ describe('収支', () => {
     expect(totals('点数')).toBe('4');
   });
 
-  it('1 レースの記録を、選んでまとめて削除する', async () => {
+  it('絞り込んでいても、編集ではそのレースの記録をすべて開き、まとめて削除できる', async () => {
     const user = show();
-    await user.click(await screen.findByRole('button', { name: '中山11R の記録を編集' }));
-    expect(screen.getByRole('button', { name: '削除する馬券を選択' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: '単勝 5 を選ぶ' }));
-    await user.click(screen.getByRole('button', { name: '複勝 7 を選ぶ' }));
-    await user.click(screen.getByRole('button', { name: '2点を削除' }));
-    await waitFor(() => expect(deleteBets).toHaveBeenCalledWith([bets[0].id, bets[2].id]));
+    await screen.findByText('購入明細');
+    await user.click(screen.getByRole('button', { name: '券種 すべて' }));
+    await user.click(screen.getByRole('option', { name: '複勝' }));
+    await user.click(screen.getByRole('button', { name: '中山11R の馬券を編集' }));
+    await user.click(await screen.findByRole('button', { name: 'すべて外す' }));
+    await user.click(screen.getByRole('button', { name: '3点を削除' }));
+    await waitFor(() => expect(deleteBets).toHaveBeenCalledWith(bets.slice(0, 3).map((b) => b.id)));
   });
 
   it('点数の多い券種は、買い方の形にまとめ、的中した買い目を添える', async () => {

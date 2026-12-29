@@ -183,7 +183,7 @@ function Days({ bets, onRecord }: { bets: BetRecordOut[]; onRecord: (target: Rec
             meta={`${races.length}レース・${sum.points}点`}
             aside={<SumColumns sum={sum} />}
           >
-            <BetLog races={races} onAdd={(race) => onRecord({ date, raceId: race.raceId })} split />
+            <BetLog races={races} onEdit={(race) => onRecord({ date, raceId: race.raceId, edit: true })} />
           </Fold>
         ))}
       </FoldList>

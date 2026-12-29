@@ -15,7 +15,7 @@ const MIN_POINTS = 4;
 /** まとめた 1 つが受け持つ点数の下限。平均がこれより少なければ、まとめても短くならない。 */
 const MIN_EACH = 3;
 
-const numbersOf = (combo: string) => (combo.match(/\d+/g) ?? []).map(Number);
+export const numbersOf = (combo: string) => (combo.match(/\d+/g) ?? []).map(Number);
 const unique = (xs: number[]) => [...new Set(xs)].sort((a, b) => a - b);
 const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -26,13 +26,24 @@ const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, 
  * 必ず元の買い目と一致する。まとめても短くならなければ null を返す。
  */
 export function formationsOf(type: string, combos: string[]): Formation[] | null {
+  if (combos.length < MIN_POINTS) return null;
+  const found = decompose(type, combos);
+  return found && found.length * MIN_EACH <= combos.length ? found : null;
+}
+
+/** 点数に関わらず、1 つの買い方で表せる買い目なら、その形を返す。 */
+export function formationOf(type: string, combos: string[]): Formation | null {
+  const found = decompose(type, combos);
+  return found?.length === 1 ? found[0] : null;
+}
+
+function decompose(type: string, combos: string[]): Formation[] | null {
   const k = SIZE[type];
   const rows = combos.map(numbersOf);
-  if (!k || rows.length < MIN_POINTS || rows.some((r) => r.length !== k)) return null;
+  if (!k || rows.length === 0 || rows.some((r) => r.length !== k)) return null;
   const bet = type as BetType;
   if (new Set(rows.map((r) => formatCombo(r, bet))).size !== rows.length) return null;
-  const found = isOrdered(bet) ? ordered(rows, bet, k) : unordered(rows, bet, k);
-  return found.length * MIN_EACH <= rows.length ? found : null;
+  return isOrdered(bet) ? ordered(rows, bet, k) : unordered(rows, bet, k);
 }
 
 /** 列ごとに馬を選ぶフォーメーションが、ちょうど rows の買い目になるか。 */

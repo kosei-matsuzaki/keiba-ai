@@ -104,8 +104,15 @@ def create_bets_bulk(
 
     各点を独立した bet_record として保存し、それぞれ結果との照合を試みる。1 トランザクションで
     処理するため、途中で失敗した場合は 1 点も登録しない。レースが無ければ 404 を返す。
+    `replace_ids` を渡すと、同じレースのその記録を削除してから登録する。
     """
     race = get_or_404(session, Race, body.race_id, label="Race")
+    if body.replace_ids:
+        session.execute(
+            delete(BetRecord).where(
+                BetRecord.race_id == body.race_id, BetRecord.id.in_(body.replace_ids)
+            )
+        )
 
     now = _now_iso()
     conditions = _capture_conditions()

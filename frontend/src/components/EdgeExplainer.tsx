@@ -433,14 +433,14 @@ function BandCells({ band }: { band: EdgeBand }) {
   );
 }
 
-/** 連系の選び方と成績。近年の値も並べ、優位と言えるだけの根拠がまだ無いことを示す。 */
+/** 連系の選び方と成績。近年の値も並べる。 */
 function Combos({ report, combos }: { report: EdgeReport; combos: NonNullable<EdgeReport['combos']> }) {
   const roi = (value: number | null) => (
     <span className={cn('font-bold', (value ?? 0) >= 1 ? 'text-primary' : 'text-destructive')}>{formatPercent(value)}</span>
   );
   return (
     <section className="min-w-0 max-w-4xl">
-      <h3 className="text-base font-bold">連系（試験中）</h3>
+      <h3 className="text-base font-bold">連系</h3>
       <p className="mt-1 text-sm text-muted-foreground">
         組の期待値は、含まれる馬の単勝・複勝の期待値と、単勝の支持率、馬連のオッズから計算します。購入額の決め方は単勝・複勝と同じです。
       </p>

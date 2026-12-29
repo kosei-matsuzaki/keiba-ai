@@ -287,6 +287,8 @@ class BetPointIn(BaseModel):
 class BetRecordBulkIn(BaseModel):
     """POST /api/bets/bulk リクエストボディ。1 レースで購入した馬券。券種は混在してよい。"""
     race_id: str
+    #: 編集で置き換える記録。登録と同じトランザクションで削除する
+    replace_ids: list[int] = Field(default_factory=list, max_length=2000)
     notes: str | None = None
     points: list[BetPointIn] = Field(min_length=1, max_length=1000)
 

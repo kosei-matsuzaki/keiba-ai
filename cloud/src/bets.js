@@ -86,7 +86,7 @@ async function list(env, params) {
   return json(`{"total":${total},"items":[${results.map((r) => r.items.slice(1, -1)).join(',')}]}`);
 }
 
-async function create(env, body, points) {
+async function create(env, body, points, replaced = []) {
   check(body.notes == null || (typeof body.notes === 'string' && body.notes.length <= 500), 'メモが長すぎます');
   check(Array.isArray(points) && points.length >= 1 && points.length <= MAX_POINTS, '点数が正しくありません');
   for (const p of points) {
@@ -113,15 +113,15 @@ async function create(env, body, points) {
   const rows = points.map(({ bet_type, combo, stake, source }) => ({
     id: newId(), ...common, bet_type, combo, stake, source,
   }));
-  await env.DB.prepare(
+  const insert = env.DB.prepare(
     `INSERT INTO bets (id, created_at, race_id, race_class, race, bet_type, combo, stake, source, notes, dirty, rev)
      SELECT value ->> 'id', value ->> 'created_at', value ->> 'race_id', value ->> '$.race.race_class',
             value ->> 'race', value ->> 'bet_type', value ->> 'combo', value ->> 'stake', value ->> 'source',
             value ->> 'notes', 1, 1
      FROM json_each(?1)`
-  )
-    .bind(JSON.stringify(rows))
-    .run();
+  ).bind(JSON.stringify(rows));
+  // まとめて実行した文は、1 つでも失敗すると、すべて取り消される
+  await env.DB.batch(replaced.length > 0 ? [removal(env, replaced, body.race_id), insert] : [insert]);
   return rows.map((r) => ({
     ...r,
     recommendation_id: null,
@@ -132,19 +132,20 @@ async function create(env, body, points) {
   }));
 }
 
+const checkIds = (ids) =>
+  check(Array.isArray(ids) && ids.length <= 2000 && ids.every(Number.isSafeInteger), 'id が正しくありません');
+
 /** 手元の DB から消し終えるまで行を残す。先に消すと、次の同期で元に戻る。 */
-async function remove(env, ids) {
-  check(
-    Array.isArray(ids) && ids.length >= 1 && ids.length <= 2000 && ids.every(Number.isSafeInteger),
-    'id が正しくありません'
-  );
-  const { meta } = await env.DB.prepare(
+const removal = (env, ids, raceId = null) =>
+  env.DB.prepare(
     `UPDATE bets SET deleted = 1, dirty = 1, rev = rev + 1
-     WHERE deleted = 0 AND id IN (SELECT value FROM json_each(?1))`
-  )
-    .bind(JSON.stringify(ids))
-    .run();
-  return meta.changes;
+     WHERE deleted = 0 AND id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR race_id = ?2)`
+  ).bind(JSON.stringify(ids), raceId);
+
+async function remove(env, ids) {
+  checkIds(ids);
+  check(ids.length >= 1, 'id が正しくありません');
+  return (await removal(env, ids).run()).meta.changes;
 }
 
 /** `/api/bets` 以下を処理する。`path` は `bets` より後ろの部分。 */
@@ -156,7 +157,9 @@ export async function handleBets(request, env, path, params) {
   if (route === 'GET ') return list(env, params);
   if (route === 'POST ') return json((await create(env, body, [body]))[0], 201);
   if (route === 'POST bulk') {
-    const items = await create(env, body, body.points);
+    const replaced = body.replace_ids ?? [];
+    checkIds(replaced);
+    const items = await create(env, body, body.points, replaced);
     return json({ total: items.length, items }, 201);
   }
   if (route === 'POST bulk_delete') return json({ deleted: await remove(env, body.ids) });

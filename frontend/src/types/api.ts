@@ -148,6 +148,8 @@ export interface BetRecordBulkIn {
   race_id: string;
   notes?: string;
   points: BetPoint[];
+  /** 編集で置き換える記録。登録と同時に削除する。 */
+  replace_ids?: number[];
 }
 
 /** 購入記録に添えるレースの情報。 */
@@ -223,7 +225,7 @@ export interface HorseHistoryResponse {
 // ── Edge モデル (ai/edge) ─────────────────────────────────────────────────────
 
 export type EdgeBet = 'win' | 'place';
-/** 連系 (試験中)。馬連、馬単、三連複、三連単の順。 */
+/** 連系。馬連、馬単、三連複、三連単の順。 */
 export type EdgeComboBet = 'quinella' | 'exacta' | 'trio' | 'trifecta';
 
 export interface EdgeRunner {
@@ -269,7 +271,7 @@ export interface EdgeRace {
   /** fixed のとき、オッズが発表されたのは発走の何分前か。 */
   minutes_before?: number | null;
   runners: EdgeRunner[];
-  /** 連系の購入候補 (試験中)。公開用の過去のレースは、送り直すまでこの項目が無い。 */
+  /** 連系の購入候補。公開用の過去のレースは、送り直すまでこの項目が無い。 */
   combos?: EdgeCombo[];
 }
 
@@ -383,7 +385,7 @@ export interface EdgeReport {
   /** 成績を分けて示す期間の、最初の年。 */
   later_from: number;
   recent_from: number;
-  /** 連系 (試験中) の成績。検証の開始年は、単勝・複勝と違う。 */
+  /** 連系の成績。検証の開始年は、単勝・複勝と違う。 */
   combos?: { first_year: number; bets: Record<EdgeComboBet, EdgePeriods> };
   /** 購入額の決め方。基準額 (円)、1 点の上限の割合、単位 (円)。 */
   staking: { bank: number; cap: number; unit: number };

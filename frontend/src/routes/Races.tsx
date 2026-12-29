@@ -113,8 +113,7 @@ export function Races() {
                   <Fold title="購入した馬券" meta={`${recorded.size}レース・${bets.length}点`} aside={<SumColumns sum={sumOf(bets)} />}>
                     <BetLog
                       races={groupByRace(bets)}
-                      onAdd={(race) => setTarget({ date: race.date, raceId: race.raceId })}
-                      split
+                      onEdit={(race) => setTarget({ date: race.date, raceId: race.raceId, edit: true })}
                     />
                   </Fold>
                 )}
