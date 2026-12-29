@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, Download, Plus, SearchX } from 'lucide-react';
+import { Download, SearchX } from 'lucide-react';
 
 import { Breakdown } from '@/components/analysis/Breakdown';
 import { FilterBar } from '@/components/analysis/FilterBar';
@@ -8,7 +8,9 @@ import { Totals } from '@/components/analysis/Totals';
 import { BetLog, SumColumns } from '@/components/BetLog';
 import { BetRecorder, type RecordTarget } from '@/components/BetRecorder';
 import { EmptyState } from '@/components/EmptyState';
+import { Fold } from '@/components/Fold';
 import { PageHeader } from '@/components/PageHeader';
+import { RecordButton } from '@/components/RecordButton';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -53,10 +55,7 @@ export function Ledger() {
   return (
     <div className="flex min-w-0 flex-col gap-8 p-4 sm:p-6">
       <PageHeader title="収支">
-        <Button onClick={() => setTarget({ date: meetDay })}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          購入を記録
-        </Button>
+        <RecordButton onClick={() => setTarget({ date: meetDay })} />
       </PageHeader>
       {isError ? (
         <EmptyState message="購入記録を読み込めませんでした" description="通信の状態を確認してください。">
@@ -169,43 +168,25 @@ function Days({ bets, onRecord }: { bets: BetRecordOut[]; onRecord: (target: Rec
 
   return (
     <>
-      <ul className="flex flex-col border-t border-border">
-        {days.slice(0, limit).map(({ date, sum, races }, i) => {
-          const open = (i === 0) !== toggledDays.has(date);
-          return (
-            <li key={date} className="border-b border-border">
-              <h3>
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => toggle(date)}
-                  className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-sm px-4 py-3 text-left transition-colors hover:bg-card-elevated focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary"
-                >
-                  <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-                    <ChevronDown
-                      className={cn('h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none', !open && '-rotate-90')}
-                      aria-hidden="true"
-                    />
-                    <span className="font-bold">
-                      <span className="font-normal text-muted-foreground">{date.slice(0, 4)}年 </span>
-                      {formatDayLabel(date)}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {races.length}レース・{sum.points}点
-                    </span>
-                  </span>
-                  <SumColumns sum={sum} />
-                </button>
-              </h3>
-              {open && (
-                <div className="pb-4 sm:pl-6">
-                  <BetLog races={races} onAdd={(race) => onRecord({ date, raceId: race.raceId })} className="lg:grid-cols-2" />
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <div>
+        {days.slice(0, limit).map(({ date, sum, races }, i) => (
+          <Fold
+            key={date}
+            open={(i === 0) !== toggledDays.has(date)}
+            onToggle={() => toggle(date)}
+            title={
+              <>
+                <span className="font-normal text-muted-foreground">{date.slice(0, 4)}年 </span>
+                {formatDayLabel(date)}
+              </>
+            }
+            meta={`${races.length}レース・${sum.points}点`}
+            aside={<SumColumns sum={sum} />}
+          >
+            <BetLog races={races} onAdd={(race) => onRecord({ date, raceId: race.raceId })} className="lg:grid-cols-2" />
+          </Fold>
+        ))}
+      </div>
       {days.length > limit && (
         <Button variant="outline" className="self-center" onClick={() => setLimit(limit + DAYS)}>
           以前の {Math.min(DAYS, days.length - limit)}日分を表示

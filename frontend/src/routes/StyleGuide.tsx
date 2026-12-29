@@ -2,12 +2,14 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, SearchX } from 'lucide-react';
 
 import { EmptyState } from '@/components/EmptyState';
+import { GradeTag } from '@/components/GradeTag';
 import { InfoTip } from '@/components/InfoTip';
 import { PageHeader } from '@/components/PageHeader';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Chip, Segmented } from '@/components/ui/chip';
+import { MultiSelect } from '@/components/ui/multi-select';
 import { Popover } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -313,6 +315,7 @@ function Spacing() {
 // ── 部品 ──────────────────────────────────────────────────────────────────
 
 function Components() {
+  const [courses, setCourses] = useState<number[]>([]);
   const [on, setOn] = useState(true);
   const [view, setView] = useState('roi');
   return (
@@ -337,6 +340,15 @@ function Components() {
       </div>
 
       <div className="flex flex-col gap-3">
+        <SectionHeading level={3}>GradeTag — 格とクラス</SectionHeading>
+        <div className="flex flex-wrap items-center gap-2">
+          {['GI', 'GII', 'GIII', 'JGI', 'Listed', 'OP', '3勝クラス', '未勝利'].map((grade) => (
+            <GradeTag key={grade} grade={grade} />
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3">
         <SectionHeading level={3}>Button</SectionHeading>
         <div className="flex flex-wrap items-center gap-2">
           {(['default', 'destructive', 'outline', 'secondary', 'ghost'] as const).map((v) => (
@@ -351,7 +363,7 @@ function Components() {
       </div>
 
       <div className="flex flex-col gap-3">
-        <SectionHeading level={3}>Chip・Segmented・Popover — 区分の選択</SectionHeading>
+        <SectionHeading level={3}>Chip・Segmented・MultiSelect・Popover — 区分の選択</SectionHeading>
         <div className="flex flex-wrap items-center gap-6">
           <Chip on={on} onClick={() => setOn(!on)}>
             複数選べる
@@ -364,6 +376,13 @@ function Components() {
             ]}
             value={view}
             onChange={setView}
+          />
+          <MultiSelect
+            label="競馬場"
+            options={['東京', '中山', '京都']}
+            selected={courses}
+            onToggle={(i) => setCourses(courses.includes(i) ? courses.filter((x) => x !== i) : [...courses, i])}
+            onClear={() => setCourses([])}
           />
           <Popover label="枠を開く" title="枠の見本">
             {() => <p className="text-sm">枠の外を押すか、Esc で閉じる。</p>}

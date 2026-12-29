@@ -75,7 +75,7 @@
 │       ├── router.tsx           # 画面の URL と、旧 URL の転送
 │       ├── globals.css          # デザイントークン
 │       ├── routes/              # 1 画面 1 ファイル
-│       │                        #   Buy / Races / RaceDetail / Ledger / Models / StyleGuide
+│       │                        #   Races / RaceDetail / Ledger / Models / StyleGuide
 │       ├── components/          # 部品。ui/ は基本部品
 │       ├── hooks/               # API の取得と更新
 │       ├── lib/                 # API クライアント、表示の整形、買い目の組み立て
@@ -438,12 +438,12 @@ CREATE TABLE race_odds_snapshots (
 | クエリキー | フック / 部品 | API | 更新 |
 |---|---|---|---|
 | `['races', 'calendar', from, to]` | `useRacesCalendar` | `/api/races/calendar` | 5 分間キャッシュ |
-| `['races', 'by_date', date]` | `useRacesByDate` | `/api/races/by_date` | 5 分間キャッシュ |
+| `['races', 'by_date', date]` | `useRacesByDate` | `/api/races/by_date` | 5 分間キャッシュ。今日以降の開催日を開いている間は、1 分ごと |
 | `['races', 'coverage']` | `useDataCoverage` | `/api/races/coverage` | 5 分間キャッシュ |
-| `['races', raceId]` | `useRaceDetail` | `/api/races/{race_id}` | 画面を開いたとき |
+| `['races', raceId]` | `useRaceDetail` | `/api/races/{race_id}` | 画面を開いたとき。今日以降のレースは、1 分ごと |
 | `['horse-history', horseId, before, limit]` | `HorsePastRuns` | `/api/horses/{horse_id}/history` | 行を開いたとき。5 分間キャッシュ |
-| `['edge', 'day', date]` / `['edge', 'race', raceId]` | `useEdgeDay` / `useEdgeRace` | `/api/edge/days/{date}` / `/api/edge/races/{race_id}` | 画面を開いたとき |
-| `['races', 'upcoming']` | `useRaceDays` | `/api/races/upcoming` | 画面に戻ったとき。「購入」画面で今日以降の開催日を開いている間は、その日のレースと予測を 1 分ごとに再取得する |
+| `['edge', 'day', date]` / `['edge', 'race', raceId]` | `useEdgeDay` / `useEdgeRace` | `/api/edge/days/{date}` / `/api/edge/races/{race_id}` | 画面を開いたとき。今日以降の開催日とレースは、1 分ごと |
+| `['races', 'upcoming']` | `useRaceDays` | `/api/races/upcoming` | 画面に戻ったとき |
 | `['health']` | `useHealth` | `/api/health` | 公開用のみ。1 分ごと |
 | `['edge', 'report']` | `useEdgeReport` | `/api/edge/report` | 1 時間キャッシュ |
 | `['edge', 'simulation']` | `useEdgeSimulation` | `/api/edge/simulation` | 画面を再読み込みするまでキャッシュ |

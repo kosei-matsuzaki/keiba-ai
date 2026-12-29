@@ -5,11 +5,9 @@ import { RaceDetail } from './routes/RaceDetail';
 import { Models } from './routes/Models';
 import { StyleGuide } from './routes/StyleGuide';
 import { Ledger } from './routes/Ledger';
-import { Buy } from './routes/Buy';
-import { isRemote } from './lib/remote';
 
 /**
- * 旧 `/races*` を `/race*` へリダイレクトする。
+ * 旧 `/races*` と `/buy` を `/race*` へリダイレクトする。
  *
  * `?date=` がないと**選択していた日が失われる**ため、search を引き継ぐ
  * (`<Navigate>` に遷移先だけを渡すとクエリが失われる)。loader で実装しているのは、
@@ -34,12 +32,11 @@ export const router = createBrowserRouter([
       // 最初に表示するのはレース画面。このアプリを開く目的は「その日のレースを見る」ことで、
       // モデルの成績を見るのは再学習したときだけなので、`/models` に分けている。
       // `/` に画面を割り当てず `/race` へ送るのは、**1 つの画面に URL を 2 つ持たせないため**。
-      // 公開用の画面は購入するときに開くことが多いので、購入画面から始める。
-      { index: true, element: <Navigate to={isRemote ? '/buy' : '/race'} replace /> },
-      { path: 'buy', element: <Buy /> },
+      { index: true, element: <Navigate to="/race" replace /> },
       { path: 'race', element: <Races /> },
       { path: 'race/:race_id', element: <RaceDetail /> },
-      // 既存ブックマーク互換: 旧 /races* /upcoming /past /ingest は /race へ
+      // 既存ブックマーク互換: 旧 /races* /buy /upcoming /past /ingest は /race へ
+      { path: 'buy', loader: racesToRaceLoader },
       { path: 'races', loader: racesToRaceLoader },
       { path: 'races/:race_id', loader: racesToRaceLoader },
       { path: 'upcoming', element: <Navigate to="/race" replace /> },

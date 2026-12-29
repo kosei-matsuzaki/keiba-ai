@@ -10,7 +10,7 @@ interface RaceDayPopoverProps {
   onChange: (date: string) => void;
 }
 
-/** 開催日をカレンダーから選ぶボタン。「購入」の見出しと、購入の記録で共用する。 */
+/** 開催日をカレンダーから選ぶボタン。レース一覧の見出しと、購入の記録で共用する。 */
 export function RaceDayPopover({ label, value, onChange }: RaceDayPopoverProps) {
   return (
     <Popover label={label} title="開催日を選ぶ" align="end" className="w-80">

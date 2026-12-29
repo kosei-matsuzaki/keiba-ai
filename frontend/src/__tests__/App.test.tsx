@@ -11,6 +11,7 @@ import { RaceDetail } from '../routes/RaceDetail';
 
 // Mock entire API module so no real network calls are made
 vi.mock('../lib/api', () => ({
+  fetchBets: vi.fn().mockResolvedValue({ total: 0, items: [] }),
   fetchEdgeDay: vi.fn().mockRejectedValue(new Error('404')),
   fetchEdgeRace: vi.fn().mockRejectedValue(new Error('404')),
   fetchEdgeReport: vi.fn().mockRejectedValue(new Error('404')),
@@ -110,6 +111,7 @@ describe('Routing', () => {
   it.each([
     ['/races?date=2026-07-05', {}, '/race?date=2026-07-05'],
     ['/races', {}, '/race'],
+    ['/buy?date=2026-07-05', {}, '/race?date=2026-07-05'],
     ['/races/202406010101?date=2024-06-01', { race_id: '202406010101' },
       '/race/202406010101?date=2024-06-01'],
   ])('旧 %s は %s へリダイレクトする (?date= と race_id を保持する)', async (from, params, to) => {

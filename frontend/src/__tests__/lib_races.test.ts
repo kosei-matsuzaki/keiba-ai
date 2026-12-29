@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { gradeClass, groupByCourse, isGraded, isCentral, raceNumber, splitGrade, turnOf } from '../lib/races';
+import { gradeLabel, groupByCourse, isGraded, isCentral, raceNumber, splitGrade, turnOf } from '../lib/races';
 import type { RaceSummary } from '../types/api';
 
 function race(race_id: string, course: string): RaceSummary {
@@ -77,6 +77,17 @@ describe('splitGrade', () => {
   });
 });
 
+describe('splitGrade のクラス', () => {
+  it('隣に表示するクラスと重なる末尾の表記を、名前から取り除く', () => {
+    expect(splitGrade('飛翼特別(2勝)', '2勝クラス')).toEqual({ grade: '2勝クラス', label: '飛翼特別' });
+    expect(splitGrade('ギャラクシーステークス(OP)', 'OP').label).toBe('ギャラクシーステークス');
+  });
+
+  it('クラスが分からなければ、名前の表記を残す', () => {
+    expect(splitGrade('飛翼特別(2勝)', '').label).toBe('飛翼特別(2勝)');
+  });
+});
+
 describe('isGraded', () => {
   it('名前由来と race_class 由来の両方の表記を受け付ける', () => {
     expect(isGraded('JGIII')).toBe(true);
@@ -92,18 +103,11 @@ describe('isGraded', () => {
   });
 });
 
-describe('gradeClass', () => {
-  it('G1 級のみアクセント色にする', () => {
-    expect(gradeClass('G1')).toBe('text-primary');
-    expect(gradeClass('GI')).toBe('text-primary');
-    expect(gradeClass('JGI')).toBe('text-primary');
-  });
-
-  it('G2 以下は淡い色にする', () => {
-    expect(gradeClass('G2')).toBe('text-subtle-foreground');
-    expect(gradeClass('JGII')).toBe('text-subtle-foreground');
-    expect(gradeClass(null)).toBe('text-subtle-foreground');
-  });
+describe('gradeLabel', () => {
+  it.each([['GIII', 'G3'], ['G2', 'G2'], ['JGI', 'JG1'], ['Listed', 'L'], ['2勝クラス', '2勝'], ['新馬', '新馬']])(
+    '%s は %s と表示する',
+    (grade, label) => expect(gradeLabel(grade)).toBe(label)
+  );
 });
 
 describe('groupByCourse', () => {

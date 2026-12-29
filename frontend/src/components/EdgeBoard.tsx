@@ -2,33 +2,57 @@ import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 import { HorsePastRuns } from '@/components/HorsePastRuns';
+import { SectionHeading } from '@/components/SectionHeading';
 import { Umaban } from '@/components/Umaban';
 import { cn } from '@/lib/cn';
-import { BET_ORDER, factorsOf, placeRange, scaleMax, viewOf } from '@/lib/edge';
-import { formatOdds, formatPercent, formatRatio } from '@/lib/formatters';
+import { BET_LABEL, BET_ORDER, factorsOf, isEve, placeRange, scaleMax, viewOf } from '@/lib/edge';
+import { formatOdds, formatPercent, formatRatio, formatYen } from '@/lib/formatters';
 import { clockOf } from '@/lib/raceTime';
 import type { EdgeBet, EdgeRace, EdgeRunner, EntrySummary } from '@/types/api';
 
-type SortKey = 'no' | 'ai' | 'ev' | 'odds' | 'finish';
+type Measure = 'ai' | 'odds' | 'ev';
+type SortKey = 'no' | 'finish' | `${EdgeBet}-${Measure}`;
 
 interface Row {
   entry: EntrySummary;
   runner: EdgeRunner | null;
-  view: ReturnType<typeof viewOf> | null;
   /** 表示しているオッズの時点での人気。 */
   rank: number | null;
 }
 
 /** 並べ替えの値。大きいほど上に来る。値の無い馬は常に下に置く。 */
-const SORT_VALUE: Record<SortKey, (r: Row) => number | null> = {
-  no: (r) => (r.entry.post_position == null ? null : -r.entry.post_position),
-  ai: (r) => r.view?.ai ?? null,
-  ev: (r) => r.view?.ev ?? null,
-  odds: (r) => {
-    const odds = r.runner?.win_odds ?? r.entry.odds_win;
-    return odds == null ? null : -odds;
-  },
-  finish: (r) => (r.entry.finish_position == null ? null : -r.entry.finish_position),
+function sortValue({ entry, runner }: Row, key: SortKey): number | null {
+  const low = (x: number | null) => (x == null ? null : -x);
+  if (key === 'no') return low(entry.post_position);
+  if (key === 'finish') return low(entry.finish_position);
+  if (!runner) return key === 'win-odds' ? low(entry.odds_win) : null;
+  const [bet, measure] = key.split('-') as [EdgeBet, Measure];
+  if (measure === 'odds') return low(bet === 'win' ? runner.win_odds : runner.place_low);
+  return viewOf(runner, bet)[measure];
+}
+
+const MEASURES: { key: Measure; label: string }[] = [
+  { key: 'ai', label: 'AI' },
+  { key: 'odds', label: 'オッズ' },
+  { key: 'ev', label: '期待値' },
+];
+
+/**
+ * 広い画面では 1 頭を 1 行に、狭い画面では 1 頭を「馬名」と「単勝と複勝の 6 列」の 2 段にする。
+ * どちらも横に送らずに、単勝と複勝を見比べられる幅に収める。
+ */
+const COLS = {
+  results:
+    'grid-cols-[1.75rem_2.5rem_minmax(2.25rem,1fr)_2.5rem_2.5rem_minmax(3.75rem,1.5fr)_2.5rem] ' +
+    'lg:grid-cols-[1.75rem_minmax(9rem,14rem)_minmax(7rem,1fr)_3.75rem_3.5rem_minmax(7rem,1fr)_5.25rem_3.5rem_2.5rem]',
+  before:
+    'grid-cols-[1.75rem_2.5rem_minmax(2.25rem,1fr)_2.5rem_2.5rem_minmax(3.75rem,1.5fr)_2.5rem] ' +
+    'lg:grid-cols-[1.75rem_minmax(9rem,14rem)_minmax(7rem,1fr)_3.75rem_3.5rem_minmax(7rem,1fr)_5.25rem_3.5rem]',
+};
+/** 予測が無いレースの列。馬番、馬名、単勝、人気 (と着順)。 */
+const PLAIN = {
+  results: 'grid-cols-[1.75rem_minmax(0,1fr)_4rem_3rem_3rem]',
+  before: 'grid-cols-[1.75rem_minmax(0,1fr)_4rem_3rem]',
 };
 
 interface EdgeBoardProps {
@@ -39,14 +63,12 @@ interface EdgeBoardProps {
 }
 
 /**
- * 出馬表。1 頭を 1 本のレーンに見立て、市場の予測 (縦線) と AI の予測 (馬番) の
- * 位置の差で、どの馬がオッズのわりに評価されていないかを示す。
+ * 出馬表。単勝 (1着) と複勝 (3着以内) の、AI の予測、オッズ、期待値を 1 つの表に並べる。
  *
- * 馬番が縦線より右にあれば、AI は市場より高く見ている。差が大きくても、オッズから引かれる
- * 控除率を超えなければ購入候補にはならないため、期待値を隣に並べる。
+ * どの列も 2 段で、比べる相手を下の段に置く。AI の下は市場の予測、オッズの下は確定オッズ、
+ * 期待値の下は購入額とする。予測の差が大きくても、控除率を超えなければ購入候補にならない。
  */
 export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
-  const [bet, setBet] = useState<EdgeBet>('win');
   const [sort, setSort] = useState<SortKey | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
 
@@ -54,24 +76,35 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
     () => new Map(edge?.runners.map((r) => [r.post_position, r]) ?? []),
     [edge]
   );
-  const key: SortKey = sort ?? (edge ? 'ai' : 'no');
-  const rows = useMemo(() => {
-    const value = SORT_VALUE[key];
-    return entries
-      .map<Row>((entry) => {
-        const runner = entry.post_position == null ? null : byNo.get(entry.post_position) ?? null;
-        const rank = runner
-          ? [...byNo.values()].filter((x) => x.win_odds < runner.win_odds).length + 1
-          : entry.popularity;
-        return { entry, runner, view: runner && viewOf(runner, bet), rank };
-      })
-      .sort((a, b) => (value(b) ?? -Infinity) - (value(a) ?? -Infinity) || 0);
-  }, [entries, byNo, bet, key]);
+  const key: SortKey = sort ?? (edge ? 'win-ai' : 'no');
+  const rows = useMemo(
+    () =>
+      entries
+        .map<Row>((entry) => {
+          const runner = entry.post_position == null ? null : byNo.get(entry.post_position) ?? null;
+          const rank = runner
+            ? [...byNo.values()].filter((x) => x.win_odds < runner.win_odds).length + 1
+            : entry.popularity;
+          return { entry, runner, rank };
+        })
+        .sort((a, b) => (sortValue(b, key) ?? -Infinity) - (sortValue(a, key) ?? -Infinity) || 0),
+    [entries, byNo, key]
+  );
+  const max = useMemo(() => {
+    const of = (bet: EdgeBet) =>
+      scaleMax((edge?.runners ?? []).flatMap((r) => [viewOf(r, bet).ai, viewOf(r, bet).market]));
+    return { win: of('win'), place: of('place') };
+  }, [edge]);
 
   const hasResults = entries.some((e) => e.finish_position != null);
   // 予測の計算に使った発走前のオッズの下に、確定オッズを並べる
   const showFinal = hasResults && edge != null;
-  const max = scaleMax(rows.flatMap((r) => (r.view ? [r.view.ai, r.view.market] : [])));
+  // 当日のオッズが届くまでは、まだ購入候補を選んでいない
+  const eve = edge != null && isEve(edge, raceDate);
+  const line = cn(
+    'grid items-center gap-x-1.5 px-2 sm:px-3 lg:gap-x-3',
+    (edge ? COLS : PLAIN)[hasResults ? 'results' : 'before']
+  );
 
   function toggle(id: string) {
     setOpen((prev) => {
@@ -81,142 +114,110 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
     });
   }
 
-  const cols = edge
-    ? cn(
-        'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] md:grid-cols-[1.75rem_minmax(9rem,13rem)_minmax(10rem,1fr)_3.5rem_3.5rem_4rem_5.5rem_4rem]',
-        hasResults &&
-          'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem_2.5rem] md:grid-cols-[1.75rem_minmax(9rem,13rem)_minmax(10rem,1fr)_3.5rem_3.5rem_4rem_5.5rem_4rem_3rem]'
-      )
-    : hasResults
-      ? 'grid-cols-[1.75rem_minmax(0,1fr)_4rem_3rem_3rem]'
-      : 'grid-cols-[1.75rem_minmax(0,1fr)_4rem_3rem]';
-  const line = cn('grid items-center gap-x-3 px-3', cols);
-
-  const oddsNote = edge && (
-    <span className="block whitespace-nowrap">
-      {showFinal && '上段 '}
-      {edge.odds_at ? clockOf(edge.odds_at) : edge.minutes_before == null ? '発走前' : `約${edge.minutes_before}分前`}
-      {showFinal ? <span className="block">下段 確定</span> : edge.odds_at && ' 時点'}
-    </span>
-  );
-
-  const head = (label: string, k: SortKey, className?: string, note?: ReactNode) => (
+  const head = (label: string, k: SortKey, { name, sub, className }: { name?: string; sub?: string; className?: string } = {}) => (
     <div
+      key={k}
       role="columnheader"
       aria-sort={key === k ? 'descending' : 'none'}
       className={cn('text-right', className)}
     >
       <button
         type="button"
+        aria-label={name}
         onClick={() => setSort(k)}
         className={cn(
           'whitespace-nowrap rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary',
-          key === k && 'font-bold text-foreground'
+          key === k && 'font-bold text-foreground underline underline-offset-4'
         )}
       >
         {label}
       </button>
-      {note}
+      {sub && <span className="block whitespace-nowrap">{sub}</span>}
     </div>
   );
+  const subOf: Record<Measure, string | undefined> = {
+    ai: '市場',
+    odds: showFinal ? '確定' : undefined,
+    ev: eve ? undefined : '購入額',
+  };
 
   return (
-    <div>
-      {edge && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-          <div role="group" aria-label="券種" className="inline-flex rounded-sm bg-card-elevated p-0.5">
-            {BET_ORDER.map((b) => (
-              <button
-                key={b}
-                type="button"
-                aria-pressed={bet === b}
-                onClick={() => setBet(b)}
-                className={cn(
-                  'rounded-sm px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary',
-                  bet === b ? 'bg-card font-bold' : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {b === 'place' ? '3着以内（複勝）' : '1着（単勝）'}
-              </button>
-            ))}
-          </div>
-          <Legend />
-        </div>
-      )}
-
+    <section className="flex flex-col gap-3">
+      <SectionHeading
+        aside={
+          edge && (
+            <span className="flex items-center gap-x-4 text-2xs text-muted-foreground">
+              <Legend />
+              オッズ {edge.odds_at ? `${clockOf(edge.odds_at)} 時点` : edge.minutes_before == null ? '発走前' : `発走約${edge.minutes_before}分前`}
+            </span>
+          )
+        }
+      >
+        出馬表
+      </SectionHeading>
       <div role="table" aria-label="出馬表" className="rounded-sm bg-card">
-        <div
-          role="row"
-          className={cn(line, 'border-b border-border-strong py-2 text-2xs text-muted-foreground')}
-        >
-          {head('番', 'no', 'text-center')}
-          <div role="columnheader">馬名</div>
+        <div className="sticky top-0 z-10 rounded-t-sm border-b border-border-strong bg-card py-2 text-2xs text-muted-foreground">
           {edge && (
-            <div role="columnheader" className="relative hidden h-4 md:block">
-              {[0, 1, 2, 3, 4].map((i) => (
-                <span
-                  key={i}
-                  className="absolute -translate-x-1/2 font-mono tabular-nums"
-                  style={{ left: `${i * 25}%` }}
-                >
-                  {formatPercent((max * i) / 4, max < 0.2 ? 1 : 0)}
-                </span>
-              ))}
+            <div aria-hidden="true" className={cn(line, 'pb-1 text-xs font-bold text-foreground')}>
+              <span className="lg:col-span-2" />
+              <span className="col-span-3 text-center">単勝（1着）</span>
+              <span className="col-span-3 border-l border-border text-center">複勝（3着以内）</span>
             </div>
           )}
-          {edge && head('AI', 'ai', 'hidden md:block')}
-          {edge && (
-            <div role="columnheader" className="hidden text-right md:block">
-              市場
+          <div role="row" className={cn(line, 'items-start')}>
+            {head('番', 'no', { className: 'text-center' })}
+            <div role="columnheader" className={cn(edge && 'hidden lg:block')}>
+              馬名
             </div>
-          )}
-          {head(edge ? '単勝オッズ' : '単勝', 'odds', cn(edge && bet === 'place' && 'hidden md:block'), oddsNote)}
-          {edge && (
-            <div role="columnheader" className={cn('whitespace-nowrap text-right', bet === 'win' && 'hidden md:block')}>
-              複勝オッズ
-              {oddsNote}
-            </div>
-          )}
-          {edge ? (
-            head('期待値', 'ev')
-          ) : (
-            <div role="columnheader" className="text-right">
-              人気
-            </div>
-          )}
-          {hasResults && head('着順', 'finish')}
+            {hasResults && head('着順', 'finish', { className: cn(edge ? 'hidden lg:order-last lg:block' : 'order-last') })}
+            {edge ? (
+              BET_ORDER.flatMap((bet) =>
+                MEASURES.map((m) =>
+                  head(m.label, `${bet}-${m.key}`, { name: `${BET_LABEL[bet]}の${m.label}`, sub: subOf[m.key] })
+                )
+              )
+            ) : (
+              <>
+                {head('単勝', 'win-odds')}
+                <div role="columnheader" className="text-right">
+                  人気
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
-        {rows.map(({ entry, runner, view, rank }) => {
+        {rows.map(({ entry, runner, rank }) => {
           const isOpen = open.has(entry.horse_id);
+          const picked = runner != null && (runner.pick_win || runner.pick_place);
           return (
             <Fragment key={entry.horse_id}>
               <div
                 role="row"
                 className={cn(
                   line,
-                  'relative cursor-pointer border-b border-border py-1.5 last:border-0 hover:bg-card-elevated',
-                  view?.pick && 'bg-primary/10 hover:bg-primary/15'
+                  'cursor-pointer gap-y-1 border-b border-border py-2 last:border-0 hover:bg-card-elevated',
+                  picked && 'bg-primary/10 hover:bg-primary/15'
                 )}
                 onClick={() => toggle(entry.horse_id)}
               >
-                <div role="cell">
+                <div role="cell" className={cn(edge && 'row-span-2 self-start lg:row-span-1 lg:self-center')}>
                   <Umaban n={entry.post_position} runners={entries.length} />
                 </div>
-                <div role="cell" className="min-w-0">
+                <div
+                  role="cell"
+                  className={cn(
+                    'min-w-0',
+                    edge && (hasResults ? 'col-span-5' : 'col-span-6'),
+                    edge && 'flex items-baseline gap-x-2 lg:col-span-1 lg:block'
+                  )}
+                >
                   <button
                     type="button"
                     aria-expanded={isOpen}
-                    className="flex max-w-full items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                    className="flex max-w-full shrink-0 items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
                   >
-                    <span className="truncate text-sm font-bold">
-                      {entry.horse_name ?? entry.horse_id}
-                    </span>
-                    {view?.pick && (
-                      <span className="shrink-0 rounded-sm bg-primary px-1 text-2xs font-bold text-primary-foreground">
-                        候補
-                      </span>
-                    )}
+                    <span className="truncate text-sm font-bold">{entry.horse_name ?? entry.horse_id}</span>
                     <ChevronRight
                       aria-hidden="true"
                       className={cn(
@@ -225,98 +226,60 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                       )}
                     />
                   </button>
-                  <div className="truncate text-2xs text-muted-foreground">
+                  <div className="min-w-0 truncate text-2xs text-muted-foreground">
                     {[
                       `${entry.sex ?? ''}${entry.age ?? ''}`,
                       entry.jockey_name,
+                      rank != null && `${rank}番人気`,
                       entry.horse_weight != null &&
                         `${entry.horse_weight}kg${
                           entry.horse_weight_diff != null
                             ? `(${entry.horse_weight_diff > 0 ? '+' : ''}${entry.horse_weight_diff})`
                             : ''
                         }`,
-                      rank != null && `${rank}番人気`,
                     ]
                       .filter(Boolean)
                       .join('　')}
                   </div>
                 </div>
-                {edge && (
-                  <div
-                    role="cell"
-                    className="order-last col-span-full flex items-center gap-4 pl-10 pt-1 md:order-none md:col-span-1 md:block md:p-0"
+                {hasResults && (
+                  <Num
+                    className={cn(
+                      edge ? 'lg:order-last' : 'order-last',
+                      (entry.finish_position ?? 99) <= 3 ? 'font-bold' : 'text-muted-foreground'
+                    )}
                   >
-                    {view && (
-                      <>
-                        <div className="min-w-0 flex-1">
-                          <Lane
-                            ai={view.ai}
-                            market={view.market}
-                            max={max}
-                            no={entry.post_position}
-                            runners={entries.length}
-                          />
-                        </div>
-                        {/* 狭い画面では確率の列の代わりに、レーンの横に示す。読み上げはレーンの名前で足りる */}
-                        <div
-                          aria-hidden="true"
-                          className="flex shrink-0 gap-3 text-right font-mono text-2xs tabular-nums text-muted-foreground md:hidden"
-                        >
-                          <span className="w-14">
-                            AI <span className="font-bold text-foreground">{formatPercent(view.ai)}</span>
-                          </span>
-                          <span className="w-16">市場 {formatPercent(view.market)}</span>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-                {edge && (
-                  <Num className="hidden font-bold md:block">
-                    {view && formatPercent(view.ai)}
-                  </Num>
-                )}
-                {edge && (
-                  <Num className="hidden text-muted-foreground md:block">
-                    {view && formatPercent(view.market)}
-                  </Num>
-                )}
-                <Num className={cn(edge && bet === 'place' && 'hidden md:block')}>
-                  {formatOdds(runner?.win_odds ?? entry.odds_win)}
-                  {showFinal && <Final>{formatOdds(entry.odds_win)}</Final>}
-                </Num>
-                {edge && (
-                  <Num className={cn(bet === 'win' && 'hidden md:block')}>
-                    {runner && (
-                      <>
-                        <span className="whitespace-nowrap">{placeRange(runner)}</span>
-                        {showFinal && (
-                          <Final>
-                            {entry.odds_place
-                              ? placeRange({ place_low: entry.odds_place[0], place_high: entry.odds_place[1] })
-                              : '—'}
-                          </Final>
-                        )}
-                      </>
-                    )}
+                    {entry.finish_position ?? '—'}
+                    {edge && entry.finish_position != null && <span className="text-2xs lg:hidden">着</span>}
                   </Num>
                 )}
                 {edge ? (
-                  <Num className={cn(view && view.ev >= 1 ? 'font-bold text-primary' : 'text-muted-foreground')}>
-                    {view && formatRatio(view.ev)}
-                  </Num>
+                  BET_ORDER.map((bet) => (
+                    <Bet
+                      key={bet}
+                      bet={bet}
+                      runner={runner}
+                      final={showFinal ? entry : null}
+                      max={max[bet]}
+                      eve={eve}
+                    />
+                  ))
                 ) : (
-                  <Num>{entry.popularity}</Num>
-                )}
-                {hasResults && (
-                  <Num className={cn((entry.finish_position ?? 99) <= 3 ? 'font-bold' : 'text-muted-foreground')}>
-                    {entry.finish_position ?? '—'}
-                  </Num>
+                  <>
+                    <Num>{formatOdds(entry.odds_win)}</Num>
+                    <Num>{entry.popularity}</Num>
+                  </>
                 )}
               </div>
               {isOpen && (
-                <div className="space-y-3 border-b border-border bg-card-elevated/60 px-3 py-3 md:px-6">
-                  {runner && <Factors runner={runner} bet={bet} />}
+                <div className="space-y-4 border-b border-border bg-card-elevated/60 px-3 py-3 lg:px-6">
+                  {runner && (
+                    <div className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
+                      {BET_ORDER.map((bet) => (
+                        <Factors key={bet} runner={runner} bet={bet} short={!eve && isShort(runner, bet)} />
+                      ))}
+                    </div>
+                  )}
                   <div className="overflow-x-auto">
                     <div className="min-w-[60rem]">
                       <HorsePastRuns horseId={entry.horse_id} before={raceDate} />
@@ -328,21 +291,107 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }
 
-/** 確定オッズ。上段の、発走前のオッズと並べる。 */
-function Final({ children }: { children: ReactNode }) {
+/** 期待値は 1 以上でも、購入額が 100 円に届かない馬か。 */
+function isShort(runner: EdgeRunner, bet: EdgeBet) {
+  const { ev, pick } = viewOf(runner, bet);
+  return ev >= 1 && !pick;
+}
+
+/** 1 頭の 1 券種分の、AI の予測、オッズ、期待値。 */
+function Bet({
+  bet,
+  runner,
+  final,
+  max,
+  eve,
+}: {
+  bet: EdgeBet;
+  runner: EdgeRunner | null;
+  /** 確定オッズを示すときに渡す。 */
+  final: EntrySummary | null;
+  max: number;
+  eve: boolean;
+}) {
+  const edgeOf = bet === 'place' && 'self-stretch border-l border-border';
+  if (!runner) return <><Num className={cn(edgeOf)} /><Num /><Num /></>;
+  const v = viewOf(runner, bet);
+  const odds = bet === 'win' ? formatOdds(runner.win_odds) : placeRange(runner);
+  const settled =
+    bet === 'win'
+      ? formatOdds(final?.odds_win)
+      : final?.odds_place
+        ? placeRange({ place_low: final.odds_place[0], place_high: final.odds_place[1] })
+        : '—';
   return (
-    <span className="block whitespace-nowrap text-2xs text-muted-foreground">
-      <span className="sr-only">確定 </span>
+    <>
+      <div role="cell" className={cn('flex items-center justify-end gap-3', edgeOf)}>
+        <Lane ai={v.ai} market={v.market} max={max} />
+        <span className="shrink-0 text-right font-mono text-sm tabular-nums lg:w-11">
+          <span className="font-bold">{formatPercent(v.ai)}</span>
+          <Sub label="市場">{formatPercent(v.market)}</Sub>
+        </span>
+      </div>
+      <Num>
+        <span className="whitespace-nowrap">{odds}</span>
+        {final ? <Sub label="確定">{settled}</Sub> : <Blank />}
+      </Num>
+      <Num>
+        <span className={cn(v.ev >= 1 ? 'font-bold text-primary' : 'text-muted-foreground')}>{formatRatio(v.ev)}</span>
+        {!eve && v.pick ? (
+          <Sub label="購入額" className="font-bold text-primary">
+            {formatYen(v.stake)}
+          </Sub>
+        ) : !eve && isShort(runner, bet) ? (
+          <Sub label="購入額">0円</Sub>
+        ) : (
+          <Blank />
+        )}
+      </Num>
+    </>
+  );
+}
+
+/** 列の下の段。見出しの下の段と対応するので、名前は読み上げだけに入れる。 */
+function Sub({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <span className={cn('block whitespace-nowrap text-2xs font-normal text-muted-foreground', className)}>
+      <span className="sr-only">{label} </span>
       {children}
     </span>
   );
 }
 
-function Num({ className, children }: { className?: string; children: ReactNode }) {
+/** 帯の見方。帯を示す広い画面だけに出す。 */
+function Legend() {
+  const items = [
+    { mark: 'h-3.5 w-0.5 bg-foreground', label: '市場' },
+    { mark: 'h-2 w-5 bg-primary', label: 'AI が市場より高い' },
+    { mark: 'h-2 w-5 bg-subtle-foreground/50', label: 'AI が市場より低い' },
+  ];
+  return (
+    <>
+      {items.map(({ mark, label }) => (
+        <span key={label} className="hidden items-center gap-1.5 lg:inline-flex">
+          <span className={mark} aria-hidden="true" />
+          {label}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** 下の段が無い列も、数字の高さを隣の列とそろえる。 */
+const Blank = () => (
+  <span aria-hidden="true" className="block text-2xs">
+    &nbsp;
+  </span>
+);
+
+function Num({ className, children }: { className?: string; children?: ReactNode }) {
   return (
     <div role="cell" className={cn('text-right font-mono text-sm tabular-nums', className)}>
       {children}
@@ -350,92 +399,37 @@ function Num({ className, children }: { className?: string; children: ReactNode 
   );
 }
 
-/** 市場 (縦線) から AI (馬番) までの差を 1 本のレーンに描く。 */
-function Lane({
-  ai,
-  market,
-  max,
-  no,
-  runners,
-}: {
-  ai: number;
-  market: number;
-  max: number;
-  no: number | null;
-  runners: number;
-}) {
+/** 市場 (縦線) から AI までの差を示す帯。数値を隣に並べるので、読み上げない。狭い画面では省く。 */
+function Lane({ ai, market, max }: { ai: number; market: number; max: number }) {
   const a = Math.min(ai / max, 1) * 100;
   const m = Math.min(market / max, 1) * 100;
-  const up = ai >= market;
   return (
-    <div
-      role="img"
-      aria-label={`AI ${formatPercent(ai)}、市場 ${formatPercent(market)}`}
-      className="relative h-6"
-      style={{
-        backgroundImage:
-          'linear-gradient(to right, hsl(var(--border)) 1px, transparent 1px)',
-        backgroundSize: '25% 100%',
-      }}
-    >
+    <span aria-hidden="true" className="relative hidden h-6 min-w-0 flex-1 border-l border-border lg:block">
       <span
-        className={cn(
-          'absolute top-1/2 h-1.5 -translate-y-1/2',
-          up ? 'bg-primary' : 'bg-subtle-foreground/50'
-        )}
+        className={cn('absolute top-1/2 h-2 -translate-y-1/2', ai >= market ? 'bg-primary' : 'bg-subtle-foreground/50')}
         style={{ left: `${Math.min(a, m)}%`, width: `${Math.abs(a - m)}%` }}
       />
-      <span
-        className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 bg-foreground"
-        style={{ left: `${m}%` }}
-      />
-      <span
-        className="absolute top-1/2 flex -translate-x-1/2 -translate-y-1/2 rounded-sm ring-2 ring-card"
-        style={{ left: `${a}%` }}
-      >
-        <Umaban n={no} runners={runners} size="sm" className="flex" />
-      </span>
-    </div>
-  );
-}
-
-function Legend() {
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted-foreground">
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-3.5 w-0.5 bg-foreground" aria-hidden="true" />
-        市場の予測
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-3.5 w-3.5 rounded-sm border border-border-strong bg-card" aria-hidden="true" />
-        AI の予測
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-1.5 w-5 bg-primary" aria-hidden="true" />
-        市場より高い
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-1.5 w-5 bg-subtle-foreground/50" aria-hidden="true" />
-        市場より低い
-      </span>
-    </div>
+      <span className="absolute inset-y-1 w-0.5 -translate-x-1/2 bg-foreground" style={{ left: `${m}%` }} />
+    </span>
   );
 }
 
 /** 0.1 ポイント単位の差。 */
 const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : '±'}${(Math.abs(value) / 10).toFixed(1)}`;
 
-/** 選択中の券種について、市場の予測から AI の予測までの差を要因ごとに示す。 */
-function Factors({ runner, bet }: { runner: EdgeRunner; bet: EdgeBet }) {
+/** 1 つの券種について、市場の予測から AI の予測までの差を要因ごとに示す。 */
+function Factors({ runner, bet, short }: { runner: EdgeRunner; bet: EdgeBet; short: boolean }) {
   const { ai, market, odds, ev } = viewOf(runner, bet);
   const { total, items } = factorsOf(runner, bet);
   const value = (
     <p>
-      <span className="text-muted-foreground">期待値</span>
+      <span className="font-bold">{BET_LABEL[bet]}</span>
+      <span className="ml-3 text-muted-foreground">期待値</span>
       <span className="ml-2 font-mono font-bold tabular-nums">{formatRatio(ev)}</span>
       <span className="ml-2 text-muted-foreground">
         AI の予測 {formatPercent(ai, 1)} × {bet === 'win' ? '単勝オッズ' : '払戻の推定'} {formatOdds(odds)}倍
       </span>
+      {short && <span className="ml-2">配分が50円未満のため、購入なし</span>}
     </p>
   );
   if (!runner.factors) return <div className="text-xs">{value}</div>;

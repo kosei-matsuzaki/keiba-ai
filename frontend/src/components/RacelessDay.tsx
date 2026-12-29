@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
+import { GradeTag } from '@/components/GradeTag';
 import { SectionHeading } from '@/components/SectionHeading';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useNow } from '@/hooks/useNow';
 import { useMeetings, type Meeting } from '@/hooks/useMeetings';
@@ -95,8 +95,8 @@ function Row({ day, grade, course, children }: { day?: string; grade: string; co
   return (
     <li className="flex items-center gap-3 py-2 text-sm">
       {day && <span className="w-20 shrink-0 font-mono tabular-nums text-muted-foreground">{formatDayLabel(day)}</span>}
-      <span className="w-12 shrink-0">
-        <Badge variant="outline">{grade}</Badge>
+      <span className="flex w-10 shrink-0">
+        <GradeTag grade={grade} />
       </span>
       <span className="min-w-0 flex-1 truncate" title={typeof children === 'string' ? children : undefined}>
         {children}
@@ -142,8 +142,8 @@ function Hero({
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <ul className="flex min-w-0 flex-col gap-2 text-sm">
             {meeting.graded.map((g) => (
-              <li key={g.name} className="flex items-baseline gap-3">
-                <span className="w-10 shrink-0 font-mono font-bold">{g.grade}</span>
+              <li key={g.name} className="flex items-center gap-3">
+                <GradeTag grade={g.grade} />
                 <span className="min-w-0">{g.name}</span>
               </li>
             ))}

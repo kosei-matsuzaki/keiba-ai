@@ -1,38 +1,50 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, Plus } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 
-import { BetLog } from '@/components/BetLog';
+import { BetLog, SumColumns } from '@/components/BetLog';
 import { BetRecorder } from '@/components/BetRecorder';
 import { Combo } from '@/components/Combo';
 import { EdgeBoard } from '@/components/EdgeBoard';
 import { EmptyState } from '@/components/EmptyState';
+import { Fold } from '@/components/Fold';
+import { GradeTag } from '@/components/GradeTag';
+import { IpatLink } from '@/components/IpatLink';
 import { PageHeader } from '@/components/PageHeader';
 import { ComboList, PickList, PickResult } from '@/components/PickList';
+import { PickTotal } from '@/components/PickTotal';
 import { RacePicker } from '@/components/RacePicker';
+import { RecordButton } from '@/components/RecordButton';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useBetList } from '@/hooks/useBetList';
 import { useEdgeRace } from '@/hooks/useEdge';
 import { useIsOwner } from '@/hooks/useHealth';
+import { useNow } from '@/hooks/useNow';
 import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { isNotFoundError } from '@/lib/api';
-import { candidatesOf, comboPicksOf, EVE_NOTE, isEve, oddsNote, picksOf, viewOf } from '@/lib/edge';
+import { cn } from '@/lib/cn';
+import { candidatesOf, comboPicksOf, isEve, oddsNote, picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
-import { groupByRace } from '@/lib/ledger';
+import { groupByRace, sumOf } from '@/lib/ledger';
 import { formatDayLabel, raceNumber, splitGrade, trackLabel } from '@/lib/races';
-import { clockOf } from '@/lib/raceTime';
+import { clockOf, formatMinutes, hasStarted, jstDate, minutesSince, OLD_MINUTES, SOON_MINUTES } from '@/lib/raceTime';
 import { isRemote } from '@/lib/remote';
-import type { EdgeRace, PayoutEntry, RaceDetail as Race } from '@/types/api';
+import type { EdgeRace, PayoutEntry } from '@/types/api';
 
-/** 1 レースの画面。購入候補、出馬表、払戻を上から並べる。 */
+/** 1 レースの画面。出馬表を中心に置き、おすすめの買い方と購入した馬券は畳んで上に添える。 */
 export function RaceDetail() {
   const { race_id = '' } = useParams<{ race_id: string }>();
   const [searchParams] = useSearchParams();
-  const raceQuery = useRaceDetail(race_id);
-  const edgeQuery = useEdgeRace(race_id);
+  const now = useNow();
+  const today = jstDate(now);
+  const live = (searchParams.get('date') ?? '') >= today;
+  const raceQuery = useRaceDetail(race_id, live);
+  const edgeQuery = useEdgeRace(race_id, live);
+  const betsQuery = useBetList();
   const owner = useIsOwner();
+  const [recording, setRecording] = useState(false);
 
   const race = raceQuery.data;
   const date = searchParams.get('date') ?? race?.date;
@@ -72,9 +84,12 @@ export function RaceDetail() {
   const { grade, label } = splitGrade(race.name ?? '', race.race_class ?? '');
   const hasEntries = race.entries.length > 0;
   const edge = edgeQuery.data ?? null;
+  const started = hasStarted(race, now);
+  const left = !started && race.post_time && race.date === today ? -minutesSince(race.post_time, now) : null;
+  const bets = (betsQuery.data?.items ?? []).filter((b) => b.race_id === race.race_id);
 
   return (
-    <div className="flex flex-col gap-8 p-4 sm:p-6">
+    <div className="flex flex-col gap-6 p-4 sm:p-6">
       <div className="flex flex-col gap-4">
         <Button asChild variant="ghost" size="sm" className="-ml-2 self-start px-2">
           <Link to={back} aria-label="レース一覧へ戻る">
@@ -82,28 +97,27 @@ export function RaceDetail() {
             {formatDayLabel(race.date)} のレース一覧
           </Link>
         </Button>
-        <RacePicker
-          date={race.date}
-          current={race.race_id}
-          className="xl:grid-cols-2 xl:gap-x-8"
-        />
+        <RacePicker date={race.date} current={race.race_id} className="xl:grid-cols-2 xl:gap-x-8" />
 
         <PageHeader
           title={
-            <>
-              {no !== null && <span className="mr-3 font-mono text-primary">{no}R</span>}
+            <span className="flex flex-wrap items-center gap-x-3">
+              {no !== null && <span className="font-mono">{no}R</span>}
               {label || `${race.course} ${race.race_class ?? ''}`.trim()}
-              {label && grade && (
-                <span className="ml-3 font-mono text-base font-medium text-muted-foreground">
-                  {grade}
-                </span>
-              )}
-            </>
+              {label && !label.includes(grade) && <GradeTag grade={grade} full className="text-sm leading-5" />}
+            </span>
           }
           description={
             <ul className="flex flex-wrap gap-x-4">
+              {race.post_time && (
+                <li className={cn(left !== null && 'font-bold text-foreground')}>
+                  {clockOf(race.post_time)} 発走
+                  {left !== null && (
+                    <span className={cn('ml-2', left <= SOON_MINUTES && 'text-warning')}>あと{formatMinutes(left)}</span>
+                  )}
+                </li>
+              )}
               {[
-                race.post_time && `${clockOf(race.post_time)} 発走`,
                 race.course,
                 trackLabel(race),
                 race.track_condition && `馬場 ${race.track_condition}`,
@@ -116,108 +130,90 @@ export function RaceDetail() {
                 ))}
             </ul>
           }
-        />
+        >
+          {hasEntries && !started && <IpatLink />}
+          {hasEntries && owner && (
+            <RecordButton disabled={edgeQuery.isPending || betsQuery.isPending} onClick={() => setRecording(true)} />
+          )}
+        </PageHeader>
       </div>
 
       {!hasEntries ? (
-        <EmptyState
-          message="出馬表はまだありません"
-          description="枠順が決まると、自動で表示します。"
-        />
+        <EmptyState message="出馬表はまだありません" description="枠順が決まると、自動で表示します。" />
       ) : (
         <>
-          <Verdict edge={edge} date={race.date} isPending={edgeQuery.isPending} />
-          {owner && <Bought race={race} edge={edge} isPending={edgeQuery.isPending} />}
-          <section className="flex flex-col gap-3">
-            <SectionHeading>出馬表</SectionHeading>
-            <EdgeBoard entries={race.entries} edge={edge} raceDate={race.date} />
-          </section>
+          <div>
+            <Advice edge={edge} date={race.date} started={started} now={now} isPending={edgeQuery.isPending} />
+            {bets.length > 0 && (
+              <Fold title="購入した馬券" meta={`${bets.length}点`} aside={<SumColumns sum={sumOf(bets)} />}>
+                <BetLog races={groupByRace(bets)} onAdd={() => setRecording(true)} />
+              </Fold>
+            )}
+          </div>
+          <EdgeBoard entries={race.entries} edge={edge} raceDate={race.date} />
           {(race.payouts?.length ?? 0) > 0 && <Payouts payouts={race.payouts ?? []} runners={race.entries.length} />}
         </>
-      )}
-    </div>
-  );
-}
-
-/** このレースで購入した馬券と、その記録。まだ記録が無ければ、購入候補を選んだ状態で開く。 */
-function Bought({ race, edge, isPending }: { race: Race; edge: EdgeRace | null; isPending: boolean }) {
-  const [recording, setRecording] = useState(false);
-  const { data, isPending: loading } = useBetList();
-  const bets = (data?.items ?? []).filter((b) => b.race_id === race.race_id);
-  return (
-    <section className="flex flex-col gap-3">
-      <SectionHeading
-        aside={
-          <Button variant="outline" size="sm" disabled={isPending || loading} onClick={() => setRecording(true)}>
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            購入を記録
-          </Button>
-        }
-      >
-        購入した馬券
-      </SectionHeading>
-      {bets.length > 0 ? (
-        <BetLog races={groupByRace(bets)} onAdd={() => setRecording(true)} />
-      ) : (
-        <p className="text-sm text-muted-foreground">このレースの記録はありません。</p>
       )}
       {recording && (
         <BetRecorder
           target={{
             date: race.date,
             raceId: race.race_id,
+            // まだ記録が無ければ、購入候補を選んだ状態で開く
             preset: { race, candidates: bets.length === 0 ? candidatesOf(edge ?? undefined) : [] },
           }}
           onClose={() => setRecording(false)}
         />
       )}
-    </section>
+    </div>
   );
 }
 
-/** 購入候補。無いときは、最も近い馬の期待値を示して「無い」ことが分かるようにする。 */
-function Verdict({ edge, date, isPending }: { edge: EdgeRace | null; date: string; isPending: boolean }) {
-  const picks = useMemo(() => (edge ? picksOf([edge]) : []), [edge]);
-  if (isPending) return <Skeleton className="h-20 w-full" />;
-  if (!edge) {
-    return (
-      <section className="flex flex-col gap-2">
-        <SectionHeading>購入候補</SectionHeading>
-        <p className="text-sm text-muted-foreground">
-          オッズが揃っていないため、計算できません。
-        </p>
-      </section>
-    );
-  }
-  if (isEve(edge, date)) {
-    return (
-      <section className="flex flex-col gap-2">
-        <SectionHeading>購入候補</SectionHeading>
-        <p className="text-sm text-muted-foreground">{EVE_NOTE}</p>
-      </section>
-    );
-  }
-  const best = Math.max(...edge.runners.map((r) => viewOf(r, 'win').ev));
+/** おすすめの買い方。畳んだ行に点数と購入額を示し、押すと 1 点ずつ見せる。無いときは、最も近い馬の期待値を示す。 */
+function Advice({
+  edge,
+  date,
+  started,
+  now,
+  isPending,
+}: {
+  edge: EdgeRace | null;
+  date: string;
+  started: boolean;
+  now: number;
+  isPending: boolean;
+}) {
+  const title = 'おすすめの買い方';
+  if (isPending) return <Fold title={title} meta="計算中" />;
+  if (!edge) return <Fold title={title} meta="オッズが揃っていないため、計算できません。" />;
+  const picks = picksOf([edge]);
   const combos = comboPicksOf(edge);
+  if (isEve(edge, date)) return <Fold title={title} meta="当日のオッズ待ち" />;
+  if (picks.length + combos.length === 0) {
+    const best = Math.max(...edge.runners.map((r) => viewOf(r, 'win').ev));
+    return <Fold title={title} meta={`なし（単勝の期待値は最高 ${formatRatio(best)}）`} />;
+  }
   const note = oddsNote(edge);
+  const at = clockOf(edge.odds_at ?? null);
+  const old = !started && edge.odds_at != null && minutesSince(edge.odds_at, now) >= OLD_MINUTES;
   return (
-    <section className="flex flex-col gap-3">
-      <SectionHeading aside={<PickResult races={[edge]} />}>購入候補</SectionHeading>
-      {picks.length > 0 ? (
-        <PickList picks={picks} />
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          購入候補はありません（単勝の期待値は最高 {formatRatio(best)}）。
-        </p>
-      )}
-      {note && <p className="text-2xs text-muted-foreground">{note}</p>}
-      {combos.length > 0 && (
-        <div className="mt-2 flex flex-col gap-2">
-          <h3 className="text-sm font-bold">連系（試験中）</h3>
-          <ComboList combos={combos} runners={edge.runners.length} />
-        </div>
-      )}
-    </section>
+    <Fold title={title} meta={<PickTotal edge={edge} race={{ date }} />} aside={<PickResult races={[edge]} />}>
+      <div className="flex flex-col gap-3">
+        {picks.length > 0 && <PickList picks={picks} />}
+        {combos.length > 0 && (
+          <>
+            <h4 className="text-sm font-bold">連系（試験中）</h4>
+            <ComboList combos={combos} runners={edge.runners.length} />
+          </>
+        )}
+        {note && (
+          <p className={cn('text-2xs', old ? 'text-warning' : 'text-muted-foreground')}>
+            {at && !started && `${at} 時点の`}
+            {note}
+          </p>
+        )}
+      </div>
+    </Fold>
   );
 }
 

@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 
 import { Combo } from '@/components/Combo';
 import { Umaban } from '@/components/Umaban';
@@ -8,18 +7,11 @@ import { BET_LABEL, comboPicksOf, picksOf, placeRange, type ComboPick, type Pick
 import { formatOdds, formatPercent, formatRatio, formatYen } from '@/lib/formatters';
 import type { EdgeRace } from '@/types/api';
 
-interface PickListProps {
-  picks: Pick[];
-  /** レース名の列。1 レースだけを表示する画面では渡さない。 */
-  race?: (raceId: string) => { label: string; to: string };
-}
-
 /** 購入候補の一覧。結果が確定していれば、的中と払戻も並べる。 */
-export function PickList({ picks, race }: PickListProps) {
+export function PickList({ picks }: { picks: Pick[] }) {
   return (
     <ul className="divide-y divide-border rounded-sm bg-card">
       {picks.map((p) => {
-        const r = race?.(p.raceId);
         const up = (p.runner.factors?.[p.bet] ?? []).filter((x) => x.effect >= 0.03 * p.market).map((x) => x.label);
         return (
           <li
@@ -31,14 +23,8 @@ export function PickList({ picks, race }: PickListProps) {
               <Umaban n={p.runner.post_position} runners={p.runners} />
               <div className="min-w-0">
                 <div className="truncate text-sm font-bold">{p.runner.horse_name}</div>
-                <div className="text-2xs text-muted-foreground">
-                  {r ? (
-                    <Link to={r.to} className="underline-offset-2 hover:text-foreground hover:underline">
-                      {r.label}
-                    </Link>
-                  ) : (
-                    up.length > 0 && `主な要因: ${up.slice(0, 3).join('、')}`
-                  )}
+                <div className="truncate text-2xs text-muted-foreground">
+                  {up.length > 0 && `主な要因: ${up.slice(0, 3).join('、')}`}
                 </div>
               </div>
             </div>

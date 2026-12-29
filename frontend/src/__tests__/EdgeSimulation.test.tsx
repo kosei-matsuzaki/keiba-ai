@@ -20,8 +20,8 @@ const show = async () => {
 const group = (name: string) => within(screen.getByRole('group', { name }));
 /** 絞り込みの枠を開いて、区分を選ぶ。 */
 async function filterBy(user: ReturnType<typeof userEvent.setup>, dim: string, name: string) {
-  await user.click(group('絞り込み').getByRole('button', { name: dim }));
-  await user.click(group(dim).getByRole('button', { name }));
+  await user.click(group('絞り込み').getByRole('button', { name: new RegExp(`^${dim}`) }));
+  await user.click(within(screen.getByRole('listbox', { name: dim })).getByRole('option', { name }));
   await user.keyboard('{Escape}');
 }
 const valueOf = (label: string) =>
@@ -48,7 +48,7 @@ describe('EdgeSimulation', () => {
     await user.click(screen.getByRole('button', { name: /^中山 回収率/ }));
     expect(valueOf('点数')).toBe('1');
     // 内訳で選んだ区分は、絞り込みのボタンにも出る。内訳には、ほかの区分も残る
-    expect(group('絞り込み').getByRole('button', { name: '中山' })).toBeInTheDocument();
+    expect(group('絞り込み').getByRole('button', { name: '競馬場 中山' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^東京 回収率/ })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '条件をリセット' }));
     expect(valueOf('点数')).toBe('1');
@@ -69,7 +69,7 @@ describe('EdgeSimulation', () => {
     await user.click(group('券種').getByRole('button', { name: '単勝' }));
     expect(valueOf('点数')).toBe('2');
     expect(valueOf('収支')).toBe('+5,600円');
-    expect(group('絞り込み').queryByRole('button', { name: '単勝オッズ' })).toBeNull();
+    expect(group('絞り込み').queryByRole('button', { name: /^単勝オッズ/ })).toBeNull();
   });
 
   it('基準額を変えると購入額が変わり、採用中の金額に戻せる', async () => {

@@ -52,6 +52,8 @@ export const isCentral = (raceId: string) => /^\d{4}(0[1-9]|10)\d{6}$/.test(race
 
 /** 名前の末尾に付く格。「第69回日刊スポ賞中山金杯(GIII)」→ "GIII"。 */
 const GRADE_SUFFIX = /[(（](J?G(?:III|II|I))[)）]\s*$/;
+/** 名前の末尾に付く重賞以外のクラス。「飛翼特別(2勝)」。 */
+const CLASS_SUFFIX = /[(（](?:[1-3]勝|OP|L)[)）]\s*$/;
 
 /**
  * レース名を表示用に「格」と「名前」へ分ける。
@@ -62,7 +64,7 @@ const GRADE_SUFFIX = /[(（](J?G(?:III|II|I))[)）]\s*$/;
  * 名前には netkeiba の JGI/JGIII の表記がそのまま残っているため、そちらが正確。
  *
  * 末尾から格を取れない 12 件 (「重賞」7 件と括弧なし 5 件) は race_class で代替する。
- * 格は名前の隣に表示するため、重複しないように名前からは取り除く。
+ * 格とクラスは名前の隣に表示するため、重複しないように名前からは取り除く。
  */
 export function splitGrade(
   name: string,
@@ -70,7 +72,7 @@ export function splitGrade(
 ): { grade: string; label: string } {
   const m = name.match(GRADE_SUFFIX);
   if (m) return { grade: m[1], label: name.slice(0, m.index).trim() };
-  return { grade: raceClass, label: name };
+  return { grade: raceClass, label: raceClass ? name.replace(CLASS_SUFFIX, '').trim() : name };
 }
 
 /**
@@ -96,12 +98,9 @@ export function isGraded(grade: string | null): boolean {
   return grade !== null && GRADED.has(grade);
 }
 
-/** G1 級のみアクセント色、残りは淡い色にする。月の表示で G1 級のある日を見つけやすくするため。 */
-export function gradeClass(grade: string | null): string {
-  return grade === 'GI' || grade === 'JGI' || grade === 'G1'
-    ? 'text-primary'
-    : 'text-subtle-foreground';
-}
+/** 格とクラスの短い表示。「GIII」「G3」→「G3」、「JGI」→「JG1」、「2勝クラス」→「2勝」、「Listed」→「L」。 */
+export const gradeLabel = (grade: string) =>
+  grade === 'Listed' ? 'L' : grade.replace(/I+$/, (x) => String(x.length)).replace(/クラス$/, '');
 
 export interface CourseSection {
   course: string;

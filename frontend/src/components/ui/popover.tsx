@@ -55,7 +55,9 @@ export function Popover({ label, title, align, buttonProps, className, children 
 
   // 枠はボタンから離れた位置に描画されるので、開いたら中へフォーカスを移す
   useEffect(() => {
-    if (open && pos.ready) panel.current?.focus({ preventScroll: true });
+    if (!open || !pos.ready) return;
+    const first = panel.current?.querySelector<HTMLElement>('[data-autofocus]') ?? panel.current;
+    first?.focus({ preventScroll: true });
   }, [open, pos.ready]);
 
   return (

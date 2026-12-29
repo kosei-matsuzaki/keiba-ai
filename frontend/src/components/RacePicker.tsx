@@ -1,13 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
+import { GradeTag } from '@/components/GradeTag';
 import { Segmented } from '@/components/ui/chip';
 import { useBetList } from '@/hooks/useBetList';
 import { useEdgeDay } from '@/hooks/useEdge';
 import { useRacesByDate } from '@/hooks/useRacesByDate';
 import { cn } from '@/lib/cn';
 import { candidatesOf } from '@/lib/edge';
-import { groupByCourse, isGraded, raceLabel, raceNumber, splitGrade } from '@/lib/races';
+import { gradeLabel, groupByCourse, isGraded, raceLabel, raceNumber, splitGrade } from '@/lib/races';
 import type { RaceSummary } from '@/types/api';
 
 interface RacePickerProps {
@@ -47,7 +48,7 @@ export function RacePicker({ date, current, onSelect, className }: RacePickerPro
     const pick = picks.has(race.race_id);
     const { grade } = splitGrade(race.name ?? '', race.race_class ?? '');
     const status = recorded.has(race.race_id) ? '購入済' : pick ? '候補' : null;
-    const label = [raceLabel(race), isGraded(grade) && grade, status].filter(Boolean).join('、');
+    const label = [raceLabel(race), isGraded(grade) && gradeLabel(grade), status].filter(Boolean).join('、');
     const className = cn(
       'flex h-10 flex-col items-center justify-center gap-1 rounded-sm font-mono tabular-nums leading-none transition-colors',
       'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary',
@@ -61,7 +62,7 @@ export function RacePicker({ date, current, onSelect, className }: RacePickerPro
       <>
         <span className="flex items-baseline gap-1">
           <span className={cn('text-sm leading-none', (on || pick) && 'font-bold')}>{raceNumber(race.race_id)}</span>
-          {isGraded(grade) && <span className="text-2xs leading-none">{grade}</span>}
+          {isGraded(grade) && <GradeTag grade={grade} className="min-w-0 leading-none" />}
         </span>
         {status && (
           <span className={cn('text-2xs leading-none', !on && (pick ? 'font-bold text-primary' : 'text-muted-foreground'))}>

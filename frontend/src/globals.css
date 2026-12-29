@@ -5,7 +5,8 @@
 /* 色と字の値。使い方の規定は docs/ui-style.md。
 
    色は 3 層に分け、層をまたいで使わない。
-     データ   枠色 8 色 (lib/waku.ts) と曜日 (土=--info / 日=--destructive)
+     データ   枠色 8 色 (lib/waku.ts)、曜日 (土=--info / 日=--destructive)、
+              重賞の格 (G1=--info / G2=--destructive / G3=--success)
      値の向き --success / --destructive
      chrome   --primary (芝の緑) と --warning (警告)
 
@@ -47,7 +48,7 @@
     --warning:               38 88% 36%;  /* #AD710B */
     --warning-foreground:     0  0% 100%;
 
-    /* 土曜日専用。暦の慣習に合わせて青にする (日曜は --destructive) */
+    /* データの色。土曜日、2 位、G1 に使う (慣習で青と決まっているもの) */
     --info:                 218 64% 42%;  /* #2759B0 */
     --info-foreground:        0  0% 100%;
 

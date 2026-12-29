@@ -84,11 +84,14 @@ describe('収支', () => {
     const user = show();
     await screen.findByText('購入明細');
     const filters = within(screen.getByRole('group', { name: '絞り込み' }));
-    await user.click(filters.getByRole('button', { name: '券種' }));
-    await user.click(within(screen.getByRole('dialog', { name: '券種で絞り込む' })).getByRole('button', { name: '複勝' }));
+    await user.click(filters.getByRole('button', { name: '券種 すべて' }));
+    const option = (name: string) => within(screen.getByRole('listbox', { name: '券種' })).getByRole('option', { name });
+    expect(option('すべて')).toHaveAttribute('aria-selected', 'true');
+    await user.click(option('複勝'));
     expect(totals('点数')).toBe('3');
     expect(day(/12\/26.*1レース・2点/)).toBeInTheDocument();
-    await user.click(filters.getByRole('button', { name: '券種の絞り込みを解除' }));
+    expect(filters.getByRole('button', { name: '券種 複勝' })).toBeInTheDocument();
+    await user.click(option('すべて'));
     expect(totals('点数')).toBe('4');
   });
 

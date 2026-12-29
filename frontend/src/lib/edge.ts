@@ -56,7 +56,6 @@ export function oddsNote(race: EdgeRace): string | null {
 /** 前日までのオッズしかなく、購入候補をまだ選んでいないレースか (選ばない処理は ai/edge/service.py)。 */
 export const isEve = (race: EdgeRace, date: string) =>
   race.odds === 'live' && race.odds_at != null && race.odds_at.slice(0, 10) < date;
-export const EVE_NOTE = '当日のオッズが発表されると、購入候補を表示します。';
 
 export interface Pick {
   raceId: string;
@@ -126,6 +125,10 @@ export interface Candidate {
 export const comboPicksOf = (race: EdgeRace) =>
   (race.combos ?? []).map((c) => ({ ...c, type: COMBO_LABEL[c.bet], combo: formatCombo(c.numbers, COMBO_LABEL[c.bet]) }));
 export type ComboPick = ReturnType<typeof comboPicksOf>[number];
+
+const totalOf = (bets: { stake: number }[]) => ({ points: bets.length, stake: bets.reduce((s, b) => s + b.stake, 0) });
+/** 購入候補の点数と購入額。連系 (試験中) は分けて数える。 */
+export const pickTotals = (race: EdgeRace) => ({ main: totalOf(picksOf([race])), trial: totalOf(comboPicksOf(race)) });
 
 /** 発走前に選べた購入候補。単勝、複勝、連系の順。 */
 export function candidatesOf(race: EdgeRace | undefined): Candidate[] {

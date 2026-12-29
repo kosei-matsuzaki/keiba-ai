@@ -33,3 +33,12 @@ export function jstDateTime(iso: string): string {
 export function jstDate(now: number): string {
   return new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
 }
+
+/** 発走したか。発走時刻が分からないレースは、開催日が過ぎるまで発走前とみなす。 */
+export const hasStarted = (race: { date: string; post_time?: string | null }, now: number) =>
+  race.date < jstDate(now) || (race.post_time != null && timeOf(race.post_time) <= now);
+
+/** 発走がこれより近ければ目立たせる。 */
+export const SOON_MINUTES = 15;
+/** これより古いオッズと更新は、購入前に確認するよう知らせる。 */
+export const OLD_MINUTES = 90;
