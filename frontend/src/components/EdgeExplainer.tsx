@@ -442,7 +442,7 @@ function Combos({ report, combos }: { report: EdgeReport; combos: NonNullable<Ed
     <section className="min-w-0 max-w-4xl">
       <h3 className="text-base font-bold">連系</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        組の期待値は、含まれる馬の単勝・複勝の期待値と支持率、馬連のオッズから計算します。購入額の決め方は単勝・複勝と同じです。
+        どの券種も、含まれる馬の単勝・複勝の期待値と支持率から組の期待値を計算し、2頭ごとの馬連の売れ方で補正します。購入額の決め方は単勝・複勝と同じです。
       </p>
       <Table aria-label="連系の成績" className="mt-3 break-keep">
         <TableHeader>

@@ -25,8 +25,8 @@ export type SlipMethod = 'formation' | 'box' | NagashiKey;
 /** 買い方の大きな分け方。 */
 export type SlipWay = 'formation' | 'nagashi' | 'box';
 
-/** 枠連は、出馬表の枠番を取得していないため対象にしない。 */
-export const SLIP_TYPES = ['単勝', '複勝', '馬連', 'ワイド', '馬単', '三連複', '三連単'] as const satisfies readonly BetType[];
+/** 記録の画面に並べる順。枠連は、出馬表の枠番を取得していないため対象にしない。 */
+export const SLIP_TYPES = ['単勝', '複勝', '馬連', '馬単', 'ワイド', '三連複', '三連単'] as const satisfies readonly BetType[];
 export type SlipType = (typeof SLIP_TYPES)[number];
 
 export interface Selection {
