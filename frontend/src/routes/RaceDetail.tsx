@@ -220,7 +220,7 @@ function Advice({
   );
 }
 
-const BET_ORDER = ['単勝', '複勝', '枠連', '馬連', 'ワイド', '馬単', '三連複', '三連単'];
+const BET_ORDER = ['単勝', '複勝', '枠連', '馬連', '馬単', 'ワイド', '三連複', '三連単'];
 
 function Payouts({ payouts, runners }: { payouts: PayoutEntry[]; runners: number }) {
   const groups = BET_ORDER.map((bet) => ({

@@ -5,7 +5,7 @@ import type { EdgeBet, EdgeComboBet, EdgeRace, EdgeRunner } from '@/types/api';
 export const BET_LABEL = { win: '単勝', place: '複勝' } as const satisfies Record<EdgeBet, string>;
 /** 連系。表示する順。 */
 export const COMBO_LABEL = {
-  quinella: '馬連', wide: 'ワイド', exacta: '馬単', trio: '三連複', trifecta: '三連単',
+  quinella: '馬連', exacta: '馬単', wide: 'ワイド', trio: '三連複', trifecta: '三連単',
 } as const satisfies Record<EdgeComboBet, string>;
 export const COMBO_ORDER = Object.keys(COMBO_LABEL) as EdgeComboBet[];
 
@@ -135,7 +135,9 @@ export interface Candidate {
 
 /** 連系の購入候補。 */
 export const comboPicksOf = (race: EdgeRace) =>
-  (race.combos ?? []).map((c) => ({ ...c, type: COMBO_LABEL[c.bet], combo: formatCombo(c.numbers, COMBO_LABEL[c.bet]) }));
+  (race.combos ?? [])
+    .map((c) => ({ ...c, type: COMBO_LABEL[c.bet], combo: formatCombo(c.numbers, COMBO_LABEL[c.bet]) }))
+    .sort((a, b) => COMBO_ORDER.indexOf(a.bet) - COMBO_ORDER.indexOf(b.bet));
 export type ComboPick = ReturnType<typeof comboPicksOf>[number];
 
 /** 発走前に選べた購入候補。単勝、複勝、連系の順。 */

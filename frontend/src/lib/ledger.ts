@@ -20,7 +20,7 @@ export const LEDGER_DIMS: { key: LedgerDim; label: string }[] = [
 ];
 
 /** 券種を並べる順。 */
-export const BET_TYPES = ['単勝', '複勝', '枠連', '馬連', 'ワイド', '馬単', '三連複', '三連単'];
+export const BET_TYPES = ['単勝', '複勝', '枠連', '馬連', '馬単', 'ワイド', '三連複', '三連単'];
 
 const COURSES = ['札幌', '函館', '福島', '新潟', '東京', '中山', '中京', '京都', '阪神', '小倉'];
 // 距離とクラスの区分は、シミュレーション (backend/src/ai/edge/simulation.py) と同じにする
