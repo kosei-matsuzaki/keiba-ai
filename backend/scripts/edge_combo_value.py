@@ -33,11 +33,11 @@ TRAIN_ROWS = 2_500_000
 OUT = data_dir() / "jravan" / "experiments" / "combos"
 
 
-def runners() -> pd.DataFrame:
+def runners(limit: float = MAX_WIN_ODDS) -> pd.DataFrame:
     p = pd.read_pickle(current_dir() / PRED_FILE)["pred"]
     p["field"] = p.groupby("race_id")["no"].transform("size")
     p["fav"] = p.groupby("race_id")["market_win"].transform("max")
-    p = p[p["win_odds"] < MAX_WIN_ODDS].sort_values(["race_id", "win_odds", "no"])
+    p = p[p["win_odds"] < limit].sort_values(["race_id", "win_odds", "no"])
     keep = ["race_id", "date", "year", "no", "field", "fav", "market_win", "market_top3", "ev_win", "ev_place"]
     return p[keep].reset_index(drop=True)
 
@@ -109,7 +109,6 @@ def table(r: pd.DataFrame, bet: str, paid: pd.Series, known: set[str], prices: t
     if not ordered:
         no = np.sort(no, axis=1)
     race = r["race_id"].to_numpy()[at[:, 0]]
-    index = pd.MultiIndex.from_arrays([race, no @ (100 ** np.arange(size - 1, -1, -1))])
     lw, lp, lq = (np.log(r[c].to_numpy("float32")) for c in ("ev_win", "ev_place", "market_win"))
     x = np.column_stack([
         *(lw[at[:, h]] for h in range(size)), *(lp[at[:, h]] for h in range(size)), *(lq[at[:, h]] for h in range(size)),
@@ -118,7 +117,17 @@ def table(r: pd.DataFrame, bet: str, paid: pd.Series, known: set[str], prices: t
     ]).astype("float32")
     if prices is not None:
         x = np.column_stack([x, pair_gap(prices, r, at)])
-    pay = paid.groupby(level=[0, 1]).sum().reindex(index).fillna(0).to_numpy("float64")
+    # 的中した組は 1 レースに 1〜数点なので、レースごとの番号と組の番号を合わせた整数で突き合わせる
+    names = pd.Index(r["race_id"].unique())
+    won = paid.groupby(level=[0, 1]).sum()
+    at_race = names.get_indexer(won.index.get_level_values(0))
+    code = at_race * 1_000_000 + won.index.get_level_values(1).to_numpy("int64")
+    code, amount = code[at_race >= 0], won.to_numpy()[at_race >= 0]
+    order = np.argsort(code)
+    code, amount = code[order], amount[order]
+    mine = names.get_indexer(r["race_id"])[at[:, 0]] * 1_000_000 + no.astype("int64") @ (100 ** np.arange(size - 1, -1, -1))
+    pos = np.minimum(np.searchsorted(code, mine), len(code) - 1)
+    pay = np.where(code[pos] == mine, amount[pos], 0.0)
     return {"x": x, "q": prob, "pay": pay, "race": race, "date": r["date"].to_numpy()[at[:, 0]], "no": no.astype("uint8")}
 
 
@@ -166,31 +175,42 @@ class Trees:
         return self.level + np.mean([m.predict(x, raw_score=True) for m in self.models], axis=0)
 
 
-def walk(bet: str, years: range, prices: tuple | None = None, linear: bool = False) -> pd.DataFrame:
+def walk(bet: str, years: range, prices: tuple | None = None, linear: bool = False, limit: float = MAX_WIN_ODDS) -> pd.DataFrame:
     """各年を、それより前の年だけで学習して予測する。期待値が 0.9 以上の組と、当てはまりの集計を返す。"""
-    r, (paid, known) = runners(), payouts(bet)
+    r, (paid, known) = runners(limit), payouts(bet)
     rng = np.random.default_rng(0)
     share = min(1.0, TRAIN_ROWS / 8 / 3400 / (factorial(9) / factorial(9 - TYPES[bet][0])))
+    wide = limit > MAX_WIN_ODDS  # 組の数が数倍になるため、学習に使う割合を下げ、1 年を分けて計算する
+    share *= 0.35 if wide else 1.0
     past, out, losses = [], [], []
     for year in range(2009, years.stop):
-        t = table(r[r["year"] == year], bet, paid, known, prices)
+        now = r[r["year"] == year]
+        ids = now["race_id"].unique()
+        blocks = [now[now["race_id"].isin(b)] for b in np.array_split(ids, 5)] if wide else [now]
+        models = []
         if year in years:
             x, q, y = (np.concatenate([p[k] for p in past]) for k in ("x", "q", "y"))
             w = np.concatenate([p["w"] for p in past])
-            for name, model in [("式", Linear(TYPES[bet][0])), ("木", Trees())][: 1 if linear else 2]:
-                d = model.fit(x, q, y, w).predict(t["x"])
+            models = [(name, model.fit(x, q, y, w))
+                      for name, model in [("式", Linear(TYPES[bet][0])), ("木", Trees())][: 1 if linear else 2]]
+            del x, q, y, w
+        for block in blocks:
+            t = table(block, bet, paid, known, prices)
+            for name, model in models:
+                d = model.predict(t["x"])
                 target = t["pay"] * t["q"]
-                losses.append({"year": year, "model": name, "loss": (np.exp(d) * t["q"] - target * d).sum() / target.sum(),
-                               "level": (np.exp(d) * t["q"]).sum() / target.sum()})
+                losses.append({"year": year, "model": name, "loss": (np.exp(d) * t["q"] - target * d).sum(),
+                               "level": (np.exp(d) * t["q"]).sum(), "n": target.sum()})
                 keep = np.exp(d) >= 0.9
                 out.append(pd.DataFrame({
                     "model": name, "year": year, "date": t["date"][keep], "race_id": t["race"][keep], "ev": np.exp(d[keep]),
                     "q": t["q"][keep], "pay": t["pay"][keep], **{f"n{i}": t["no"][keep, i] for i in range(TYPES[bet][0])}}))
-        hit = t["pay"] > 0
-        use = hit | (rng.random(len(hit)) < share)
-        past.append({"x": t["x"][use], "q": t["q"][use], "y": (t["pay"] * t["q"])[use],
-                     "w": np.where(hit, 1.0, 1 / share)[use]})
-    print(bet, pd.DataFrame(losses).pivot(index="year", columns="model", values=["loss", "level"]).round(4).T.to_string())
+            hit = t["pay"] > 0
+            use = hit | (rng.random(len(hit)) < share)
+            past.append({"x": t["x"][use], "q": t["q"][use], "y": (t["pay"] * t["q"])[use],
+                         "w": np.where(hit, 1.0, 1 / share)[use]})
+    total = pd.DataFrame(losses).groupby(["year", "model"]).sum()
+    print(bet, total[["loss", "level"]].div(total["n"], axis=0).unstack().round(4).T.to_string())
     return pd.concat(out, ignore_index=True)
 
 
@@ -243,11 +263,12 @@ def main() -> None:
     ap.add_argument("--final", action="store_true", help="2018 年以降を評価する")
     ap.add_argument("--prices", action="store_true", help="発走 6 分前の馬連のオッズを入力に加える")
     ap.add_argument("--linear", action="store_true", help="係数の少ない式だけを計算する")
+    ap.add_argument("--no-limit", action="store_true", help="単勝 60 倍以上の馬を含む組も対象にする")
     args = ap.parse_args()
     prices = pair_prices() if args.prices else None
-    out = walk(args.bet, range(SPLIT, 2027) if args.final else range(FIRST, SPLIT), prices, args.linear)
+    out = walk(args.bet, range(SPLIT, 2027) if args.final else range(FIRST, SPLIT), prices, args.linear, np.inf if args.no_limit else MAX_WIN_ODDS)
     OUT.mkdir(parents=True, exist_ok=True)
-    out.to_pickle(OUT / f"{args.bet}-{'final' if args.final else 'dev'}{'-prices' if args.prices else ''}.pkl")
+    out.to_pickle(OUT / f"{args.bet}-{'final' if args.final else 'dev'}{'-prices' if args.prices else ''}{'-nolimit' if args.no_limit else ''}.pkl")
     report(args.bet, out)
 
 
