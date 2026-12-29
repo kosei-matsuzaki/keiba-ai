@@ -52,10 +52,10 @@ export function InfoTip({ label, text, className }: InfoTipProps) {
         // クリックでも開閉できないと、操作しても反応が無いように見える
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          'inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full',
+          'hit-area inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full',
           'border border-border font-mono text-2xs leading-none text-subtle-foreground',
           'transition-colors hover:border-border-strong hover:text-muted-foreground',
-          'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+          'focus-ring',
           className
         )}
       >
@@ -70,8 +70,8 @@ export function InfoTip({ label, text, className }: InfoTipProps) {
             role="tooltip"
             style={{ top: pos.top, left: pos.left, visibility: pos.ready ? undefined : 'hidden' }}
             className={cn(
-              'pointer-events-none fixed z-50 max-w-[18rem] rounded-sm border border-border',
-              'bg-popover px-3 py-2 text-2xs leading-relaxed text-popover-foreground shadow-lg'
+              'pointer-events-none fixed z-overlay max-w-72 rounded-sm border border-border-strong',
+              'bg-popover px-3 py-2 text-2xs leading-relaxed text-popover-foreground shadow-overlay'
             )}
           >
             {text}

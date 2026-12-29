@@ -35,7 +35,7 @@ export function App() {
           コンテンツ幅に上限を設ける。横に広げたい表は、その表で
           max-w-none / overflow-x-auto を指定する。 */}
       <main ref={main} aria-label="メインコンテンツ" className="flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1440px]">
+        <div className="mx-auto w-full max-w-page">
           <Outlet />
         </div>
       </main>

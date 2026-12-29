@@ -262,10 +262,10 @@ function LoadedFonts() {
         ))}
       </dl>
       {missing.length > 0 && (
-        <div className="flex items-start gap-3 border border-warning/30 bg-warning/[0.06] px-4 py-3">
+        <div className="flex items-start gap-3 border border-warning/30 bg-warning/5 px-4 py-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <p className="text-2xs leading-relaxed">
-            <span className="font-medium">Barlow の {missing.join(' / ')} を読み込んでいない。</span>
+            <span className="font-bold">Barlow の {missing.join(' / ')} を読み込んでいない。</span>
             使用しているのにここに表示されないウェイトは、ブラウザが近い太さで代用するか合成する。
           </p>
         </div>
@@ -282,9 +282,12 @@ const GAPS = [
   { cls: 'w-2', px: '8px', use: '既定の詰め' },
   { cls: 'w-3', px: '12px', use: '' },
   { cls: 'w-4', px: '16px', use: '' },
+  { cls: 'w-5', px: '20px', use: '' },
   { cls: 'w-6', px: '24px', use: '面の内側 (.block-surface)' },
   { cls: 'w-8', px: '32px', use: '節と節' },
-  { cls: 'w-12', px: '48px', use: '横に並べた列のあいだ' },
+  { cls: 'w-10', px: '40px', use: '横に並べた列のあいだ (別の内容)' },
+  { cls: 'w-12', px: '48px', use: '' },
+  { cls: 'w-16', px: '64px', use: '空の状態の上下' },
 ];
 
 function Spacing() {
@@ -309,6 +312,39 @@ function Spacing() {
         </div>
       ))}
     </dl>
+  );
+}
+
+// ── 影・動き ──────────────────────────────────────────────────────────────
+
+const MOTION = [
+  { name: '--duration-fast', use: 'ホバー、選択、開閉の印' },
+  { name: '--duration-slow', use: '条件を変える前後の差を見せる場面' },
+  { name: '--duration-loop', use: '読み込み中' },
+  { name: '--ease-out', use: '--duration-fast と組にする' },
+  { name: '--ease-in-out', use: '--duration-slow と組にする' },
+];
+const MOTION_TOKENS = MOTION.map((m) => m.name);
+
+function Motion() {
+  const rows = useTokens(MOTION_TOKENS);
+  return (
+    <div className="flex flex-col gap-6">
+      <dl className="flex flex-col gap-2">
+        {MOTION.map(({ name, use }, i) => (
+          <div key={name} className="flex flex-wrap items-center gap-x-4">
+            <dt className="w-32 font-mono text-2xs text-subtle-foreground">{name}</dt>
+            <dd className="flex flex-wrap gap-x-3 text-2xs text-muted-foreground">
+              <span className="font-mono text-foreground">{rows[i]?.hsl ?? '測定中'}</span>
+              {use}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="self-start rounded-sm border border-border-strong bg-popover px-4 py-3 text-sm shadow-overlay">
+        重ねて開くものだけに、影と枠線を付ける
+      </p>
+    </div>
   );
 }
 
@@ -480,6 +516,11 @@ export function StyleGuide() {
         <p className="text-2xs text-muted-foreground">
           角丸は 4px の 1 値のみ。ピル (バッジ) の rounded-full が唯一の例外。
         </p>
+      </section>
+
+      <section aria-label="影と動き" className="flex flex-col gap-4">
+        <SectionHeading>影と動き</SectionHeading>
+        <Motion />
       </section>
 
       <section aria-label="部品" className="flex flex-col gap-4">

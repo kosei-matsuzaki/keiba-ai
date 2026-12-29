@@ -57,7 +57,7 @@ export function RacelessDay({ date, onSelect }: { date: string; onSelect: (date:
                 <button
                   type="button"
                   onClick={() => onSelect(last.date)}
-                  className="rounded-sm text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                  className="hit-area rounded-sm text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-ring"
                 >
                   全レース
                 </button>
@@ -74,7 +74,7 @@ export function RacelessDay({ date, onSelect }: { date: string; onSelect: (date:
                 {last.graded.map((g) => (
                   <Row key={g.name} grade={g.grade} course={g.course}>
                     {g.raceId ? (
-                      <Link to={`/race/${g.raceId}?date=${last.date}`} className="hover:underline">
+                      <Link to={`/race/${g.raceId}?date=${last.date}`} className="focus-ring-inset block truncate rounded-sm hover:underline touch:py-3">
                         {g.name}
                       </Link>
                     ) : (
@@ -93,7 +93,7 @@ export function RacelessDay({ date, onSelect }: { date: string; onSelect: (date:
 
 function Row({ day, grade, course, children }: { day?: string; grade: string; course: string; children: ReactNode }) {
   return (
-    <li className="flex items-center gap-3 py-2 text-sm">
+    <li className="flex items-center gap-3 py-2 text-sm touch:min-h-11 touch:py-0">
       {day && <span className="w-20 shrink-0 font-mono tabular-nums text-muted-foreground">{formatDayLabel(day)}</span>}
       <span className="flex w-10 shrink-0">
         <GradeTag grade={grade} />
@@ -152,7 +152,7 @@ function Hero({
             <button
               type="button"
               onClick={() => onSelect(meeting.date)}
-              className="h-9 rounded-sm bg-white px-4 text-sm font-bold text-black hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-turf"
+              className="h-9 touch:min-h-11 rounded-sm bg-white px-4 text-sm font-bold text-black hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-turf"
             >
               レースを見る
             </button>

@@ -10,7 +10,7 @@ import type { EdgeRace, RaceSummary } from '@/types/api';
 
 /** 次のレースの後に並べる数。 */
 const FOLLOWING = 3;
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white';
+const FOCUS = 'focus-ring-turf';
 
 const pathOf = (race: RaceSummary) => `/race/${race.race_id}?date=${race.date}`;
 
@@ -61,7 +61,7 @@ export function NextRace({
             </span>
           </span>
           <ChevronRight
-            className="h-5 w-5 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+            className="h-5 w-5 shrink-0 transition-transform group-hover:translate-x-0.5"
             aria-hidden="true"
           />
         </span>
@@ -74,7 +74,7 @@ export function NextRace({
               <li key={race.race_id} className="flex min-w-0 flex-1">
                 <Link
                   to={pathOf(race)}
-                  className={cn('flex min-w-0 flex-1 items-center gap-3 px-4 py-2 text-sm hover:bg-white/5', FOCUS)}
+                  className={cn('flex min-w-0 flex-1 items-center gap-3 px-4 py-2 text-sm hover:bg-white/5 touch:min-h-11', FOCUS)}
                 >
                   <span className="font-mono text-base font-bold tabular-nums">{clockOf(race.post_time)}</span>
                   <span className="w-14 shrink-0">{raceLabel(race)}</span>

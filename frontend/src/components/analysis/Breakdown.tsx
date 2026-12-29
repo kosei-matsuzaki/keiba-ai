@@ -1,14 +1,15 @@
 import { useState } from 'react';
 
+import { SectionHeading } from '@/components/SectionHeading';
 import { Segmented } from '@/components/ui/chip';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FEW_HITS, toneOf, type Stat } from '@/lib/analysis';
 import { cn } from '@/lib/cn';
 import { formatCount, formatPercent, formatSignedYen } from '@/lib/formatters';
 
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary';
-const MOVE = 'duration-500 ease-out motion-reduce:transition-none';
-const ROW = 36;
+const MOVE = 'duration-slow ease-in-out';
+/** 行の高さの何倍か。高さは指で押す端末で変わるため、CSS 変数で持つ。 */
+const rows = (n: number) => `calc(${n} * var(--row))`;
 
 type Metric = 'roi' | 'profit' | 'hitRate' | 'bets';
 const METRICS: { value: Metric; label: string }[] = [
@@ -81,25 +82,31 @@ export function Breakdown<D extends string>({
             ))}
           </SelectContent>
         </Select>
-        <h3 className="mr-auto text-sm font-medium">
-          <span className="sr-only">{name}</span>ごとの成績
-        </h3>
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={ranked}
-            onChange={(e) => setRanked(e.target.checked)}
-            className={cn('h-4 w-4 accent-foreground', FOCUS)}
-          />
-          値の高い順
-        </label>
+        <SectionHeading
+          level={3}
+          aside={
+            <label className="flex touch:min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={ranked}
+                onChange={(e) => setRanked(e.target.checked)}
+                className="focus-ring h-4 w-4 accent-foreground"
+              />
+              値の高い順
+            </label>
+          }
+        >
+          <span>
+            <span className="sr-only">{name}</span>ごとの成績
+          </span>
+        </SectionHeading>
       </div>
       <Segmented label="指標" options={METRICS} value={metric} onChange={setMetric} className="mt-3" />
 
       <ul
         aria-label={`${name}ごとの成績`}
-        className={cn('relative mt-3 transition-[height]', MOVE)}
-        style={{ height: codes.length * ROW }}
+        className={cn('relative mt-3 transition-[height] [--row:theme(spacing.9)] touch:[--row:theme(spacing.11)]', MOVE)}
+        style={{ height: rows(codes.length) }}
       >
         {codes.map((code) => {
           const s = groups[code];
@@ -110,7 +117,7 @@ export function Breakdown<D extends string>({
             <li
               key={`${by}${code}`}
               className={cn('absolute inset-x-0 top-0 transition-transform', MOVE)}
-              style={{ height: ROW, transform: `translateY(${order.indexOf(code) * ROW}px)` }}
+              style={{ height: rows(1), transform: `translateY(${rows(order.indexOf(code))})` }}
             >
               <button
                 type="button"
@@ -118,8 +125,7 @@ export function Breakdown<D extends string>({
                 aria-label={`${labels[code]} ${METRICS.find((m) => m.value === metric)?.label} ${show(s, metric)}、${formatCount(s.bets)}点${weak ? '、参考値' : ''}`}
                 onClick={() => onSelect(code)}
                 className={cn(
-                  'grid h-full w-full grid-cols-[6.5rem_minmax(0,1fr)_5rem] items-center gap-x-3 rounded-sm px-1 text-left text-xs transition-colors hover:bg-card-elevated sm:grid-cols-[7rem_minmax(0,1fr)_5.5rem_5.5rem_4rem]',
-                  FOCUS,
+                  'focus-ring-inset grid h-full w-full grid-cols-[6.5rem_minmax(0,1fr)_5rem] items-center gap-x-3 rounded-sm px-1 text-left text-xs transition-colors hover:bg-card-elevated sm:grid-cols-[7rem_minmax(0,1fr)_5.5rem_5.5rem_4rem]',
                   selected.length > 0 && !on && 'opacity-50'
                 )}
               >

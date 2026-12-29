@@ -48,7 +48,7 @@ export function Umaban({ n, runners, size = 'md', className }: UmabanProps) {
   return (
     <span
       // 白 (1 枠) と黒 (2 枠) は背景に溶けるので、細い縁を付ける
-      className={cn(base, waku <= 2 && 'shadow-[inset_0_0_0_1px_hsl(var(--border-strong))]')}
+      className={cn(base, waku <= 2 && 'ring-1 ring-inset ring-border-strong')}
       style={{ background: color.bg, color: color.fg }}
       title={`${waku}枠 ${color.name} / ${n}番`}
     >

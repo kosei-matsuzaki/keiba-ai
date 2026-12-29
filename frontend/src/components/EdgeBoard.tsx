@@ -130,7 +130,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
         type="button"
         onClick={() => setSort(k)}
         className={cn(
-          'whitespace-nowrap rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary',
+          'hit-area whitespace-nowrap rounded-sm hover:text-foreground focus-ring',
           key === k && 'font-bold text-foreground underline underline-offset-4'
         )}
       >
@@ -167,7 +167,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       </SectionHeading>
       {edge && <Legend className="flex flex-wrap gap-x-4 gap-y-1 text-2xs text-muted-foreground lg:hidden" />}
       <div role="table" aria-label="出馬表" className="rounded-sm bg-card">
-        <div className="sticky top-0 z-10 rounded-t-sm border-b border-border-strong bg-card text-2xs text-muted-foreground">
+        <div className="sticky top-0 z-sticky rounded-t-sm border-b border-border-strong bg-card text-2xs text-muted-foreground">
           {edge && (
             <div aria-hidden="true" className={cn(line, 'py-2 lg:hidden')}>
               <span className="col-span-2 flex justify-between">
@@ -235,13 +235,13 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                   <button
                     type="button"
                     aria-expanded={isOpen}
-                    className="flex max-w-full items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                    className="flex max-w-full items-center gap-1 rounded-sm text-left focus-ring"
                   >
                     <span className="truncate text-sm font-bold">{entry.horse_name ?? entry.horse_id}</span>
                     <ChevronRight
                       aria-hidden="true"
                       className={cn(
-                        'h-3 w-3 shrink-0 text-subtle-foreground transition-transform motion-reduce:transition-none',
+                        'h-3 w-3 shrink-0 text-subtle-foreground transition-transform',
                         isOpen && 'rotate-90'
                       )}
                     />
@@ -422,7 +422,7 @@ function Reasons({ runner, eve, final }: { runner: EdgeRunner; eve: boolean; fin
       {factors.length > 0 && (
         <section>
           <Heading>AI と市場の差の内訳（ポイント）</Heading>
-          <div className="grid gap-x-12 lg:grid-cols-2">
+          <div className="grid gap-x-12 xl:grid-cols-2">
             <FactorRows factors={factors.slice(0, half)} max={max} />
             <FactorRows factors={factors.slice(half)} max={max} continued />
           </div>
@@ -503,7 +503,7 @@ function FactorRows({
     <div role="table" aria-label="差の内訳">
       <div
         role="row"
-        className={cn(LINE, FACTOR, 'h-6 border-border-strong text-2xs text-muted-foreground', continued && 'hidden lg:grid')}
+        className={cn(LINE, FACTOR, 'h-6 border-border-strong text-2xs text-muted-foreground', continued && 'hidden xl:grid')}
       >
         <span role="columnheader" />
         {BET_ORDER.map((bet) => (

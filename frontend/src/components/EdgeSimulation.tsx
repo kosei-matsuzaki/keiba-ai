@@ -48,7 +48,7 @@ export function EdgeSimulation() {
     <section>
       <SectionHeading>シミュレーション</SectionHeading>
       {isPending ? (
-        <Skeleton className="mt-4 h-[560px] w-full" />
+        <Skeleton className="mt-4 h-96 w-full" />
       ) : isError ? (
         <EmptyState
           message="シミュレーションのデータを読み込めませんでした"
@@ -142,8 +142,8 @@ function Conditions({
   const used = BETS.filter((b, i) => sim.rules[b] && (!filters.bet?.length || filters.bet.includes(i)));
   const rules = used.map((b) => Math.round((sim.rules[b] ?? 0) * 100));
   return (
-    <div className="flex flex-wrap items-start gap-x-8 gap-y-4 rounded-sm bg-card p-4">
-      <div role="group" aria-label="券種">
+    <div className="grid items-start gap-x-8 gap-y-4 rounded-sm bg-card p-4 sm:grid-cols-2 lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]">
+      <div role="group" aria-label="券種" className="sm:col-span-2 lg:col-span-1">
         <div className="mb-1 text-2xs text-muted-foreground">券種</div>
         <div className="flex flex-wrap items-center gap-1">
           {BETS.map((bet, i) =>
@@ -211,7 +211,7 @@ function Slider({
 }) {
   const id = useId();
   return (
-    <div className="min-w-64 max-w-md flex-1">
+    <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
         <label htmlFor={id} className="text-2xs text-muted-foreground">
           {label}
@@ -224,7 +224,7 @@ function Slider({
         {...range}
         aria-valuetext={shown}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="mt-1 h-4 w-full cursor-pointer accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+        className="mt-1 h-4 w-full touch:h-11 cursor-pointer accent-foreground focus-ring"
       />
       <p className="text-2xs text-muted-foreground">
         採用中: {adopted}
@@ -233,7 +233,7 @@ function Slider({
             type="button"
             aria-label={`基準に戻す（${label}）`}
             onClick={onReset}
-            className="ml-2 rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            className="hit-area ml-2 rounded-sm underline underline-offset-2 hover:text-foreground focus-ring"
           >
             基準に戻す
           </button>

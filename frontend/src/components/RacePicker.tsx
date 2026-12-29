@@ -42,8 +42,8 @@ export function RacePicker({ date, current, onSelect, className }: RacePickerPro
     );
     const common = {
       className: cn(
-        'flex h-10 items-baseline justify-center gap-0.5 rounded-sm border font-mono text-sm font-bold leading-10 tabular-nums transition-colors sm:h-9 sm:leading-9',
-        'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary',
+        'flex h-9 touch:h-11 flex-wrap content-center items-baseline justify-center gap-0.5 rounded-sm border font-mono text-sm font-bold tabular-nums transition-colors',
+        'focus-ring',
         on
           ? 'border-foreground bg-foreground text-background'
           : 'border-border-strong hover:border-foreground hover:bg-card-elevated'

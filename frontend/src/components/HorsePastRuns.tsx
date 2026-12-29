@@ -39,9 +39,9 @@ function rankMarker(rank: number | null | undefined): string {
   // **余白は順位に関わらず常に同じにする。**色が付いた行にのみ px を加えると、
   // 右揃えの数字が色の有無で左右にずれ、馬柱として読めなくなる。
   const base = 'rounded-sm px-1 font-medium';
-  if (rank === 1) return cn(base, 'bg-destructive/20 text-destructive');
-  if (rank === 2) return cn(base, 'bg-info/20 text-info');
-  if (rank === 3) return cn(base, 'bg-success/20 text-success');
+  if (rank === 1) return cn(base, 'bg-destructive/30 text-foreground');
+  if (rank === 2) return cn(base, 'bg-info/30 text-foreground');
+  if (rank === 3) return cn(base, 'bg-success/30 text-foreground');
   return cn(base, 'text-muted-foreground');
 }
 

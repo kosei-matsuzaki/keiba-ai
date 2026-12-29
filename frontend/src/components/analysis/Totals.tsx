@@ -65,7 +65,7 @@ function Figure({
         {hint && <InfoTip label={label} text={hint} />}
       </dt>
       <dd className={cn('text-kpi mt-1 whitespace-nowrap', className)}>{value}</dd>
-      {note && <dd className="mt-1 text-2xs text-muted-foreground">{note}</dd>}
+      {note && <dd className="mt-1 text-balance break-keep text-2xs text-muted-foreground">{note}</dd>}
     </div>
   );
 }

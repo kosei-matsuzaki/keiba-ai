@@ -48,8 +48,8 @@ export function SectionHeading({
     <div className={cn('flex min-w-0 flex-1 items-center gap-3', className)}>
       <Tag
         className={cn(
-          'flex min-w-0 items-center gap-2',
-          level === 3 ? 'text-sm font-medium' : 'text-base font-bold tracking-tight'
+          'flex min-w-0 items-center gap-2 font-bold',
+          level === 3 ? 'text-sm' : 'text-base'
         )}
       >
         {children}

@@ -34,7 +34,7 @@ export function Fold({ title, meta, aside, children }: FoldProps) {
       {aside && <span className="order-last basis-full sm:order-none sm:basis-auto">{aside}</span>}
       <ChevronDown
         className={cn(
-          'h-4 w-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none',
+          'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
           shown && 'rotate-180',
           // 開けない行でも場所を空け、上下の行と金額の右端をそろえる
           !foldable && 'invisible'
@@ -53,7 +53,7 @@ export function Fold({ title, meta, aside, children }: FoldProps) {
             onClick={() => setShown(!shown)}
             className={cn(
               ROW,
-              'rounded-sm transition-colors hover:bg-card-elevated focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary'
+              'rounded-sm transition-colors hover:bg-card-elevated focus-ring-inset'
             )}
           >
             {row}

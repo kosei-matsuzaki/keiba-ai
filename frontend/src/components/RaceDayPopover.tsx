@@ -13,7 +13,7 @@ interface RaceDayPopoverProps {
 /** 開催日をカレンダーから選ぶボタン。レース一覧の見出しと、購入の記録で共用する。 */
 export function RaceDayPopover({ label, value, onChange }: RaceDayPopoverProps) {
   return (
-    <Popover label={label} title="開催日を選ぶ" align="end" className="w-80">
+    <Popover label={label} title="開催日を選ぶ" align="end" buttonProps={{ size: 'default' }} className="w-80 touch:w-96">
       {(close) => (
         <RaceCalendar
           value={value}

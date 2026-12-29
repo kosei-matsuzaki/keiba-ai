@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
+import { SectionHeading } from '@/components/SectionHeading';
 import { Umaban } from '@/components/Umaban';
 import {
   Table,
@@ -43,13 +44,13 @@ export function EdgeExplainer({ report }: { report: EdgeReport }) {
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
-        className="inline-flex items-center gap-2 rounded-sm text-sm font-medium text-primary hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+        className="focus-ring inline-flex touch:min-h-11 items-center gap-2 rounded-sm text-sm font-bold text-primary hover:underline hover:underline-offset-4"
       >
-        <ChevronDown className={cn('h-4 w-4', open && 'rotate-180')} aria-hidden="true" />
+        <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />
         Edge の仕組み
       </button>
       {open && (
-        <div id={id} className="mt-4 flex flex-col gap-10 rounded bg-card p-4 sm:p-6">
+        <div id={id} className="mt-4 flex flex-col gap-10 rounded-sm bg-card p-4 sm:p-6">
           <div className="grid gap-10 xl:grid-cols-[5fr_7fr]">
             <Flow report={report} />
             <Example />
@@ -101,7 +102,7 @@ function Flow({ report }: { report: EdgeReport }) {
   ];
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">購入候補を決定する流れ</h3>
+      <SectionHeading level={3}>購入候補を決定する流れ</SectionHeading>
       <ol className="mt-4">
         {steps.map((s, i) => (
           <li key={s.title} className="relative flex gap-4 pb-6 last:pb-0">
@@ -115,7 +116,7 @@ function Flow({ report }: { report: EdgeReport }) {
               {i + 1}
             </span>
             <div className="max-w-2xl">
-              <h4 className="text-sm font-medium leading-6">{s.title}</h4>
+              <h4 className="text-xs font-bold leading-6">{s.title}</h4>
               <p className="mt-1 text-sm text-muted-foreground">{s.body}</p>
               {s.exit && <p className="mt-1 text-sm">{s.exit}</p>}
             </div>
@@ -136,7 +137,7 @@ const viewsOf = (features: number) => [
 function Views({ features }: { features: number }) {
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">市場の予測と AI の予測の違い</h3>
+      <SectionHeading level={3}>市場の予測と AI の予測の違い</SectionHeading>
       <Table aria-label="市場の予測と AI の予測の違い" className="mt-3">
         <TableHeader>
           <TableRow>
@@ -169,7 +170,7 @@ function Example() {
   const rows = exampleRunners(data.runners);
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">計算の例</h3>
+      <SectionHeading level={3}>計算の例</SectionHeading>
       <p className="mt-1 text-sm text-muted-foreground">
         <Link to={`/race/${EXAMPLE.raceId}`} className="underline underline-offset-2 hover:text-foreground">
           {EXAMPLE.label}
@@ -224,7 +225,7 @@ function Methods({ report }: { report: EdgeReport }) {
   const max = Math.max(1.05, ...BETS.flatMap((b) => methods[b].map((m) => m.roi ?? 0)));
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">購入方法ごとの回収率</h3>
+      <SectionHeading level={3}>購入方法ごとの回収率</SectionHeading>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
         発走の約 {report.minutes} 分前のオッズで選んだ場合
       </p>
@@ -294,7 +295,7 @@ function RoiBar({
           <span className="font-bold">{formatPercent(roi)}</span>
         </span>
       </div>
-      <div className="relative mt-1 h-2.5" aria-hidden="true">
+      <div className="relative mt-1 h-2" aria-hidden="true">
         <span className={cn('block h-full rounded-r-sm', tone)} style={{ width: `${((roi ?? 0) / max) * 100}%` }} />
         <span className="absolute -inset-y-0.5 w-px bg-foreground" style={{ left: `${100 / max}%` }} />
       </div>
@@ -309,7 +310,7 @@ const rangeOf = (c: { low: number; high: number }) =>
 function Calibration({ report }: { report: EdgeReport }) {
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">期待値と実際の回収率</h3>
+      <SectionHeading level={3}>期待値と実際の回収率</SectionHeading>
       <div className="mt-3 grid gap-x-10 gap-y-8 lg:grid-cols-2">
         {BETS.map((bet) => (
           <Table key={bet} aria-label={`${BET_LABEL[bet]}の期待値と回収率`}>
@@ -349,7 +350,7 @@ const change = (ratio: number | null) =>
 function Moves({ report }: { report: EdgeReport }) {
   return (
     <section className="min-w-0 max-w-3xl">
-      <h3 className="text-base font-bold">オッズの変動による影響</h3>
+      <SectionHeading level={3}>オッズの変動による影響</SectionHeading>
       <p className="mt-1 text-sm text-muted-foreground">
         払戻は締切後の確定オッズで決まります。購入候補は割安な馬のため、判断した後のオッズがほかの馬より低くなる傾向があります。
       </p>
@@ -383,7 +384,7 @@ function Moves({ report }: { report: EdgeReport }) {
 function Bands({ bands }: { bands: EdgeReport['bands'] }) {
   return (
     <section className="min-w-0">
-      <h3 className="text-base font-bold">購入候補になりやすい馬</h3>
+      <SectionHeading level={3}>購入候補になりやすい馬</SectionHeading>
       <Table aria-label="単勝オッズごとの購入候補と回収率" className="mt-3 break-keep">
         <TableHeader>
           <TableRow>
@@ -440,7 +441,7 @@ function Combos({ report, combos }: { report: EdgeReport; combos: NonNullable<Ed
   );
   return (
     <section className="min-w-0 max-w-4xl">
-      <h3 className="text-base font-bold">連系</h3>
+      <SectionHeading level={3}>連系</SectionHeading>
       <p className="mt-1 text-sm text-muted-foreground">
         どの券種も、含まれる馬の単勝・複勝の期待値と支持率から組の期待値を計算し、2頭ごとの馬連の売れ方で補正します。購入額の決め方は単勝・複勝と同じです。
       </p>

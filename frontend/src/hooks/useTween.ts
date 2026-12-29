@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 
-const DURATION = 600;
-
-/** 動きを減らす設定の端末と、判定できない環境では動かさない。 */
-const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true;
+/**
+ * 動きの時間 (ミリ秒) と曲線。CSS のトークンを読むので、同時に動く棒と同じ時間で終わる。
+ * 動きを減らす設定の端末では時間が 0 になる。CSS を読み込まない環境でも 0 とみなす。
+ */
+function motion() {
+  const css = getComputedStyle(document.documentElement);
+  const time = css.getPropertyValue('--duration-slow').trim();
+  return {
+    // ビルドで 400ms が .4s に縮められることがある
+    duration: (parseFloat(time) || 0) * (time.endsWith('ms') ? 1 : 1000),
+    easing: css.getPropertyValue('--ease-in-out').trim(),
+  };
+}
 
 /** `from` を `length` 個に引き伸ばす。点の数が変わっても、線の形を保ったまま動かすため。 */
 function resample(from: number[], length: number): number[] {
@@ -18,7 +27,7 @@ function resample(from: number[], length: number): number[] {
 
 /** `target` が変わると、今の表示から `target` へ滑らかに変化する値。初回は `initial` から始める。 */
 export function useTween(target: number[], initial = 0): number[] {
-  const [shown, setShown] = useState(() => (still() ? target : target.map(() => initial)));
+  const [shown, setShown] = useState(() => (motion().duration === 0 ? target : target.map(() => initial)));
   const current = useRef(shown);
   const goal = useRef(target);
   goal.current = target;
@@ -29,19 +38,23 @@ export function useTween(target: number[], initial = 0): number[] {
       current.current = values;
       setShown(values);
     };
-    if (still()) {
+    const { duration, easing } = motion();
+    if (duration === 0) {
       show(to);
       return;
     }
+    // 描画には使わず、曲線の計算だけをブラウザーに任せる
+    const curve = new Animation(new KeyframeEffect(null, null, { duration, easing, fill: 'both' }));
     const from = resample(current.current, to.length);
     let frame = 0;
     let start: number | null = null;
     const step = (now: number) => {
       start ??= now;
-      const t = Math.min((now - start) / DURATION, 1);
-      const eased = 1 - (1 - t) ** 3;
-      show(t < 1 ? to.map((v, i) => from[i] + (v - from[i]) * eased) : to);
-      if (t < 1) frame = requestAnimationFrame(step);
+      curve.currentTime = Math.min(now - start, duration);
+      const t = curve.effect?.getComputedTiming().progress ?? 1;
+      const done = now - start >= duration;
+      show(done ? to : to.map((v, i) => from[i] + (v - from[i]) * t));
+      if (!done) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);

@@ -59,7 +59,9 @@ export function PickList({ picks, combos, runners }: PickListProps) {
           <Cell label="想定オッズ" className="hidden sm:block">
             {formatOdds(c.price)}
           </Cell>
-          <Cell label="期待値">{formatRatio(c.ev)}</Cell>
+          <Cell label="期待値">
+            <span className={cn(c.ev >= 1 && 'text-primary')}>{formatRatio(c.ev)}</span>
+          </Cell>
           <Outcome stake={c.stake} paid={c.paid} />
         </li>
       ))}

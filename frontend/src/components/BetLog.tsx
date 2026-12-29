@@ -97,7 +97,7 @@ function RaceItem({ race, onEdit, wide }: { race: RaceBets; onEdit: () => void; 
         <h4 className="flex min-w-0 items-baseline gap-2 text-sm">
           <Link
             to={`/race/${race.raceId}?date=${race.date}`}
-            className="shrink-0 font-bold underline-offset-2 hover:underline"
+            className="hit-area focus-ring shrink-0 rounded-sm font-bold underline-offset-2 hover:underline"
           >
             {race.label}
           </Link>

@@ -26,7 +26,7 @@ function PointTooltip({ active, payload }: { active?: boolean; payload?: { paylo
   if (!active || !payload?.length) return null;
   const { at, profit, delta } = payload[0].payload;
   return (
-    <div className="rounded-sm border border-border bg-popover px-3 py-2 text-2xs">
+    <div className="rounded-sm border border-border-strong bg-popover px-3 py-2 text-2xs shadow-overlay">
       <div className="text-muted-foreground">{nameOf(at)}までの累計</div>
       <div className={cn('font-mono text-sm font-bold', toneOf(profit >= 0))}>{formatSignedYen(profit)}</div>
       <div className="mt-1 text-muted-foreground">
@@ -53,7 +53,7 @@ export function ProfitArea({ series }: { series: Point[] }) {
     byYear ? at.slice(0, 4) : at.length > 7 ? `${Number(at.slice(5, 7))}/${Number(at.slice(8))}` : `${Number(at.slice(5))}月`;
   return (
     <figure className="min-w-0">
-      <figcaption className="mb-2 text-sm font-medium">累計収支</figcaption>
+      <figcaption className="mb-2 flex min-h-9 touch:min-h-11 items-center text-sm font-bold">累計収支</figcaption>
       <ResponsiveContainer width="100%" height={CHART.height}>
         <AreaChart data={points} margin={{ top: CHART.top, right: 8, left: 0, bottom: 0 }}>
           <defs>

@@ -74,7 +74,7 @@ export function Popover({ label, title, align, buttonProps, className, children 
       >
         {label}
         <ChevronDown
-          className={cn('h-3.5 w-3.5 transition-transform motion-reduce:transition-none', open && 'rotate-180')}
+          className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')}
           aria-hidden="true"
         />
       </Button>
@@ -88,8 +88,8 @@ export function Popover({ label, title, align, buttonProps, className, children 
             tabIndex={-1}
             style={{ top, left, visibility: pos.ready ? undefined : 'hidden' }}
             className={cn(
-              'fixed z-50 max-w-[calc(100vw-1rem)] rounded-sm border border-border-strong bg-popover p-4',
-              'text-popover-foreground shadow-lg focus:outline-none',
+              'fixed z-overlay max-w-[calc(100vw-1rem)] rounded-sm border border-border-strong bg-popover p-4',
+              'text-popover-foreground shadow-overlay focus:outline-none',
               className
             )}
           >

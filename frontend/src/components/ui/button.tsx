@@ -7,8 +7,8 @@ const buttonVariants = cva(
   // 影は使わない (ダークでは見えない)
   'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm ' +
     'text-sm font-medium ' +
-    'transition-[background-color,border-color,color] duration-150 ' +
-    'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary ' +
+    'touch:min-h-11 touch:min-w-11 transition-colors ' +
+    'focus-ring ' +
     'disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
@@ -34,7 +34,7 @@ const buttonVariants = cva(
           'bg-card-elevated text-foreground hover:bg-card-elevated/70',
         // Link: underline on hover
         link:
-          'text-primary underline-offset-4 hover:underline h-auto p-0',
+          'text-primary underline-offset-4 hover:underline h-auto p-0 hit-area touch:min-h-0 touch:min-w-0',
       },
       size: {
         default: 'h-9 px-4',

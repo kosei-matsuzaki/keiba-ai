@@ -39,7 +39,7 @@ export function MultiSelect({ label, options, selected, onToggle, onClear }: Mul
       aria-selected={checked}
       data-autofocus={first || undefined}
       onClick={onClick}
-      className="relative flex w-full items-center whitespace-nowrap rounded-sm py-2 pl-8 pr-4 text-left text-sm outline-none hover:bg-accent focus:bg-accent focus:text-accent-foreground"
+      className="relative flex w-full touch:min-h-11 items-center whitespace-nowrap rounded-sm py-2 pl-8 pr-4 text-left text-sm outline-none hover:bg-accent focus:bg-accent focus:text-accent-foreground"
     >
       {checked && <Check className="absolute left-2 h-4 w-4" aria-hidden="true" />}
       {name}
@@ -48,7 +48,7 @@ export function MultiSelect({ label, options, selected, onToggle, onClear }: Mul
   return (
     <Popover
       title={`${label}で絞り込む`}
-      className="min-w-40 border-border p-1 shadow-none"
+      className="min-w-40 p-1"
       buttonProps={{
         className: cn(
           'h-9 shrink-0 justify-between border-input bg-card text-sm font-normal hover:border-input [&>svg]:h-4 [&>svg]:w-4 [&>svg]:opacity-50',

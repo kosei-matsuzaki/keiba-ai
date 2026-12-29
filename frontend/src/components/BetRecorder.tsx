@@ -75,7 +75,6 @@ type TabKey = 'single' | Exclude<SlipType, '単勝' | '複勝'>;
 
 /** API が 1 レースにつき 1 回で受け付ける点数。 */
 const MAX_POINTS = 1000;
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary';
 
 const TABS: { key: TabKey; label: string; types: SlipType[] }[] = [
   { key: 'single', label: '単勝・複勝', types: ['単勝', '複勝'] },
@@ -116,7 +115,7 @@ function BetEditor({ raceId, onClose }: { raceId: string; onClose: () => void })
         <Skeleton className="m-6 h-64" />
       )}
       <div className="mt-auto flex justify-end border-t border-border-strong px-4 py-3 sm:px-6">
-        <Button variant="outline" className="h-10" onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           キャンセル
         </Button>
       </div>
@@ -368,7 +367,7 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
             </span>
             <Button
               variant="outline"
-              className="ml-auto h-10 border-foreground"
+              className="ml-auto border-foreground"
               disabled={picked === 0 || (editing != null && !editing.dirty) || busy}
               onClick={put}
             >
@@ -406,12 +405,12 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
                   ? '変更を保存していません。'
                   : 'まだ記録していない馬券があります。'}
             </p>
-            <Button variant="outline" className="h-10" onClick={asking === 'left' ? submit : onClose}>
+            <Button variant="outline" onClick={asking === 'left' ? submit : onClose}>
               {asking === 'left' ? 'このまま' : ''}
               {saved ? '保存' : '記録'}
               {asking === 'left' ? 'する' : 'せずに閉じる'}
             </Button>
-            <Button className="h-10" onClick={() => setAsking(null)}>
+            <Button onClick={() => setAsking(null)}>
               {saved ? '編集に戻る' : '入力に戻る'}
             </Button>
           </div>
@@ -428,15 +427,15 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
                 </>
               )}
             </p>
-            <Button variant="outline" className="h-10" disabled={busy} onClick={close}>
+            <Button variant="outline" disabled={busy} onClick={close}>
               キャンセル
             </Button>
             {saved && points === 0 ? (
-              <Button variant="destructive" className="h-10" disabled={!unsaved || busy} onClick={submit}>
+              <Button variant="destructive" disabled={!unsaved || busy} onClick={submit}>
                 {changes?.removed.length}点を削除
               </Button>
             ) : (
-              <Button className="h-10" disabled={points === 0 || (saved && !unsaved) || over != null || busy} onClick={() => (left ? setAsking('left') : submit())}>
+              <Button disabled={points === 0 || (saved && !unsaved) || over != null || busy} onClick={() => (left ? setAsking('left') : submit())}>
                 {saved ? '保存する' : '記録する'}
               </Button>
             )}
@@ -487,8 +486,7 @@ function SlipGroup({
                 aria-label={`${name} ${keyOf(type, text)} ${combos.length}点 各${stake}円`}
                 onClick={() => onSelect(line)}
                 className={cn(
-                  'grid min-h-10 min-w-0 flex-1 grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-sm border px-3 py-1 text-left text-xs transition-colors',
-                  FOCUS,
+                  'focus-ring-inset grid min-h-9 min-w-0 touch:min-h-11 flex-1 grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-sm border px-3 py-1 text-left text-xs transition-colors',
                   on
                     ? 'border-foreground bg-foreground text-background'
                     : 'border-border bg-card hover:border-border-strong'
@@ -504,7 +502,7 @@ function SlipGroup({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-10 shrink-0"
+                className="shrink-0"
                 aria-label={`${name} ${keyOf(type, text)}を削除`}
                 onClick={() => onRemove(line)}
               >
@@ -557,9 +555,18 @@ function RaceForm({
       <h3 className="text-sm font-bold">
         {raceLabel(race)} <span className="font-normal text-muted-foreground">{label}</span>
       </h3>
-      <div role="group" aria-label="券種" className="-mx-4 flex shrink-0 gap-1 overflow-x-auto px-4 py-1 sm:mx-0 sm:px-0">
+      <div role="group" aria-label="券種" className="-mx-4 flex shrink-0 gap-1 overflow-x-auto scroll-px-4 px-4 py-1 sm:mx-0 sm:px-0">
         {TABS.map((t) => (
-          <Chip key={t.key} on={tab === t.key} className="shrink-0 px-3" onClick={() => setTab(t.key)}>
+          <Chip
+            key={t.key}
+            on={tab === t.key}
+            className="shrink-0 px-3"
+            onClick={(e) => {
+              setTab(t.key);
+              // 狭い画面で端が切れている券種は、全体が見える位置まで送る
+              e.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            }}
+          >
             {t.label}
           </Chip>
         ))}
@@ -668,8 +675,7 @@ function HorseTable({
                     aria-label={`${no}番 ${h.horse_name ?? ''} ${c.label}`}
                     onClick={() => setSlip((now) => toggleHorse(now, c.type, c.index, no))}
                     className={cn(
-                      'flex h-10 w-full items-center justify-center rounded-sm border transition-colors disabled:invisible',
-                      FOCUS,
+                      'focus-ring flex h-10 w-full touch:h-11 items-center justify-center rounded-sm border transition-colors disabled:invisible',
                       on
                         ? 'border-foreground bg-foreground text-background'
                         : 'border-border bg-card hover:border-border-strong'

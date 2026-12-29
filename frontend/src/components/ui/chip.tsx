@@ -2,8 +2,6 @@ import * as React from 'react';
 
 import { cn } from '@/lib/cn';
 
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary';
-
 interface ChipProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   on?: boolean;
 }
@@ -15,8 +13,7 @@ export function Chip({ on = false, className, ...props }: ChipProps) {
       type="button"
       aria-pressed={on}
       className={cn(
-        'min-h-8 rounded-sm border px-2 text-xs transition-colors disabled:cursor-default disabled:opacity-50',
-        FOCUS,
+        'focus-ring min-h-8 touch:min-h-11 touch:min-w-11 rounded-sm border px-2 text-xs transition-colors disabled:cursor-default disabled:opacity-50',
         on
           ? 'border-foreground bg-foreground font-bold text-background'
           : 'border-border text-muted-foreground enabled:hover:border-border-strong enabled:hover:text-foreground',
@@ -55,9 +52,7 @@ export function Segmented<T extends string>({
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'min-h-8 shrink-0 whitespace-nowrap rounded-sm px-3 text-sm transition-colors',
-            FOCUS,
-            'focus-visible:ring-inset',
+            'focus-ring-inset min-h-8 shrink-0 touch:min-h-11 whitespace-nowrap rounded-sm px-3 text-sm transition-colors',
             value === o.value ? 'bg-card font-bold' : 'text-muted-foreground hover:text-foreground'
           )}
         >

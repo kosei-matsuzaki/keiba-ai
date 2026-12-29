@@ -164,18 +164,18 @@ export function RaceCalendar({ value, onChange, className }: RaceCalendarProps) 
                     : undefined
                 }
                 className={cn(
-                  'flex h-10 flex-col items-center justify-center rounded-sm transition-colors hover:bg-card-elevated',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                  'flex h-10 touch:h-11 flex-col items-center justify-center rounded-sm transition-colors hover:bg-card-elevated',
+                  'focus-ring',
                   selected && 'bg-turf text-white hover:bg-turf'
                 )}
               >
                 <span
                   className={cn(
                     'font-mono text-sm leading-tight tabular-nums',
-                    hasData ? 'font-bold' : 'opacity-50',
+                    hasData ? 'font-bold' : !selected && 'text-subtle-foreground',
                     isToday && 'underline underline-offset-2',
-                    !selected && dow === 0 && 'text-destructive',
-                    !selected && dow === 6 && 'text-info'
+                    hasData && !selected && dow === 0 && 'text-destructive',
+                    hasData && !selected && dow === 6 && 'text-info'
                   )}
                 >
                   {day}

@@ -15,47 +15,100 @@
    分けると同じ意味の緑が 2 つ並ぶ。 */
 
 @layer base {
+  /* 生の値。名前は色の系統と明度。部品と tailwind.config.ts からは参照せず、
+     下の役割の値だけが参照する。 */
+  :root {
+    --white: 0 0% 100%;
+    --neutral-96: 140 14% 96%;
+    --neutral-92: 140 12% 92%;
+    --neutral-86: 145 12% 86%;
+    --neutral-80: 145 12% 80%;
+    --neutral-68: 150 9% 68%;
+    --neutral-40: 158 7% 40%;
+    --neutral-33: 158 8% 33%;
+    --neutral-11: 160 24% 11%;
+
+    /* ダークの面と文字。明るい面より緑に寄せる */
+    --pine-92: 140 14% 92%;
+    --pine-68: 150 8% 68%;
+    --pine-61: 150 6% 61%;
+    --pine-38: 156 9% 38%;
+    --pine-28: 158 12% 28%;
+    --pine-22: 158 12% 22%;
+    --pine-19: 160 15% 19%;
+    --pine-14: 160 18% 14%;
+    --pine-10: 160 22% 10%;
+
+    --green-98: 140 40% 98%;
+    --green-58: 152 50% 58%;
+    --green-28: 158 64% 28%;
+    --green-17: 160 52% 17%;
+    --green-15: 160 45% 15%;
+    --green-8: 160 60% 8%;
+    --red-69: 6 68% 69%;
+    --red-45: 6 68% 45%;
+    --red-8: 6 60% 8%;
+    --amber-58: 38 85% 58%;
+    --amber-30: 38 88% 30%;
+    --amber-8: 38 90% 8%;
+    --blue-68: 218 62% 68%;
+    --blue-42: 218 64% 42%;
+    --blue-8: 218 60% 8%;
+  }
+
+  /* 役割の値。文字の色は、面、ホバー、購入候補の行のどれに載せても 4.5:1 以上になる */
   :root {
     /* 面 */
-    --background:    140 14% 96%;
-    --card:            0 0% 100%;
-    --card-elevated: 140 12% 92%;
-    --popover:         0  0% 100%;
-    --popover-foreground: 160 24% 11%;
-    --foreground:        160 24% 11%;
-    --card-foreground:   160 24% 11%;
-    --muted-foreground:  158 8% 36%;
-    --subtle-foreground: 158 7% 45%;
+    --background:         var(--neutral-96);
+    --card:               var(--white);
+    --card-elevated:      var(--neutral-92);
+    --popover:            var(--white);
+    --popover-foreground: var(--neutral-11);
+    --foreground:         var(--neutral-11);
+    --card-foreground:    var(--neutral-11);
+    --muted-foreground:   var(--neutral-33);
+    --subtle-foreground:  var(--neutral-40);
 
     /* Borders / inputs — border は「区切り」、strong は「囲い」と表ヘッダ下の太罫 */
-    --border:         145 12% 86%;
-    --border-strong:  150 9% 68%;
-    --input:          145 12% 80%;
-    --ring:           158 64% 28%;
-    --primary:           158 64% 28%;
-    --primary-foreground: 140 40% 98%;
+    --border:             var(--neutral-86);
+    --border-strong:      var(--neutral-68);
+    --input:              var(--neutral-80);
+    --ring:               var(--green-28);
+    --primary:            var(--green-28);
+    --primary-foreground: var(--green-98);
 
-    --secondary:           140 12% 92%;
-    --secondary-foreground: 160 24% 11%;
+    --secondary:            var(--neutral-92);
+    --secondary-foreground: var(--neutral-11);
 
-    --muted:           140 12% 92%;
-    --accent:          140 12% 92%;
-    --accent-foreground: 160 24% 11%;
-    --success:              158 64% 28%;
-    --success-foreground:     0  0% 100%;
-    --destructive:            6 68% 45%;  /* #C13425 */
-    --destructive-foreground: 0  0% 100%;
-    --warning:               38 88% 36%;  /* #AD710B */
-    --warning-foreground:     0  0% 100%;
+    --muted:             var(--neutral-92);
+    --accent:            var(--neutral-92);
+    --accent-foreground: var(--neutral-11);
+    --success:                var(--green-28);
+    --success-foreground:     var(--white);
+    --destructive:            var(--red-45);
+    --destructive-foreground: var(--white);
+    --warning:                var(--amber-30);
+    --warning-foreground:     var(--white);
 
     /* データの色。土曜日、2 位、G1 に使う (慣習で青と決まっているもの) */
-    --info:                 218 64% 42%;  /* #2759B0 */
-    --info-foreground:        0  0% 100%;
-
-    --radius: 0.25rem;
+    --info:                   var(--blue-42);
+    --info-foreground:        var(--white);
 
     /* 上端の帯。明暗どちらでも濃い芝の緑にし、文字は常に白に近い色を載せる */
-    --turf: 160 52% 17%;
+    --turf: var(--green-17);
+
+    --radius: 0.25rem;
+    --page-max: 90rem;
+
+    /* 重ねて開くものの影。ダークでは見えにくいので、枠線と組にする */
+    --shadow-overlay: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+
+    /* 動き。fast は ease-out、slow は ease-in-out と組にする (hooks/useTween.ts も読む) */
+    --duration-fast: 150ms;
+    --duration-slow: 400ms;
+    --duration-loop: 1800ms;
+    --ease-out: cubic-bezier(0.4, 1, 0.6, 1);
+    --ease-in-out: cubic-bezier(0.4, 0, 0, 1);
 
     /* 数字と欧文は Barlow、和文は BIZ UDPゴシック。数字の列は幅の狭い
        Barlow Semi Condensed にする。--font-mono は等幅書体ではないが、
@@ -67,41 +120,53 @@
   }
 
   .dark {
-    --turf: 160 45% 15%;
-    --background:    160 22% 10%;
-    --card:          160 18% 14%;
-    --card-elevated: 160 15% 19%;
-    --popover:       160 18% 14%;
-    --popover-foreground: 140 14% 92%;
+    --turf:               var(--green-15);
+    --background:         var(--pine-10);
+    --card:               var(--pine-14);
+    --card-elevated:      var(--pine-19);
+    --popover:            var(--pine-14);
+    --popover-foreground: var(--pine-92);
 
-    --foreground:        140 14% 92%;
-    --card-foreground:   140 14% 92%;
-    --muted-foreground:  150 8% 68%;
-    --subtle-foreground: 150 6% 56%;
+    --foreground:         var(--pine-92);
+    --card-foreground:    var(--pine-92);
+    --muted-foreground:   var(--pine-68);
+    --subtle-foreground:  var(--pine-61);
 
-    --border:        158 12% 22%;
-    --border-strong: 156 9% 38%;
-    --input:         158 12% 28%;
-    --ring:          152 50% 58%;
+    --border:             var(--pine-22);
+    --border-strong:      var(--pine-38);
+    --input:              var(--pine-28);
+    --ring:               var(--green-58);
 
-    --primary:            152 50% 58%;
-    --primary-foreground: 160 60% 8%;
+    --primary:            var(--green-58);
+    --primary-foreground: var(--green-8);
 
-    --secondary:           160 15% 19%;
-    --secondary-foreground: 140 14% 92%;
+    --secondary:            var(--pine-19);
+    --secondary-foreground: var(--pine-92);
 
-    --muted:           160 15% 19%;
-    --accent:          160 15% 19%;
-    --accent-foreground: 140 14% 92%;
+    --muted:             var(--pine-19);
+    --accent:            var(--pine-19);
+    --accent-foreground: var(--pine-92);
 
-    --success:               152 50% 58%;
-    --success-foreground:    160 60% 8%;
-    --destructive:             6 68% 60%;  /* #DE6254 */
-    --destructive-foreground:  6 60%  8%;
-    --warning:                38 85% 58%;  /* #EFAC39 */
-    --warning-foreground:     38 90%  8%;
-    --info:                  218 62% 62%;  /* #628EDA */
-    --info-foreground:       218 60%  8%;
+    --success:                var(--green-58);
+    --success-foreground:     var(--green-8);
+    --destructive:            var(--red-69);
+    --destructive-foreground: var(--red-8);
+    --warning:                var(--amber-58);
+    --warning-foreground:     var(--amber-8);
+    --info:                   var(--blue-68);
+    --info-foreground:        var(--blue-8);
+  }
+
+  /* 端末で動きを減らす設定にしているときは、動かさずに切り替える */
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --duration-fast: 0ms;
+      --duration-slow: 0ms;
+    }
+    .animate-skeleton-shimmer,
+    .animate-spin {
+      animation: none !important;
+    }
   }
 }
 
@@ -119,7 +184,7 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: 0.875rem;
     /* 1.5 は欧文向け。和文の本文・説明は p で 1.75 に広げる (下記)。 */
     line-height: 1.5;
   }
@@ -201,7 +266,7 @@
     border-radius: var(--radius);
     /* 見出し + 複数行を載せる面。12px では中身が縁に張り付き、
        面に載せたのではなく、背景が変わったように見える。 */
-    padding: 1.5rem;
+    padding: theme('spacing.6');
   }
 
   /* 数値セル用の標準形。等幅 + tabular-nums + 右揃えの 3 点セット。 */
@@ -212,4 +277,33 @@
     text-align: right;
   }
 
+}
+
+@layer components {
+  /* フォーカスの枠。切れる場所と面の上では inset、芝の緑の面では turf を使う */
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+  }
+  .focus-ring-inset {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring;
+  }
+  .focus-ring-turf {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white;
+  }
+
+  /* 見た目を変えずに、指で押せる範囲だけを 44px に広げる */
+  @media (pointer: coarse) {
+    .hit-area {
+      position: relative;
+    }
+    .hit-area::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, theme('spacing.11'));
+      height: max(100%, theme('spacing.11'));
+      transform: translate(-50%, -50%);
+    }
+  }
 }

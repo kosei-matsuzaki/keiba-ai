@@ -15,6 +15,7 @@ import { RaceCalendar } from '@/components/RaceCalendar';
 import { RaceDayPopover } from '@/components/RaceDayPopover';
 import { RacelessDay } from '@/components/RacelessDay';
 import { RecordButton } from '@/components/RecordButton';
+import { SectionHeading } from '@/components/SectionHeading';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useBetList } from '@/hooks/useBetList';
@@ -165,9 +166,9 @@ function CourseColumn({
 }) {
   return (
     <section aria-labelledby={`course-${section.course}`}>
-      <h3 id={`course-${section.course}`} className="mb-2 text-base font-bold">
-        {section.course}
-      </h3>
+      <SectionHeading level={3} className="mb-2">
+        <span id={`course-${section.course}`}>{section.course}</span>
+      </SectionHeading>
       <ol className="divide-y divide-border rounded-sm bg-card">
         {section.races.map((race) => {
           const { grade, label } = splitGrade(race.name ?? '', race.race_class ?? '');
@@ -179,7 +180,7 @@ function CourseColumn({
               <Link
                 to={`/race/${race.race_id}?date=${race.date}`}
                 className={cn(
-                  'grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 border-l-4 border-transparent py-2 pl-2 pr-3 transition-colors hover:bg-card-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                  'grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 border-l-4 border-transparent py-2 pl-2 pr-3 transition-colors hover:bg-card-elevated focus-ring-inset',
                   race.race_id === next && 'border-turf bg-card-elevated dark:border-primary',
                   done && 'text-muted-foreground'
                 )}

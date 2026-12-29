@@ -18,7 +18,7 @@ const NAV = [
 ];
 
 const ICON_BUTTON =
-  'flex w-8 shrink-0 sm:w-9 items-center justify-center text-white/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white';
+  'flex w-9 min-w-8 touch:w-11 items-center justify-center text-white/75 hover:text-white focus-ring-turf';
 
 export function Topbar() {
   const { pathname } = useLocation();
@@ -28,9 +28,9 @@ export function Topbar() {
   return (
     <header
       aria-label="トップナビゲーション"
-      className="z-30 flex h-14 shrink-0 items-stretch gap-1 bg-turf px-3 text-white sm:gap-10 sm:px-6"
+      className="z-nav flex h-14 shrink-0 items-stretch gap-1 bg-turf px-3 text-white sm:gap-10 sm:px-6"
     >
-      <Link to="/race" aria-label="KEIBA AI" className="flex items-center gap-2">
+      <Link to="/race" aria-label="KEIBA AI" className="focus-ring-turf flex shrink-0 touch:min-w-11 items-center gap-2">
         <BrandMark className="h-7 w-7" />
         <span className="hidden text-base font-bold sm:inline">KEIBA AI</span>
       </Link>
@@ -43,8 +43,8 @@ export function Topbar() {
               to={to}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'flex items-center border-b-[3px] border-t-[3px] border-t-transparent px-2 text-sm transition-colors sm:px-3',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white',
+                'flex items-center whitespace-nowrap border-y-4 border-t-transparent px-2 text-sm transition-colors sm:px-3',
+                'focus-ring-turf',
                 active
                   ? 'border-b-white font-bold'
                   : 'border-b-transparent text-white/75 hover:text-white'
@@ -55,7 +55,7 @@ export function Topbar() {
           );
         })}
       </nav>
-      <div className="flex items-stretch">
+      <div className="flex min-w-0 items-stretch">
         <RefreshButton />
         <button
           type="button"
@@ -67,7 +67,7 @@ export function Topbar() {
           {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
         {isRemote && (
-          <form method="post" action="/logout" className="flex">
+          <form method="post" action="/logout" className="flex min-w-0">
             <button type="submit" aria-label="ログアウト" title="ログアウト" className={ICON_BUTTON}>
               <LogOut className="h-4 w-4" />
             </button>
@@ -100,7 +100,7 @@ function RefreshButton() {
       title="最新の情報に更新"
       className={ICON_BUTTON}
     >
-      <RefreshCw className={cn('h-4 w-4', busy && 'animate-spin motion-reduce:animate-none')} />
+      <RefreshCw className={cn('h-4 w-4', busy && 'animate-spin')} />
     </button>
   );
 }

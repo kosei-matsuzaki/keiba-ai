@@ -1,10 +1,11 @@
 import type { Config } from 'tailwindcss';
+import plugin from 'tailwindcss/plugin';
 
 export default {
   darkMode: ['class'],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
-    // fontSize と borderRadius は extend ではなく全体を差し替える。規定の段
+    // fontSize、borderRadius、boxShadow は extend ではなく全体を差し替える。規定の段
     // (docs/ui-style.md) 以外のクラスが生成されず、中間の値を使えなくなる。
     // 28px の大きな数値は .text-kpi (globals.css) で定義する。
     borderRadius: {
@@ -21,7 +22,21 @@ export default {
       base: ['1rem', { lineHeight: '1.4' }],        // 16px 節の見出し (h2)
       lg: ['1.5rem', { lineHeight: '1.25' }],       // 24px ページ見出し (h1)
     },
+    // 影は、重ねて開くものだけに付ける
+    boxShadow: {
+      none: 'none',
+      overlay: 'var(--shadow-overlay)',
+    },
     extend: {
+      maxWidth: { page: 'var(--page-max)' },
+      zIndex: { sticky: '10', nav: '30', overlay: '50' },
+      // DEFAULT は transition-colors などに自動で適用される
+      transitionDuration: { DEFAULT: 'var(--duration-fast)', slow: 'var(--duration-slow)' },
+      transitionTimingFunction: {
+        DEFAULT: 'var(--ease-out)',
+        out: 'var(--ease-out)',
+        'in-out': 'var(--ease-in-out)',
+      },
       colors: {
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
@@ -83,16 +98,19 @@ export default {
       },
       keyframes: {
         // Skeleton 用の控えめなフェード。Tailwind 既定の animate-pulse は不透明度が
-        // 0.5 → 1.0 → 0.5 と変化して目立つため、0.6 → 1.0 → 0.6 に範囲を狭め、
-        // duration も少し長く (1.8s) している。
+        // 0.5 → 1.0 → 0.5 と変化して目立つため、0.6 → 1.0 → 0.6 に範囲を狭めている。
         'skeleton-shimmer': {
           '0%, 100%': { opacity: '1' },
           '50%': { opacity: '0.6' },
         },
       },
       animation: {
-        'skeleton-shimmer': 'skeleton-shimmer 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+        'skeleton-shimmer': 'skeleton-shimmer var(--duration-loop) ease-in-out infinite',
       },
     },
   },
+  plugins: [
+    // 指で操作する端末。幅では分けない (docs/ui-style.md「操作の領域」)
+    plugin(({ addVariant }) => addVariant('touch', '@media (pointer: coarse)')),
+  ],
 } satisfies Config;
