@@ -12,17 +12,22 @@ import pandas as pd
 from numpy.typing import ArrayLike
 
 BANK = 10_000  # 基準額 (円)。収支によって増減させない
+MAX_BANK = 30_000  # モデル画面のシミュレーションで選べる基準額の上限。過去の候補はこの額で購入する組まで残す
 CAP = 0.05  # 1 点の上限。基準額に対する割合
 UNIT = 100
 # 全期間のほかに成績を分けて示す期間の、最初の年
 LATER_FROM, RECENT_FROM = 2018, 2023
 
 
-def stakes(ev: ArrayLike, price: ArrayLike) -> np.ndarray:
-    """1 点ごとの購入額 (円)。``price`` は的中した場合の倍率の見込み。購入しなければ 0。"""
+def shares(ev: ArrayLike, price: ArrayLike) -> np.ndarray:
+    """1 点ごとの、基準額に対する割合。``price`` は的中した場合の倍率の見込み。"""
     ev, price = np.asarray(ev, "float64"), np.asarray(price, "float64")
-    share = np.clip(ev - 1, 0, None) / np.clip(price - 1, 0.1, None)
-    return (np.floor(BANK * np.minimum(share, CAP) / UNIT + 0.5) * UNIT).astype("int64")
+    return np.minimum(np.clip(ev - 1, 0, None) / np.clip(price - 1, 0.1, None), CAP)
+
+
+def stakes(ev: ArrayLike, price: ArrayLike, bank: int = BANK) -> np.ndarray:
+    """1 点ごとの購入額 (円)。購入しなければ 0。"""
+    return (np.floor(bank * shares(ev, price) / UNIT + 0.5) * UNIT).astype("int64")
 
 
 def result(q: pd.DataFrame, pay: str = "pay", n: int = 2000) -> dict:

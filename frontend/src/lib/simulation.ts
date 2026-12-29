@@ -1,6 +1,6 @@
 import { aggregate, NONE, type Filters, type Result, type Rows, type Table } from '@/lib/analysis';
 import { BET_LABEL, COMBO_LABEL } from '@/lib/edge';
-import type { SimulationBet, SimulationData, SimulationMethod } from '@/types/api';
+import type { SimulationBet, SimulationData } from '@/types/api';
 
 /** 絞り込みと内訳に使う分類。 */
 export type Dim =
@@ -19,18 +19,30 @@ export const SINGLES = 2;
 export const SINGLE_DIMS: Dim[] = ['rank', 'odds'];
 
 export interface Query {
-  method: SimulationMethod;
+  /** 基準額 (円)。null なら採用中の金額。 */
+  bank: number | null;
   /** 期待値の下限 (0.01 単位の整数)。null なら券種ごとの採用中の基準。 */
   level: number | null;
   filters: Filters<Dim>;
 }
 
-export interface Simulation extends Table<Dim> {
-  rows: (Rows<Dim> & { method: SimulationMethod; bet: SimulationBet })[];
+export interface Simulation extends Omit<Table<Dim>, 'rows'> {
+  rows: (Pick<Rows<Dim>, 'race' | 'codes' | 'level'> & {
+    bet: SimulationBet;
+    /** 基準額に対する購入額の割合 (`shareUnit` 倍した整数)。 */
+    share: ArrayLike<number>;
+    /** 払戻の倍率。 */
+    pay: ArrayLike<number>;
+  })[];
   rules: SimulationData['rules'];
   minLevel: number;
   bank: number;
+  maxBank: number;
+  shareUnit: number;
 }
+
+/** 購入額の単位 (円)。 */
+const UNIT = 100;
 
 const decode = (codes: string) =>
   Uint8Array.from(codes, (c) => (c === '-' ? NONE : parseInt(c, 36)));
@@ -61,22 +73,33 @@ export function decodeSimulation(data: SimulationData): Simulation {
   const rows = data.rows.map((r) => {
     const race = new Uint32Array(r.race.length);
     r.race.reduce((at, step, i) => (race[i] = at + step), 0);
-    const codes = { odds: decode(r.odds), rank: decode(r.rank) } as Record<Dim, Uint8Array>;
+    const none = new Uint8Array(race.length).fill(NONE);
+    const codes = {
+      odds: r.odds ? decode(r.odds) : none,
+      rank: r.rank ? decode(r.rank) : none,
+    } as Record<Dim, Uint8Array>;
     codes.bet = new Uint8Array(race.length).fill(BETS.indexOf(r.bet));
     for (const [dim, of] of Object.entries(byRace)) codes[dim as Dim] = Uint8Array.from(race, (x) => of[x]);
     return {
-      method: r.method, bet: r.bet, race, codes,
-      stake: r.stake ? Uint16Array.from(r.stake, (x) => x * 100) : null,
-      level: r.level ?? null,
-      paid: Float32Array.from(r.pay, (x, i) => x * 10 * (r.stake?.[i] ?? 1)),
+      bet: r.bet, race, codes, level: r.level, share: r.share, pay: Float64Array.from(r.pay, (x) => x / 10),
     };
   });
-  return { days: data.days, dayOf, labels, rows, rules: data.rules, minLevel: data.min_level, bank: data.bank };
+  return {
+    days: data.days, dayOf, labels, rows, rules: data.rules, minLevel: data.min_level,
+    bank: data.bank, maxBank: data.max_bank, shareUnit: data.share_unit,
+  };
 }
 
-export function simulate(sim: Simulation, { method, level, filters }: Query, by: Dim): Result {
-  const rows = sim.rows
-    .filter((r) => r.method === method)
-    .map((r) => ({ ...r, floor: level ?? Math.round((sim.rules[r.bet] ?? 0) * 100) }));
+export function simulate(sim: Simulation, { bank, level, filters }: Query, by: Dim): Result {
+  // 購入額 = 基準額 × 割合を、100 円単位に四捨五入した金額
+  const scale = (bank ?? sim.bank) / UNIT;
+  const rows = sim.rows.map(({ bet, race, codes, level: levels, share, pay }) => {
+    const stake = Uint32Array.from(share, (s) => Math.floor((scale * s) / sim.shareUnit + 0.5) * UNIT);
+    return {
+      race, codes, stake, level: levels,
+      paid: Float64Array.from(stake, (yen, i) => yen * pay[i]),
+      floor: level ?? Math.round((sim.rules[bet] ?? 0) * 100),
+    };
+  });
   return aggregate({ ...sim, rows }, filters, by, 'month');
 }

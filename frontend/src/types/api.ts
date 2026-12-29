@@ -332,15 +332,17 @@ export interface EdgeBand extends EdgeSummary {
 }
 
 export type SimulationBet = EdgeBet | EdgeComboBet;
-/** edge: 期待値で選んだ購入候補、top_pick: AI の本命、favorite: 1番人気。 */
-export type SimulationMethod = 'edge' | 'top_pick' | 'favorite';
 
 /** 検証結果を画面で集計するためのデータ。列の意味は backend/src/ai/edge/simulation.py。 */
 export interface SimulationData {
   rules: Partial<Record<SimulationBet, number>>;
   min_level: number;
-  /** 購入額の基準額 (円)。 */
+  /** 採用中の基準額 (円)。 */
   bank: number;
+  /** 選べる基準額の上限 (円)。 */
+  max_bank: number;
+  /** `rows` の `share` は、基準額に対する割合にこの値を掛けた整数。 */
+  share_unit: number;
   days: string[];
   races_per_day: number[];
   /** 1 レース 1 文字の区分の番号 (36 進)。分類できなければ `-`。 */
@@ -350,18 +352,18 @@ export interface SimulationData {
   >;
   bet_dims: { odds: string[]; rank: string[] };
   rows: {
-    method: SimulationMethod;
     bet: SimulationBet;
-    odds: string;
-    rank: string;
+    /** 単勝オッズと人気の区分の番号。連系には無い。 */
+    odds?: string;
+    rank?: string;
     /** レースの番号。前の行からの差。 */
     race: number[];
     /** 100 円あたりの払戻 (10 円単位)。 */
     pay: number[];
     /** 期待値 (0.01 単位、切り捨て)。 */
-    level?: number[];
-    /** 購入額 (100 円単位)。無ければすべて 100 円。 */
-    stake?: number[];
+    level: number[];
+    /** 基準額に対する購入額の割合。 */
+    share: number[];
   }[];
 }
 

@@ -23,7 +23,7 @@ import pandas as pd
 
 from ai.edge.features import KEYS
 from ai.edge.model import _FROM_PAST_RUNS, _NO_PAST_RUNS, OTHER_REASON, REASONS
-from ai.edge.staking import stakes
+from ai.edge.staking import shares, stakes
 
 BETS = ("win", "place")
 # 特徴量の集計と 1 段目の学習に使う最も古い年。2015 年からの場合との比較で決めた (docs/ai-model.md)
@@ -302,9 +302,18 @@ def outputs(now: pd.DataFrame, score: dict[str, np.ndarray], payout: Payout) -> 
     return out
 
 
+def _price(pred: pd.DataFrame, bet: str) -> pd.Series:
+    return pred["win_odds" if bet == "win" else "place_payout"]
+
+
 def stakes_of(pred: pd.DataFrame, bet: str) -> np.ndarray:
     """馬ごとの購入額 (円)。0 なら購入候補にしない。"""
-    return stakes(pred[f"ev_{bet}"], pred["win_odds" if bet == "win" else "place_payout"])
+    return stakes(pred[f"ev_{bet}"], _price(pred, bet))
+
+
+def shares_of(pred: pd.DataFrame, bet: str) -> np.ndarray:
+    """馬ごとの、基準額に対する購入額の割合。"""
+    return shares(pred[f"ev_{bet}"], _price(pred, bet))
 
 
 def reasons_of(pred: pd.DataFrame, parts: dict[str, np.ndarray], starts: pd.Series) -> Reasons:

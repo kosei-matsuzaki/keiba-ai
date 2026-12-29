@@ -3,6 +3,7 @@
 前進検証 (学習に使っていない年) の予測から、条件ごとの集計に必要な列だけを取り出す。絞り込みと
 集計は画面で行うので、ここでは 1 点ごとの行を返す。公開用の画面にも 1 つの応答として送るため、
 分類の列は 1 行 1 文字の文字列にする。圧縮した大きさを 2MB (D1 の 1 つの値の上限) に収める。
+大きいほど公開用サーバーの CPU 時間 (無料枠は 1 回 10ms) も長くなるため、行数を増やすときは確かめる。
 """
 
 from __future__ import annotations
@@ -14,11 +15,12 @@ import pandas as pd
 from sqlalchemy import Engine, text
 
 from ai.edge.combo import KINDS
-from ai.edge.staking import BANK, UNIT
-from ai.edge.value import RULES, stakes_of
+from ai.edge.staking import BANK, MAX_BANK, UNIT, shares
+from ai.edge.value import RULES, shares_of
 
 # 画面で期待値の下限を下げられる範囲
 MIN_LEVEL = 1.0
+SHARE_UNIT = 100_000  # 基準額に対する割合を整数で送るための倍率
 _CODES = np.array(list("0123456789abcdefghijklmnopqrstuvwxyz"))
 
 COURSES = ["札幌", "函館", "福島", "新潟", "東京", "中山", "中京", "京都", "阪神", "小倉"]
@@ -84,20 +86,20 @@ def _level(ev: pd.Series) -> list[int]:
     return np.floor(ev.astype("float64").round(6) * 100 + 1e-6).clip(upper=999).astype(int).tolist()
 
 
-def _rows(method: str, bet: str, df: pd.DataFrame) -> dict:
+def _rows(bet: str, df: pd.DataFrame) -> dict:
     """1 点 1 行。``race`` は前の行からの差、``pay`` は 100 円あたりの払戻を 10 円単位にした値。
 
-    ``stake`` は 100 円単位の購入額で、無ければすべて 100 円。単勝のオッズと人気は、連系では分類しない。
+    購入額は基準額を変えながら画面で計算するため、``share`` (基準額に対する割合) を送る。端数を切り捨てるのは、
+    100 円単位に四捨五入する境目が、採用中の基準額でずれないようにするためである。基準額を ``MAX_BANK`` 円に
+    しても購入しない行は除く。単勝のオッズと人気の列は、連系には無い。
     """
+    df = df[df["share"] * MAX_BANK >= UNIT / 2]
     out = {
-        "method": method, "bet": bet,
-        "odds": _band(df["odds"], ODDS) if "odds" in df else "-" * len(df),
-        "rank": _band(df["rank"], RANKS) if "rank" in df else "-" * len(df),
+        "bet": bet,
         "race": np.diff(df["race"], prepend=0).tolist(), "pay": (df["pay"] * 10).round().astype(int).tolist(),
+        "level": _level(df["ev"]), "share": np.floor(df["share"] * SHARE_UNIT + 1e-6).astype(int).tolist(),
     }
-    if "ev" not in df:
-        return out
-    return out | {"level": _level(df["ev"]), "stake": (df["stake"] // UNIT).astype(int).tolist()}
+    return out | {"odds": _band(df["odds"], ODDS), "rank": _band(df["rank"], RANKS)} if "odds" in df else out
 
 
 def build(engine: Engine, walkforward: pd.DataFrame, combos: pd.DataFrame | None = None) -> dict:
@@ -106,7 +108,7 @@ def build(engine: Engine, walkforward: pd.DataFrame, combos: pd.DataFrame | None
     ``combos`` は連系の過去の購入候補 (``ai/edge/combo.py``)。
     """
     df = walkforward[
-        ["race_id", "no", "win_odds", "place_payout", "p_win", "p_top3", "ev_win", "ev_place", "pay_win", "pay_place"]
+        ["race_id", "no", "win_odds", "place_payout", "ev_win", "ev_place", "pay_win", "pay_place"]
     ]
     races = _races(engine, df.groupby("race_id")["no"].size())
     race_no = pd.Series(races.index, index=races["race_id"])
@@ -116,21 +118,19 @@ def build(engine: Engine, walkforward: pd.DataFrame, combos: pd.DataFrame | None
         rank=df.groupby("race_id")["win_odds"].rank(method="min"),
     ).sort_values(["race", "no"]).reset_index(drop=True)
     rows = []
-    for bet, score in (("win", "p_win"), ("place", "p_top3")):
-        view = df.assign(pay=df[f"pay_{bet}"], ev=df[f"ev_{bet}"].astype("float64").round(6), stake=stakes_of(df, bet))
-        by_race = view.groupby("race")
-        rows.append(_rows("edge", bet, view[view["stake"] > 0]))
-        for method, chosen in (("top_pick", by_race[score].idxmax()), ("favorite", by_race["win_odds"].idxmin())):
-            rows.append(_rows(method, bet, view.loc[chosen].drop(columns="ev")))
+    for bet in ("win", "place"):
+        rows.append(_rows(bet, df.assign(pay=df[f"pay_{bet}"], ev=df[f"ev_{bet}"], share=shares_of(df, bet))))
     for bet in KINDS if combos is not None else ():
         view = combos[(combos["bet"] == bet) & combos["race_id"].isin(race_no.index)]
-        view = view.assign(race=view["race_id"].map(race_no)).sort_values("race", kind="stable")
-        rows.append(_rows("edge", bet, view[["race", "ev", "stake", "pay"]]))
+        view = view.assign(race=view["race_id"].map(race_no), share=shares(view["ev"], view["price"]))
+        rows.append(_rows(bet, view.sort_values("race", kind="stable")[["race", "ev", "share", "pay"]]))
     days = races.groupby("date").size()
     return {
         "rules": dict(RULES) | ({} if combos is None else dict.fromkeys(KINDS, MIN_LEVEL)),
         "min_level": MIN_LEVEL,
         "bank": BANK,
+        "max_bank": MAX_BANK,
+        "share_unit": SHARE_UNIT,
         "days": days.index.tolist(),
         "races_per_day": days.tolist(),
         "race_dims": {

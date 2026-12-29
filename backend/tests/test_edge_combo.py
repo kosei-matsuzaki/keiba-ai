@@ -14,6 +14,7 @@ from ai.edge.staking import result, stakes
 def test_stake_is_rounded_to_100_yen_and_capped():
     # 割合は (期待値 - 1) / (倍率 - 1)。基準額 1 万円、上限 5%
     assert stakes([1.10, 1.10, 1.10, 1.0, 0.9, 1.5], [6.0, 14.0, 30.0, 3.0, 3.0, 1.05]).tolist() == [200, 100, 0, 0, 0, 500]
+    assert stakes([1.10, 1.10, 1.5], [6.0, 30.0, 1.05], bank=50_000).tolist() == [1000, 200, 2500]
 
 
 def test_result_weights_the_payout_by_the_stake():
@@ -113,8 +114,10 @@ def test_walk_never_learns_from_the_year_it_predicts(monkeypatch):
     again = combo.walk("quinella", runners, changed, NONE)[1]
     columns = ["race_id", "n0", "n1", "ev", "stake"]
     pd.testing.assert_frame_equal(past[columns], again[columns])
+    # 採用中の基準額では 0 円の組も、シミュレーションのために残す。画面の候補には出さない
+    assert len(combo.as_dicts(past)) == (past["stake"] > 0).sum()
     hits = past[past["pay"] > 0]
     assert all(pay[(r, a * 100 + b)] == p for r, a, b, p in zip(hits["race_id"], hits["n0"], hits["n1"], hits["pay"], strict=True))
     report = combo.build_report(past, pd.Series(runners["date"].unique()))
-    assert report["bets"]["quinella"]["chosen"]["bets"] == len(past)
+    assert report["bets"]["quinella"]["chosen"]["bets"] == (past["stake"] > 0).sum() < len(past)
     assert report["bets"]["trio"]["chosen"]["roi"] is None

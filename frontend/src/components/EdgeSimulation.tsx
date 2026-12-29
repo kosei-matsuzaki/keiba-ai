@@ -8,11 +8,10 @@ import { Totals } from '@/components/analysis/Totals';
 import { EmptyState } from '@/components/EmptyState';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Button } from '@/components/ui/button';
-import { Chip, Segmented } from '@/components/ui/chip';
+import { Chip } from '@/components/ui/chip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useEdgeSimulation } from '@/hooks/useEdge';
 import { toggled } from '@/lib/analysis';
-import { cn } from '@/lib/cn';
 import { formatCount, formatRatio, formatYen } from '@/lib/formatters';
 import {
   BET_NAME,
@@ -25,13 +24,7 @@ import {
   type Query,
   type Simulation,
 } from '@/lib/simulation';
-import type { SimulationMethod } from '@/types/api';
 
-const METHODS: { value: SimulationMethod; label: string }[] = [
-  { value: 'edge', label: 'Edge の購入候補' },
-  { value: 'top_pick', label: 'AI の本命' },
-  { value: 'favorite', label: '1番人気' },
-];
 const dimsOf = (keys: Dim[]) => keys.map((key) => ({ key, label: DIM_LABEL[key] }));
 /** 絞り込みの欄に並べる順。券種は、購入の条件として別に表示する。 */
 const FILTERS = dimsOf([
@@ -39,11 +32,14 @@ const FILTERS = dimsOf([
 ]);
 const GROUPINGS = [...FILTERS, ...dimsOf(['bet'])];
 const MAX_LEVEL = 150;
+/** 選べる基準額の下限と刻み (円)。 */
+const MIN_BANK = 5000;
+const BANK_STEP = 1000;
 
-/** 連系だけを選んでいるか。連系には、購入候補の成績しか無く、単勝オッズと人気の分類も無い。 */
+/** 連系だけを選んでいるか。連系には、単勝オッズと人気の分類が無い。 */
 const onlyCombos = (bets: number[] | undefined) => !!bets?.length && bets.every((b) => b >= SINGLES);
 
-const START: Query = { method: 'edge', level: null, filters: { bet: [0] } };
+const START: Query = { bank: null, level: null, filters: { bet: [0] } };
 
 /** 検証結果を、券種や競馬場などの条件を変えながら集計する。 */
 export function EdgeSimulation() {
@@ -76,20 +72,18 @@ function Simulator({ sim }: { sim: Simulation }) {
 
   const setFilters = (filters: Query['filters']) => setQuery((q) => ({ ...q, filters }));
 
-  // 連系だけにしたら、使えなくなる条件を外す
+  // 連系だけにしたら、使えなくなる分類を外す
   const update = (change: (q: Query) => Query) => {
     const next = change(query);
     if (!onlyCombos(next.filters.bet)) return setQuery(next);
     if (SINGLE_DIMS.includes(by)) setBy('year');
-    setQuery({ ...next, method: 'edge', filters: { ...next.filters, rank: [], odds: [] } });
+    setQuery({ ...next, filters: { ...next.filters, rank: [], odds: [] } });
   };
 
   return (
     <div className="mt-1 flex min-w-0 flex-col gap-8">
       <p className="-mb-4 max-w-3xl text-sm text-muted-foreground">
-        発走の約 6 分前のオッズで選び、
-        {query.method === 'edge' ? `期待値と倍率に応じた金額（基準額 ${formatYen(sim.bank)}）で` : '1点 100円ずつ'}
-        購入した場合の成績です。
+        発走の約 6 分前のオッズで選び、期待値と倍率に応じた金額で購入した場合の成績です。
       </p>
       <div className="flex min-w-0 flex-col gap-3">
         <Conditions sim={sim} query={query} setQuery={update} />
@@ -105,7 +99,7 @@ function Simulator({ sim }: { sim: Simulation }) {
         <EmptyState
           icon={SearchX}
           message="条件に合う馬券がありません"
-          description="絞り込みを減らすか、期待値の下限を下げてください。"
+          description="絞り込みを減らすか、期待値の下限を下げるか、基準額を上げてください。"
         />
       ) : (
         <Totals
@@ -134,7 +128,7 @@ function Simulator({ sim }: { sim: Simulation }) {
   );
 }
 
-/** 何を購入するか。券種、購入方法、期待値の下限。 */
+/** 何をいくら購入するか。券種、基準額、期待値の下限。 */
 function Conditions({
   sim,
   query,
@@ -144,12 +138,9 @@ function Conditions({
   query: Query;
   setQuery: (change: (q: Query) => Query) => void;
 }) {
-  const id = useId();
-  const { method, level, filters } = query;
+  const { bank, level, filters } = query;
   const used = BETS.filter((b, i) => sim.rules[b] && (!filters.bet?.length || filters.bet.includes(i)));
-  const methods = onlyCombos(filters.bet) ? METHODS.slice(0, 1) : METHODS;
   const rules = used.map((b) => Math.round((sim.rules[b] ?? 0) * 100));
-  const shown = level === null ? '採用中の基準' : (level / 100).toFixed(2);
   return (
     <div className="flex flex-wrap items-start gap-x-8 gap-y-4 rounded-sm bg-card p-4">
       <div role="group" aria-label="券種">
@@ -170,49 +161,86 @@ function Conditions({
           )}
         </div>
       </div>
-      <div className="min-w-0 max-w-full">
-        <div className="mb-1 text-2xs text-muted-foreground">購入方法</div>
-        <Segmented
-          label="購入方法"
-          options={methods}
-          value={method}
-          onChange={(m) => setQuery((q) => ({ ...q, method: m }))}
-        />
-      </div>
-      <div className={cn('min-w-64 max-w-md flex-1', method !== 'edge' && 'opacity-50')}>
-        <div className="flex items-baseline justify-between gap-2">
-          <label htmlFor={id} className="text-2xs text-muted-foreground">
-            期待値の下限
-          </label>
-          <span className="font-mono text-sm font-bold tabular-nums">{shown}</span>
-        </div>
-        <input
-          id={id}
-          type="range"
-          min={Math.round(sim.minLevel * 100)}
-          max={MAX_LEVEL}
-          value={level ?? Math.min(...rules, MAX_LEVEL)}
-          disabled={method !== 'edge'}
-          aria-valuetext={shown}
-          onChange={(e) => setQuery((q) => ({ ...q, level: Number(e.target.value) }))}
-          className="mt-1 h-4 w-full cursor-pointer accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-default"
-        />
-        <p className="text-2xs text-muted-foreground">
-          採用中:{' '}
-          {new Set(rules).size === 1
+      <Slider
+        label="基準額"
+        min={MIN_BANK}
+        max={sim.maxBank}
+        step={BANK_STEP}
+        value={bank ?? sim.bank}
+        shown={formatYen(bank ?? sim.bank)}
+        adopted={formatYen(sim.bank)}
+        onChange={(v) => setQuery((q) => ({ ...q, bank: v }))}
+        onReset={bank === null ? undefined : () => setQuery((q) => ({ ...q, bank: null }))}
+      />
+      <Slider
+        label="期待値の下限"
+        min={Math.round(sim.minLevel * 100)}
+        max={MAX_LEVEL}
+        value={level ?? Math.min(...rules, MAX_LEVEL)}
+        shown={level === null ? '採用中の基準' : (level / 100).toFixed(2)}
+        adopted={
+          new Set(rules).size === 1
             ? (rules[0] / 100).toFixed(2)
-            : used.map((b) => `${BET_NAME[b]} ${sim.rules[b]?.toFixed(2)}`).join('、')}
-          {level !== null && (
-            <button
-              type="button"
-              onClick={() => setQuery((q) => ({ ...q, level: null }))}
-              className="ml-2 rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-            >
-              基準に戻す
-            </button>
-          )}
-        </p>
+            : used.map((b) => `${BET_NAME[b]} ${sim.rules[b]?.toFixed(2)}`).join('、')
+        }
+        onChange={(v) => setQuery((q) => ({ ...q, level: v }))}
+        onReset={level === null ? undefined : () => setQuery((q) => ({ ...q, level: null }))}
+      />
+    </div>
+  );
+}
+
+/** 採用中の値と、そこに戻す操作を添えたスライダー。 */
+function Slider({
+  label,
+  shown,
+  adopted,
+  onChange,
+  onReset,
+  ...range
+}: {
+  label: string;
+  min: number;
+  max: number;
+  step?: number;
+  value: number;
+  /** 選んでいる値の表示。 */
+  shown: string;
+  adopted: string;
+  onChange: (value: number) => void;
+  /** 採用中の値のままなら渡さない。 */
+  onReset?: () => void;
+}) {
+  const id = useId();
+  return (
+    <div className="min-w-64 max-w-md flex-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={id} className="text-2xs text-muted-foreground">
+          {label}
+        </label>
+        <span className="font-mono text-sm font-bold tabular-nums">{shown}</span>
       </div>
+      <input
+        id={id}
+        type="range"
+        {...range}
+        aria-valuetext={shown}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="mt-1 h-4 w-full cursor-pointer accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+      />
+      <p className="text-2xs text-muted-foreground">
+        採用中: {adopted}
+        {onReset && (
+          <button
+            type="button"
+            aria-label={`基準に戻す（${label}）`}
+            onClick={onReset}
+            className="ml-2 rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+          >
+            基準に戻す
+          </button>
+        )}
+      </p>
     </div>
   );
 }

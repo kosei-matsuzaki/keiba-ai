@@ -6,7 +6,7 @@ import { simulationData } from './edgeFixture';
 
 const sim = decodeSimulation(simulationData);
 const run = (q: Partial<Query> = {}, by: Parameters<typeof simulate>[2] = 'course') =>
-  simulate(sim, { method: 'edge', level: null, filters: {}, ...q }, by);
+  simulate(sim, { bank: null, level: null, filters: {}, ...q }, by);
 
 describe('simulate', () => {
   it('券種ごとの採用中の基準で選び、点数・払戻・収支を集計する', () => {
@@ -22,11 +22,14 @@ describe('simulate', () => {
     expect(run({ level: 121 }).total.bets).toBe(1); // 単勝の 1.30 のみ
   });
 
-  it('購入額の列があれば、収支と払戻に掛ける', () => {
+  it('基準額と割合から、100 円単位の購入額を求める', () => {
     // 三連複は 100 円の不的中と、300 円の 20 倍
     const { total } = run({ filters: { bet: [4] } });
     expect(total).toMatchObject({ bets: 2, stake: 400, paid: 6000 });
     expect(total.average).toBeCloseTo(20);
+    // 基準額を 3 倍にすると、0 円だった 1 点が加わる。200 円、900 円、100 円
+    expect(run({ bank: 30_000, filters: { bet: [4] } }).total).toMatchObject({ bets: 3, stake: 1200, paid: 18_000 });
+    expect(run({ bank: 5000, filters: { bet: [4] } }).total).toMatchObject({ bets: 1, stake: 100 });
     // 単勝オッズの分類は無いため、絞り込むと除く
     expect(run({ filters: { bet: [4], odds: [0, 1] } }).total.bets).toBe(0);
   });
@@ -69,10 +72,6 @@ describe('simulate', () => {
   it('年で絞り込むと、その年の月のみを返す', () => {
     const r = run({ filters: { bet: [1], year: [1] } });
     expect(r.series).toEqual([{ at: '2025-01', profit: 50, delta: 50 }]);
-  });
-
-  it('購入方法を変えると、期待値の下限に関わらず 1 レース 1 点になる', () => {
-    expect(run({ method: 'favorite', level: 150 }).total).toMatchObject({ bets: 3, hits: 1 });
   });
 
   it('1 点も無ければ、値を空にする', () => {

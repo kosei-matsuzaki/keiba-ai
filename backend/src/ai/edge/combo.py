@@ -32,7 +32,7 @@ from scipy.optimize import minimize
 from sqlalchemy import Engine, select, text
 
 from ai.edge.path import QUINELLA, at_decision
-from ai.edge.staking import periods, result, stakes
+from ai.edge.staking import BANK, MAX_BANK, periods, result, stakes
 from core.logging import configure_logging, get_logger
 from core.paths import db_dir, db_path
 from db.jravan_db import OddsSeries, make_jravan_engine
@@ -242,14 +242,16 @@ class ComboModel:
         return np.exp(self.level + (x - self.mean) / self.std @ self.coef)
 
 
-def _chosen(kind: Kind, model: ComboModel, table: tuple) -> tuple[np.ndarray, pd.DataFrame]:
-    """購入する組の (番号, 馬番・期待値・倍率の見込み・購入額)。"""
+def _chosen(kind: Kind, model: ComboModel, table: tuple, bank: int) -> tuple[np.ndarray, pd.DataFrame]:
+    """基準額が ``bank`` 円のときに購入する組の (番号, 馬番・期待値・倍率の見込み・購入額)。
+
+    購入額は、採用中の基準額での値。``bank`` がそれより高ければ、0 円の組も含む。
+    """
     x, q, no, _ = table
     ev, price = model.expected(x), kind.take / q
-    stake = stakes(ev, price)
-    keep = np.flatnonzero(stake)
+    keep = np.flatnonzero(stakes(ev, price, bank))
     numbers = {f"n{i}": no[keep, i] if i < kind.size else 0 for i in range(3)}
-    return keep, pd.DataFrame({**numbers, "ev": ev[keep], "price": price[keep], "stake": stake[keep]})
+    return keep, pd.DataFrame({**numbers, "ev": ev[keep], "price": price[keep], "stake": stakes(ev[keep], price[keep])})
 
 
 def candidates(models: dict[str, ComboModel], pred: pd.DataFrame, pairs: pd.DataFrame) -> dict[str, list[dict]]:
@@ -259,15 +261,16 @@ def candidates(models: dict[str, ComboModel], pred: pd.DataFrame, pairs: pd.Data
         return {}
     for bet, kind in KINDS.items():
         table = combos(r, kind, shares)
-        keep, out = _chosen(kind, models[bet], table)
+        keep, out = _chosen(kind, models[bet], table, BANK)
         parts.append(out.assign(bet=bet, race_id=r["race_id"].to_numpy()[table[3][keep]]))
     found = pd.concat(parts, ignore_index=True)
     return {str(race): as_dicts(g) for race, g in found.groupby("race_id")}
 
 
 def as_dicts(rows: pd.DataFrame) -> list[dict]:
-    """画面に返す形。券種の順、期待値の高い順に並べる。"""
+    """画面に返す形。購入額が 0 円の組を除き、券種の順、期待値の高い順に並べる。"""
     order = {bet: i for i, bet in enumerate(KINDS)}
+    rows = rows[rows["stake"] > 0]
     rows = rows.assign(order=rows["bet"].map(order)).sort_values(["order", "ev"], ascending=[True, False])
     return [
         {
@@ -306,7 +309,10 @@ def _paid(paid: pd.Series, race: np.ndarray, no: np.ndarray) -> np.ndarray:
 
 
 def walk(bet: str, runners: pd.DataFrame, paid: pd.Series, pairs: PairShares) -> tuple[ComboModel, pd.DataFrame]:
-    """各年を、それより前の年だけで学習して予測する。返すのは、全部の年で学習した式と、過去の購入候補。"""
+    """各年を、それより前の年だけで学習して予測する。返すのは、全部の年で学習した式と、過去の購入候補。
+
+    候補は、シミュレーションで基準額を上げられるよう、``MAX_BANK`` 円で購入する組まで含む。
+    """
     kind = KINDS[bet]
     runners = runners[runners["race_id"].isin(set(paid.index.get_level_values(0)))]
     rng = np.random.default_rng(0)
@@ -331,7 +337,7 @@ def walk(bet: str, runners: pd.DataFrame, paid: pd.Series, pairs: PairShares) ->
             race = r["race_id"].to_numpy()[at]
             pay = _paid(paid, race, no)
             if model is not None:
-                keep, rows = _chosen(kind, model, table)
+                keep, rows = _chosen(kind, model, table, MAX_BANK)
                 dates = r["date"].to_numpy()[at[keep]]
                 out.append(rows.assign(bet=bet, race_id=race[keep], date=dates, year=year, pay=pay[keep]))
             # 学習には、的中した組のすべてと、外れた組の一部を使う
@@ -344,7 +350,7 @@ def walk(bet: str, runners: pd.DataFrame, paid: pd.Series, pairs: PairShares) ->
 
 def build_report(past: pd.DataFrame, days: pd.Series) -> dict:
     """券種ごとの成績。``days`` は検証した開催日。"""
-    days, out = days[days >= str(FIRST_TEST_YEAR)], {}
+    past, days, out = past[past["stake"] > 0], days[days >= str(FIRST_TEST_YEAR)], {}
     for bet in KINDS:
         q = past[past["bet"] == bet]
         out[bet] = {**periods(q, days), "years": [{"year": int(y), **result(g)} for y, g in q.groupby("year")]}

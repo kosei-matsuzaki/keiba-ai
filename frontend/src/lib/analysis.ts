@@ -16,7 +16,7 @@ export type Filters<D extends string> = Partial<Record<D, number[]>>;
 export interface Rows<D extends string> {
   /** レースの番号。 */
   race: ArrayLike<number>;
-  /** 購入額。null ならすべて 100 円。 */
+  /** 購入額。null ならすべて 100 円。0 円の行は除く。 */
   stake: ArrayLike<number> | null;
   paid: ArrayLike<number>;
   codes: Record<D, Uint8Array>;
@@ -154,9 +154,10 @@ export function aggregate<D extends string>(
     rows: for (let i = 0; i < rows.race.length; i++) {
       if (rows.level && rows.level[i] < (rows.floor ?? 0)) continue;
       for (const t of tests) if (!t.ok[t.codes[i]]) continue rows;
+      const stake = rows.stake ? rows.stake[i] : UNIT;
+      if (!stake) continue;
       const race = rows.race[i];
       const day = table.dayOf[race];
-      const stake = rows.stake ? rows.stake[i] : UNIT;
       const paid = rows.paid[i];
       if (group[i] !== NONE) groups[group[i]].add(day, stake, paid);
       if (own && !own[group[i]]) continue;

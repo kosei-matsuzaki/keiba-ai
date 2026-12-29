@@ -75,6 +75,8 @@ export const simulationData: SimulationData = {
   rules: { win: 1.1, place: 1.05, trio: 1 },
   min_level: 1,
   bank: 10_000,
+  max_bank: 30_000,
+  share_unit: 100_000,
   days: ['2024-12-01', '2024-12-08', '2025-01-05'],
   races_per_day: [1, 1, 1],
   race_dims: {
@@ -87,9 +89,9 @@ export const simulationData: SimulationData = {
   },
   bet_dims: { odds: ['5倍未満', '5〜10倍'], rank: ['1〜3番人気', '4〜6番人気'] },
   rows: [
-    { method: 'edge', bet: 'place', race: [0, 1, 0, 1], pay: [24, 0, 11, 15], level: [106, 105, 102, 110], odds: '1101', rank: '1101' },
-    { method: 'edge', bet: 'win', race: [0, 1], pay: [0, 80], level: [109, 130], odds: '11', rank: '11' },
-    { method: 'edge', bet: 'trio', race: [0, 2], pay: [0, 200], level: [101, 120], stake: [1, 3], odds: '--', rank: '--' },
-    { method: 'favorite', bet: 'win', race: [0, 1, 1], pay: [18, 0, 0], odds: '000', rank: '000' },
+    { bet: 'place', race: [0, 1, 0, 1], pay: [24, 0, 11, 15], level: [106, 105, 102, 110], share: [1000, 1000, 1000, 1000], odds: '1101', rank: '1101' },
+    { bet: 'win', race: [0, 1], pay: [0, 80], level: [109, 130], share: [1000, 1000], odds: '11', rank: '11' },
+    // 3 点目は、基準額が 1 万円なら 0 円、2 万円以上なら 100 円になる
+    { bet: 'trio', race: [0, 2, 0], pay: [0, 200, 0], level: [101, 120, 103], share: [500, 2999, 499] },
   ],
 };

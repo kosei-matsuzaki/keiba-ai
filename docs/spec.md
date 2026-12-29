@@ -330,7 +330,7 @@ CREATE TABLE race_odds_snapshots (
 | GET | `/api/edge/days/{date}` | 200 | その日の全レースの予測。オッズが揃っていないレースは含まない |
 | GET | `/api/edge/races/{race_id}` | 200 / 404 | 1 レースの予測。オッズが揃っていない場合は 404 |
 | GET | `/api/edge/report` | 200 / 404 | 前進検証の結果。未学習の場合は 404 |
-| GET | `/api/edge/simulation` | 200 / 404 | 前進検証の予測を画面で集計するためのデータ（約 2.5 MB）。列の意味は `ai/edge/simulation.py` にある |
+| GET | `/api/edge/simulation` | 200 / 404 | 前進検証の予測を画面で集計するためのデータ（約 3 MB）。列の意味は `ai/edge/simulation.py` にある |
 
 レースごとに次の値を返す。
 
