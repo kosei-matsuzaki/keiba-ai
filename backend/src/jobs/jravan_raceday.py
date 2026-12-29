@@ -319,7 +319,6 @@ def _warm() -> None:
     engine = make_engine(db_path())
     feature_table(engine, since=SINCE)
     extra_table(engine, since=SINCE)
-    feature_table(engine)  # 三連複 (試験中) のモデルが使う
 
 
 def warm_features() -> None:

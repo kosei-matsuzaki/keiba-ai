@@ -2,7 +2,11 @@
 
 関連ドキュメント: [spec.md](spec.md) / [design.md](design.md) / [operations.md](operations.md)
 
-netkeiba からデータを取得し、データベースに保存するまでの仕様を説明する。コマンドと作業の手順は [operations.md](operations.md) にある。
+以前の取得元である netkeiba からデータを取得し、データベースに保存するまでの仕様を説明する。
+コマンドと作業の手順は [operations.md「以前の取得方法（netkeiba）」](operations.md#以前の取得方法netkeiba) にある。
+
+**netkeiba からの取得は 2026-12-25 に停止し、再開しない。** 現在の取得元は JRA-VAN で、仕様は [jra-van-migration.md](jra-van-migration.md)、
+毎日の更新は [operations.md「開催日の自動更新」](operations.md#開催日の自動更新) にある。
 
 **スクレイパーを変更する前に、[守ること](#守ること)を必ず読む。**
 
@@ -98,7 +102,7 @@ netkeiba へのアクセスでは、次の間隔を厳守する。
 - 停止フラグは `scraper/stop_flag.py` の `is_stopped()` で確認する。`NetkeibaClient` と、レースごとに処理するループの両方で確認し、
   遅くとも処理中のリクエストが終わった後に停止する。**取得のループを追加するときは、必ずこの確認を入れる**
 - フラグはプロセスごとに保持する。別のプロセスで動作する CLI は、Ctrl-C で停止する
-- フラグを解除する処理はないため、再開するには API を再起動する
+- 再開するには、`POST /api/scraper/resume` でフラグを解除する。環境変数で停止した場合は、変数を外して起動し直す
 
 ### 法的・倫理的配慮
 

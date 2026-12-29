@@ -330,7 +330,7 @@ CREATE TABLE race_odds_snapshots (
 | GET | `/api/edge/days/{date}` | 200 | その日の全レースの予測。オッズが揃っていないレースは含まない |
 | GET | `/api/edge/races/{race_id}` | 200 / 404 | 1 レースの予測。オッズが揃っていない場合は 404 |
 | GET | `/api/edge/report` | 200 / 404 | 前進検証の結果。未学習の場合は 404 |
-| GET | `/api/edge/simulation` | 200 / 404 | 前進検証の予測を画面で集計するためのデータ（約 3 MB）。列の意味は `ai/edge/simulation.py` にある |
+| GET | `/api/edge/simulation` | 200 / 404 | 前進検証の予測を画面で集計するためのデータ（約 4 MB）。列の意味は `ai/edge/simulation.py` にある |
 
 レースごとに次の値を返す。
 
@@ -466,7 +466,7 @@ CREATE TABLE race_odds_snapshots (
 
 - 開発サーバは `bash scripts/dev.sh` で起動する。初回の準備、個別の起動、テストは [operations.md](operations.md) を正本とする
 - 画面のビルドは `cd frontend && pnpm build` で行い、`frontend/dist/` に出力する
-- `lightgbm` は extra の `edge`、`torch` は `nn` に含まれる。Edge には `edge`、以前のモデルとテストには `nn` が必要である
+- `lightgbm` は extra の `edge`、`torch` は `nn` に含まれる。JV-Link を呼び出す `pywin32` は `jravan` に含まれる。Edge には `edge`、以前のモデルとテストには `nn` が必要である
 - Edge の学習は [operations.md](operations.md#edge-の学習)、以前のモデルの学習と評価は [archive/set-transformer.md](archive/set-transformer.md#学習-cli) にある
 
 廃止した API や設定の経緯、マイグレーションの一覧は [archive/2026-design-notes.md](archive/2026-design-notes.md) に記録している。

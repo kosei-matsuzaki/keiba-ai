@@ -24,15 +24,6 @@ function isFinite(value: number | null | undefined): value is number {
 }
 
 /**
- * 小数 3 桁固定。ランキングスコア・回収率の表示に使用する。
- * NaN / Infinity / null / undefined は PLACEHOLDER。
- */
-export function formatScore(value: number | null | undefined, digits = 3): string {
-  if (!isFinite(value)) return PLACEHOLDER;
-  return value.toFixed(digits);
-}
-
-/**
  * 回収率・倍率系。「1.05」「0.882」のように小数 2 桁固定。
  * 損益分岐の 1.0 との差が直感的に読み取れる桁数にしている。
  */

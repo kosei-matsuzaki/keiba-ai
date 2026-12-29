@@ -6,26 +6,10 @@ import {
   formatOdds,
   formatPercent,
   formatRatio,
-  formatScore,
   formatYen,
 } from '@/lib/formatters';
 
 const PLACEHOLDER = '—';
-
-describe('formatScore', () => {
-  it('renders 3 digits by default', () => {
-    expect(formatScore(0.123456)).toBe('0.123');
-  });
-  it('honours custom digits', () => {
-    expect(formatScore(0.123456, 4)).toBe('0.1235');
-  });
-  it.each([null, undefined, NaN, Infinity, -Infinity])(
-    'renders placeholder for %s',
-    (input) => {
-      expect(formatScore(input as number | null | undefined)).toBe(PLACEHOLDER);
-    },
-  );
-});
 
 describe('formatRatio', () => {
   it('uses 2 digits by default — ROI readability around 1.0', () => {

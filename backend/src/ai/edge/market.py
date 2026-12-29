@@ -28,7 +28,7 @@ log = get_logger(__name__)
 _POOLS = {"馬連": "quinella", "馬単": "exacta", "ワイド": "wide", "三連複": "trio", "三連単": "trifecta"}
 _ORDERED = {"馬単", "三連単"}
 
-# 三連複 (試験中) と以前の型が使う最も古い年。単勝・複勝のモデルは ai/edge/value.py の SINCE を使う
+# 以前の型 (比較用) が使う最も古い年。単勝・複勝のモデルは ai/edge/value.py の SINCE を使う
 FIRST_YEAR = "2015"
 # 予測に使う特徴量は、一昨年からの分だけを別に保存する。それより前のレースには、検証時の予測を返す
 _RECENT_YEARS = 2

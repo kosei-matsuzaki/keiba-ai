@@ -9,15 +9,13 @@
 | アプリを起動する | [起動](#起動) |
 | 開催日の更新をすべて自動で行う | [開催日の自動更新](#開催日の自動更新) |
 | スマートフォンから見る | [cloud.md](cloud.md) |
-| 今週のレースの出馬表とオッズを取得する | [出馬表とオッズの取得](#出馬表とオッズの取得) |
-| 発走前のオッズを記録する | [発走前オッズの記録](#発走前オッズの記録) |
-| 終わったレースの結果を取り込む | [結果と確定オッズの取り込み](#結果と確定オッズの取り込み) |
 | 新しいデータでモデルを学習する | [Edge の学習](#edge-の学習) |
-| 過去数年分のデータをそろえる | [過去分の取り込み](#過去分の取り込み) |
+| 過去のデータをそろえる、データベースを作り直す | [過去のデータの取得](#過去のデータの取得) |
 | データを失わないようにする | [バックアップ](#バックアップ) |
 | 取り込みを停止する、進み具合を確認する | [停止と進捗の確認](#停止と進捗の確認) |
 | エラーの原因を調べる | [困ったとき](#困ったとき) |
-| netkeiba から停止を求められた | [規約上の注意](#規約上の注意) |
+| 利用規約を確認する、解約する | [規約上の注意](#規約上の注意) |
+| netkeiba から作成した以前のデータベースを使用する | [以前の取得方法（netkeiba）](#以前の取得方法netkeiba) |
 
 コマンドは Git Bash の書き方で示す。**`uv run` で始まるものは、`backend/` に移動してから実行する。**
 
@@ -42,8 +40,8 @@ pnpm install
   マイグレーションが `table races already exists` で失敗する
 - `data/odds.db`（オッズ）は Alembic の管理外で、初回アクセス時に自動で作成される
 - 取り込んだデータと学習済みモデルはリポジトリに含まれないため、初回は空の画面が表示される。
-  [過去分の取り込み](#過去分の取り込み)、モデルの学習の順に進める
-- 取得間隔は `data/settings.json` で変更できる（[設定](spec.md#設定)）。3 秒未満を指定しても 3 秒になる。User-Agent には個人研究の目的を示す文字列が設定されており、変更する場合は環境変数 `KEIBA_USER_AGENT` で指定する
+  [過去のデータの取得](#過去のデータの取得)、[Edge の学習](#edge-の学習)の順に進める
+- 取得には JRA-VAN データラボの契約と JV-Link が必要である（[jra-van-migration.md](jra-van-migration.md#接続の確認の手順)）
 
 ### 開発サーバ起動
 
@@ -72,8 +70,8 @@ pnpm dev
 ```
 
 - API に認証はないため、`127.0.0.1` 以外で待ち受けない
-- アンチウイルスソフトなどが HTTPS 通信を検査する環境では、API と取り込みのコマンドに `KEIBA_TLS_RELAX_STRICT=1` を付ける。
-  付けないと取得がすべて失敗する（→ [取り込みの失敗](#取り込みの失敗)）
+- アンチウイルスソフトなどが HTTPS 通信を検査する環境では、公開用の画面へ送信するコマンドに `KEIBA_TLS_RELAX_STRICT=1` を付ける。
+  付けないと送信が失敗する。`scripts/raceday.ps1` は自動で指定する
 - 別のポートを使用する場合は、API を `--port 9000` で、画面を `VITE_KEIBA_API_BASE_URL=http://127.0.0.1:9000 pnpm dev` で起動する
 - 環境変数の一覧は [spec.md](spec.md#環境変数) にある
 
@@ -118,77 +116,11 @@ uv run python -m jobs.jravan_update            # 確定した成績、調教、�
 
 ---
 
-## 以前の取得方法（netkeiba）
-
-**2026-12-25 に停止した。** JRA-VAN のデータベースを使用している間は、この章のコマンドはエラーになる。
-以前のデータベースを使用する場合に限り、`KEIBA_DB_DIR` に `data` の場所を指定して実行する（[spec.md](spec.md#環境変数)）。
-
-取り込みは二つ同時に実行しない。取得間隔はプロセスごとに管理しているため、API と CLI などの別のプロセスで同時に実行すると、間隔が守られなくなる。
-
-### 出馬表とオッズの取得
-
-```bash
-uv run keiba-ingest-shutuba --date 2026-12-26
-uv run keiba-ingest-shutuba --race-ids 202606050811,202606050812   # レースを指定する
-```
-
-取得したオッズは約 1 時間ごとに更新される値で、発走直前の値ではない。
-
-### 発走前オッズの記録
-
-発走前のオッズは後から取得できないため、開催日に記録する。`race_odds` には確定オッズのみが保存され、発走前の値は残らない。
-`jobs.capture_odds` は、当日の全レースについて発走 30 / 10 / 5 / 3 分前の単勝・複勝と、5 分前の全券種を
-`odds.db` の `race_odds_snapshots` に追記する。記録が必要な理由は
-[ai-model.md「締切までのオッズの変動」](ai-model.md#締切までのオッズの変動)にある。
-
-```bash
-uv run python -m jobs.capture_odds --dry-run   # 予定のみ表示する（レース一覧は 1 回取得する）
-uv run python -m jobs.capture_odds             # 当日分を記録する。最終レースの 3 分前まで動作し続ける
-```
-
-**`jobs.raceday` を登録した場合、この記録は登録しない。** 最新オッズの取得回数を取り合うためである。`jobs.raceday` も、
-購入候補のあるレースに限り、5 分前の単勝・複勝を記録する。
-
-**現在は、予定の大半を記録できない。** netkeiba が発走前の最新オッズを返すのは 1 日 5 回までで、上限に達すると、その日の記録を終了する。
-2026-12-19 と 20 の記録では、全レース分の予定に対して 5 回しか取得できていない。
-
-毎朝の自動実行は、Windows のタスク スケジューラに登録する。`<repo>` はリポジトリの絶対パスに置き換える。
-
-```powershell
-# 登録（毎朝 9:00。PC が起動し、ログオンしている必要がある）
-schtasks /Create /TN keiba-capture-odds /SC DAILY /ST 09:00 /F /TR "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File <repo>\scripts\capture-odds.ps1"
-# 当日分の停止
-schtasks /End /TN keiba-capture-odds
-# 解除
-schtasks /Delete /TN keiba-capture-odds /F
-```
-
-| 項目 | 内容 |
-|---|---|
-| 停止方法 | `schtasks /End`。手動で起動した場合は Ctrl-C。**画面と API の停止は、別のプロセスのため届かない** |
-| 予定のリクエスト数 | 1 レース 10 回（単勝・複勝 4 回と、5 分前の残り 6 券種）。36 レースで 360 回 |
-| 開催のない日 | レース一覧を 1 回取得して終了する |
-| 発走時刻 | 起動時に取得するレース一覧の値を使用する（失敗した場合は 5 分おきに 3 回まで）。出馬表の確定前は空のため、当日に実行する。当日の時刻変更は反映されない |
-| 遅れて起動したとき | 予定を 60 秒以上過ぎた分は、別の時点の値になるため取得しない |
-| 書き込み先 | `odds.db` のみ。開催日は終日書き込むため、別の OS（WSL など）から同じ日に `ingest_odds` を実行しない |
-| ログ | `data/logs/capture-odds-YYYYMMDD.log` |
-
-記録と確定オッズの差は `uv run python -m scripts.odds_timing_gap` で計測する。結果を取り込むまで、そのレースは集計に含まれない。
-
-### 結果と確定オッズの取り込み
-
-**開催日の翌日以降に実行する。** 当日の結果は対象外で、netkeiba への掲載が数日遅れることもある。未掲載のレースは次回の実行で再取得される。
-
-```bash
-uv run python -m jobs.ingest_results                                      # 直近 14 日のうち未取得の分
-uv run python -m jobs.ingest_results --start 2026-12-01 --end 2026-12-21  # 期間を指定する（最大 90 日）
-```
-
-着順・払戻と確定オッズをまとめて取り込む。
+## たまに行う作業
 
 ### Edge の学習
 
-購入候補の選定に使用するモデル Edge（`ai/edge`）を学習する。`lightgbm`（`uv sync --extra edge --extra nn`）が必要である。
+購入候補の選定に使用するモデル Edge（`ai/edge`）を学習する。`lightgbm`（`uv sync --extra edge --extra nn --extra jravan`）が必要である。
 学習の対象は、確定オッズを取り込んだレースに限定される。
 
 ```bash
@@ -212,61 +144,21 @@ uv run python -m ai.edge.train                     # 以前の方法のモデル
   途中で停止した場合は、それまでのモデルを引き続き使用する
 - `ai.edge.train --skip-validation` では、以前の方法の検証を省き、前回の結果を引き継ぐ。現在の方法の検証は常に行う
 
----
+### 過去のデータの取得
 
-## たまに行う作業
-
-### 過去分の取り込み
-
-`ingest_range` で結果と払戻を取り込んでから、`ingest_odds` で確定オッズを取り込む。開始前に次の点を確認する。
-
-- netkeiba の利用規約と `robots.txt` を読み、スクレイピングが禁止されていないこと
-- User-Agent に個人研究の目的と連絡先を設定したこと（`KEIBA_USER_AGENT`）
-- 空き容量。2015〜2026 年の実績は、HTML 3.6 GB、`keiba.db` 0.2 GB、`odds.db` 1.0 GB の合計約 5 GB である
-- 土日のレース時間帯（10〜17 時）を避けられること
+初回の準備のときと、データベースを作り直すときに行う。受け取ったデータを `data/` に保存し、そこから予想と画面が使用するデータベースを作成する。
+取得できる期間と所要時間は [jra-van-migration.md](jra-van-migration.md#過去のデータの一括取得) にある。
 
 ```bash
-uv run python -m jobs.ingest_range --start 2021-01-01 --end 2025-12-31
-uv run python -m jobs.ingest_range --start 2021-01-01 --end 2021-01-31 --limit-per-day 3   # 動作確認用
+uv run python -m jobs.fetch_jravan_history --setup                            # 1986 年以降の成績、払戻、確定オッズ、血統、調教など
+uv run python -m jobs.fetch_jravan_odds --all --start 2003-10-04 --quinella   # 時系列オッズ（単勝・複勝・馬連）
+uv run python -m jobs.build_jravan_db                                         # keiba.db と odds.db を作成する
+uv run python -m jobs.build_jravan_db --extra                                 # extra.db を作成する
 ```
 
-| 項目 | 内容 |
-|---|---|
-| 所要時間 | 中央のレースは年間約 3,450。2026 年 5 月の実績は 1 日約 4,000〜6,000 レース。初めて登場する馬は 1 頭につき 2 ページを追加で取得するため、初回はさらに時間がかかる |
-| 再開 | 同じコマンドを再実行する。取り込み済みの日は通信せずにスキップする |
-| スキップの条件 | その日の `races` の行がすべて払戻を持つこと。**`--limit-per-day` で一部のみ取り込んだ日や、行が作られずに失敗したレースのある日もスキップされる**ため、`keiba-ingest --date` で取り直す |
-| 開催のない日 | `status: error` と表示され、終了コードも 1 になるが、異常ではない |
-| 地方の全レース | `KEIBA_INCLUDE_NAR=1` で対象に含める。既定は中央と地方の交流重賞 |
-| キャッシュ | 馬詳細などの HTML は日ごとに自動で削除する。残す場合は `KEIBA_KEEP_MISC_CACHE=1` を指定する |
-
-1 日分のみ取り込む場合は次のコマンドを使用する。いずれも確定オッズは取り込まない。
-
-```bash
-uv run keiba-ingest --date 2024-12-28            # --limit 3 で先頭 3 レースのみ
-
-curl -X POST http://127.0.0.1:8765/api/scraper/run \
-     -H "Content-Type: application/json" -d '{"date": "2024-12-28"}'
-```
-
-### 確定オッズの取り込み
-
-**`keiba-ingest` と `ingest_range` では、確定オッズは取り込まれない。** 全券種・全組み合わせのオッズは、`ingest_odds` で `odds.db` に保存する。
-`odds.db` が空の場合、Edge の学習と検証はできない。
-
-```bash
-uv run python -m jobs.ingest_odds                                        # keiba.db にあるレースを新しい順に
-uv run python -m jobs.ingest_odds --start 2024-01-01 --end 2024-12-31    # 期間を指定する（両端を含む）
-uv run python -m jobs.ingest_odds --oldest-first --limit 100             # 古い順に 100 レース
-```
-
-| 項目 | 内容 |
-|---|---|
-| リクエスト数 | 1 レース 7 回。2015 年以降の全レースで約 26 万回 |
-| 所要時間 | 2026 年 6 月の実績は 1 日約 2,600 レース |
-| 停止と再開 | Ctrl-C で停止し、同じコマンドで再開する。確定値のある券種はスキップする |
-| オッズのないレース | 中止などで 1 件も返らないレースは `__none__` と記録し、以降は取得しない |
-| 対象の期間 | 前日までのレース。当日以降は確定オッズがないため対象にしない |
-| `keiba.db` への影響 | 読み取りのみ |
+- 取得は途中で停止しても、同じコマンドで続きから再開する
+- 作り直す前に、API と開催日の自動更新を停止する
+- **購入記録は JRA-VAN から取得できない。** `data/jravan/keiba.db` を失った場合は、[バックアップ](#バックアップ)から戻す
 
 ### バックアップ
 
@@ -333,21 +225,16 @@ cd frontend && pnpm test && pnpm lint
 
 | 開始した場所 | 停止方法 |
 |---|---|
+| 開催日の自動更新 | `schtasks /End /TN keiba-raceday` |
 | API | `curl -X POST http://127.0.0.1:8765/api/scraper/stop` |
 | CLI | Ctrl-C |
-| タスク スケジューラ | `schtasks /End /TN keiba-capture-odds` |
 | これから起動するもの | 環境変数 `KEIBA_SCRAPER_STOP=1`。設定して起動したプロセスは取得を行わない |
 
 いずれの方法でも、保存済みのデータは残り、再実行すれば続きから再開できる。
 
 API で停止した後に取り込みを再開するには、`POST /api/scraper/resume` を実行する。
 
-進捗は、コンソールの表示か次の API で確認する。
-
-```bash
-curl "http://127.0.0.1:8765/api/scraper/recent_activity?minutes=10"   # 直近 10 分に取得した結果と出馬表の件数
-curl http://127.0.0.1:8765/api/jobs                                   # API が実行しているジョブ（再起動すると消える）
-```
+進捗は、コンソールの表示か `data/logs/` のログで確認する。API が実行しているジョブは `curl http://127.0.0.1:8765/api/jobs` で確認できる（再起動すると消える）。
 
 長時間の実行では、`KEIBA_LOG_DIR=../data/logs` を指定するとログをファイルにも出力する。
 
@@ -359,7 +246,7 @@ curl http://127.0.0.1:8765/api/jobs                                   # API が�
 
 | 症状 | 原因 | 対処 |
 |---|---|---|
-| API が起動しない | 依存関係が不足している | `uv sync --extra nn --extra edge` を実行する |
+| API が起動しない | 依存関係が不足している | `uv sync --extra nn --extra edge --extra jravan` を実行する |
 | | ポート 8765 を使用中 | 使用中のプロセスを停止するか、[別のポート](#開発サーバ起動)で起動する |
 | `alembic` が `table races already exists` で失敗する | マイグレーションの前に API や取り込みがテーブルを作成した | テーブルを作成した後にコードを更新していなければ、`uv run alembic stamp head` で適用済みとして記録する。それ以外の場合は `keiba.db` を別の名前に変更してから `alembic upgrade head` を実行する。**`keiba.db` は削除しない** |
 | 列やテーブルが存在しないというエラー | 未適用のマイグレーションがある | `keiba-backup` を実行してから `alembic upgrade head` を実行する。適用状況は `uv run alembic current` で確認する。`downgrade` は列ごとデータを失う場合があるため、先にバックアップを取得する |
@@ -371,12 +258,12 @@ curl http://127.0.0.1:8765/api/jobs                                   # API が�
 
 | 症状 | 原因 | 対処 |
 |---|---|---|
-| `robots.txt disallows race_list_sub URL` と表示され、1 件も取得できない | HTTPS 通信を検査するソフトの証明書を検証できず、`robots.txt` の取得に失敗している（取得できない場合はすべて拒否する） | `KEIBA_TLS_RELAX_STRICT=1` を付けて API や CLI を起動する。解消しない場合は、`robots.txt` の内容が変わっていないかを確認する |
+| JV-Link のエラー -211、-301、-303 | サービス `JVLink64Agent` が停止している、またはデータの保存先のフォルダがない | [jra-van-migration.md](jra-van-migration.md#接続の確認の手順)の手順で開始する |
+| JV-Link のエラー -305 | 利用規約に同意していない | 表示された画面で内容を確認し、同意する |
+| 「pywin32 が入っていません」と表示される | `jravan` が入っていない | `uv sync --extra nn --extra edge --extra jravan` を実行する |
+| 結果やオッズが更新されない | 開催日の自動更新が動作していない | `data/logs/raceday-YYYYMMDD.log` を確認し、`jobs.jravan_raceday --once` を実行する。1 週間より前の分は `jobs.jravan_update` で補う |
 | 停止した後、取り込みを開始しても進まない | 停止フラグが有効になっている | `POST /api/scraper/resume` を実行する。環境変数 `KEIBA_SCRAPER_STOP=1` で停止している場合は、変数を外して API を再起動する |
-| 結果が取り込まれない | 当日のレースである、または netkeiba に未掲載である | 翌日以降に `jobs.ingest_results` を実行する |
-| 429 が続く | リクエストが多すぎる | 自動で 60 秒待機する。続く場合は手動で停止し、数時間〜半日空けてから再開する |
-| `ParseError` が多発する | サイトの構造が変わった | 取得を停止し、`scrape_log` で対象の URL を確認してパーサーを修正する。修正が終わるまで全件を再取得しない |
-| 発走前のオッズが途中から記録されない | 1 日 5 回の上限に達した | [発走前オッズの記録](#発走前オッズの記録)を参照する |
+| 公開用の画面への送信が `CERTIFICATE_VERIFY_FAILED` で失敗する | HTTPS 通信を検査するソフトの証明書を検証できない | `KEIBA_TLS_RELAX_STRICT=1` を付けて実行する |
 
 ### 学習と予想の失敗
 
@@ -384,36 +271,152 @@ curl http://127.0.0.1:8765/api/jobs                                   # API が�
 |---|---|---|
 | モデル画面に「Edge はまだ学習されていません」と表示される | 学習済みモデルがない | [Edge の学習](#edge-の学習)を行う |
 | 購入候補が表示されない | 単勝・複勝のオッズが揃っていない | 発売開始後に自動で表示される。表示されない場合は、`data/logs/` の自動更新のログを確認する |
-| `No module named 'lightgbm'` | `edge` が入っていない | `uv sync --extra nn --extra edge` を実行する |
+| `No module named 'lightgbm'` | `edge` が入っていない | `uv sync --extra nn --extra edge --extra jravan` を実行する。**`--extra` を省くと、省いた分は削除される** |
 | `No module named 'torch'` | `nn` が入っていない（以前のモデルとテストで使用する） | 同上 |
-| `No training data found in the database.` | レースが取り込まれていない | [過去分の取り込み](#過去分の取り込み)を行う |
-
-### 画面のエラーメッセージ
-
-HTTP ステータスに応じた文に、API が返した詳細を `:` でつないで表示する。次の表示は、文のみでは原因が分かりにくい。
-
-| 表示 | 実際の原因 |
-|---|---|
-| バックエンドへの接続に失敗しました（502） | API は動作しており、netkeiba からの取得に失敗している |
+| `No training data found in the database.` | レースが取り込まれていない | [過去のデータの取得](#過去のデータの取得)を行う |
 
 ---
 
 ## 規約上の注意
 
 **取得したデータと学習済みモデルを第三者に提供・公開しない。** 本ツールの用途は個人研究に限定する。
-守る事項の全体は [data-pipeline.md「法的・倫理的配慮」](data-pipeline.md#法的倫理的配慮)にある。
 
-### 停止を求められたとき
+- JRA-VAN のデータを閲覧できるのは契約者本人のみである。公開用の画面の閲覧用パスワードは設定しない（[cloud.md](cloud.md#閲覧用パスワードの停止)）
+- JRA-VAN の利用規約は 2027 年 1 月に改定される予定である。改定後に内容を確認する
+- 解約するときは、取得したデータをすべて削除する（[jra-van-migration.md](jra-van-migration.md#解約する場合)）
+- netkeiba から取得したデータの扱いは [data-pipeline.md「法的・倫理的配慮」](data-pipeline.md#法的倫理的配慮)に従う
 
-netkeiba から停止を求められた場合、または利用規約の改訂を確認した場合は、ただちに次の手順で停止する。
+---
 
-1. `POST /api/scraper/stop` を実行する
-2. 実行中の CLI を Ctrl-C で停止し、タスク スケジューラの登録を解除する（1 の操作では停止しないため）
-3. 規約の内容を確認し、対応を検討する（廃止、取得先の変更、公式 API の利用など）
+## 以前の取得方法（netkeiba）
 
-停止するのは新しい取得のみで、手元のデータとモデルは保持してよい。
+**2026-12-25 に停止した。** JRA-VAN のデータベースを使用している間は、この章の取得のコマンドはエラーになる。
+以前のデータベースを使用する場合に限り、`KEIBA_DB_DIR` に `data` の場所を指定して実行する（[spec.md](spec.md#環境変数)）。
 
-### 定期的な確認
+取得間隔は `data/settings.json` で変更できる（[設定](spec.md#設定)）。3 秒未満を指定しても 3 秒になる。User-Agent には個人研究の目的を示す文字列が設定されており、
+変更する場合は環境変数 `KEIBA_USER_AGENT` で指定する。取得の仕様と守る事項は [data-pipeline.md](data-pipeline.md) にある。
 
-- 月に 1 回、再学習に合わせて利用規約と `robots.txt` を確認する
-- サイトの構造の変更を検知した場合は、取得を停止して修正する
+取り込みは二つ同時に実行しない。取得間隔はプロセスごとに管理しているため、API と CLI などの別のプロセスで同時に実行すると、間隔が守られなくなる。
+
+### 出馬表とオッズの取得
+
+```bash
+uv run keiba-ingest-shutuba --date 2026-12-26
+uv run keiba-ingest-shutuba --race-ids 202606050811,202606050812   # レースを指定する
+```
+
+取得したオッズは約 1 時間ごとに更新される値で、発走直前の値ではない。
+
+### 発走前オッズの記録
+
+発走前のオッズは後から取得できないため、開催日に記録する。`race_odds` には確定オッズのみが保存され、発走前の値は残らない。
+`jobs.capture_odds` は、当日の全レースについて発走 30 / 10 / 5 / 3 分前の単勝・複勝と、5 分前の全券種を
+`odds.db` の `race_odds_snapshots` に追記する。記録が必要な理由は
+[ai-model.md「締切までのオッズの変動」](ai-model.md#締切までのオッズの変動)にある。
+
+```bash
+uv run python -m jobs.capture_odds --dry-run   # 予定のみ表示する（レース一覧は 1 回取得する）
+uv run python -m jobs.capture_odds             # 当日分を記録する。最終レースの 3 分前まで動作し続ける
+```
+
+**netkeiba 版の自動更新（`jobs.raceday`）を使用する場合、この記録は登録しない。** 最新オッズの取得回数を取り合うためである。`jobs.raceday` も、
+購入候補のあるレースに限り、5 分前の単勝・複勝を記録する。
+
+**現在は、予定の大半を記録できない。** netkeiba が発走前の最新オッズを返すのは 1 日 5 回までで、上限に達すると、その日の記録を終了する。
+2026-12-19 と 20 の記録では、全レース分の予定に対して 5 回しか取得できていない。
+
+毎朝の自動実行は、Windows のタスク スケジューラに登録する。`<repo>` はリポジトリの絶対パスに置き換える。
+
+```powershell
+# 登録（毎朝 9:00。PC が起動し、ログオンしている必要がある）
+schtasks /Create /TN keiba-capture-odds /SC DAILY /ST 09:00 /F /TR "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File <repo>\scripts\capture-odds.ps1"
+# 当日分の停止
+schtasks /End /TN keiba-capture-odds
+# 解除
+schtasks /Delete /TN keiba-capture-odds /F
+```
+
+| 項目 | 内容 |
+|---|---|
+| 停止方法 | `schtasks /End`。手動で起動した場合は Ctrl-C。**画面と API の停止は、別のプロセスのため届かない** |
+| 予定のリクエスト数 | 1 レース 10 回（単勝・複勝 4 回と、5 分前の残り 6 券種）。36 レースで 360 回 |
+| 開催のない日 | レース一覧を 1 回取得して終了する |
+| 発走時刻 | 起動時に取得するレース一覧の値を使用する（失敗した場合は 5 分おきに 3 回まで）。出馬表の確定前は空のため、当日に実行する。当日の時刻変更は反映されない |
+| 遅れて起動したとき | 予定を 60 秒以上過ぎた分は、別の時点の値になるため取得しない |
+| 書き込み先 | `odds.db` のみ。開催日は終日書き込むため、別の OS（WSL など）から同じ日に `ingest_odds` を実行しない |
+| ログ | `data/logs/capture-odds-YYYYMMDD.log` |
+
+記録と確定オッズの差は `uv run python -m scripts.odds_timing_gap` で計測する。結果を取り込むまで、そのレースは集計に含まれない。
+
+### 結果と確定オッズの取り込み
+
+**開催日の翌日以降に実行する。** 当日の結果は対象外で、netkeiba への掲載が数日遅れることもある。未掲載のレースは次回の実行で再取得される。
+
+```bash
+uv run python -m jobs.ingest_results                                      # 直近 14 日のうち未取得の分
+uv run python -m jobs.ingest_results --start 2026-12-01 --end 2026-12-21  # 期間を指定する（最大 90 日）
+```
+
+着順・払戻と確定オッズをまとめて取り込む。
+
+### 過去分の取り込み
+
+`ingest_range` で結果と払戻を取り込んでから、`ingest_odds` で確定オッズを取り込む。開始前に次の点を確認する。
+
+- netkeiba の利用規約と `robots.txt` を読み、スクレイピングが禁止されていないこと
+- User-Agent に個人研究の目的と連絡先を設定したこと（`KEIBA_USER_AGENT`）
+- 空き容量。2015〜2026 年の実績は、HTML 3.6 GB、`keiba.db` 0.2 GB、`odds.db` 1.0 GB の合計約 5 GB である
+- 土日のレース時間帯（10〜17 時）を避けられること
+
+```bash
+uv run python -m jobs.ingest_range --start 2021-01-01 --end 2025-12-31
+uv run python -m jobs.ingest_range --start 2021-01-01 --end 2021-01-31 --limit-per-day 3   # 動作確認用
+```
+
+| 項目 | 内容 |
+|---|---|
+| 所要時間 | 中央のレースは年間約 3,450。2026 年 5 月の実績は 1 日約 4,000〜6,000 レース。初めて登場する馬は 1 頭につき 2 ページを追加で取得するため、初回はさらに時間がかかる |
+| 再開 | 同じコマンドを再実行する。取り込み済みの日は通信せずにスキップする |
+| スキップの条件 | その日の `races` の行がすべて払戻を持つこと。**`--limit-per-day` で一部のみ取り込んだ日や、行が作られずに失敗したレースのある日もスキップされる**ため、`keiba-ingest --date` で取り直す |
+| 開催のない日 | `status: error` と表示され、終了コードも 1 になるが、異常ではない |
+| 地方の全レース | `KEIBA_INCLUDE_NAR=1` で対象に含める。既定は中央と地方の交流重賞 |
+| キャッシュ | 馬詳細などの HTML は日ごとに自動で削除する。残す場合は `KEIBA_KEEP_MISC_CACHE=1` を指定する |
+
+1 日分のみ取り込む場合は次のコマンドを使用する。いずれも確定オッズは取り込まない。
+
+```bash
+uv run keiba-ingest --date 2024-12-28            # --limit 3 で先頭 3 レースのみ
+
+curl -X POST http://127.0.0.1:8765/api/scraper/run \
+     -H "Content-Type: application/json" -d '{"date": "2024-12-28"}'
+```
+
+### 確定オッズの取り込み
+
+**`keiba-ingest` と `ingest_range` では、確定オッズは取り込まれない。** 全券種・全組み合わせのオッズは、`ingest_odds` で `odds.db` に保存する。
+`odds.db` が空の場合、Edge の学習と検証はできない。
+
+```bash
+uv run python -m jobs.ingest_odds                                        # keiba.db にあるレースを新しい順に
+uv run python -m jobs.ingest_odds --start 2024-01-01 --end 2024-12-31    # 期間を指定する（両端を含む）
+uv run python -m jobs.ingest_odds --oldest-first --limit 100             # 古い順に 100 レース
+```
+
+| 項目 | 内容 |
+|---|---|
+| リクエスト数 | 1 レース 7 回。2015 年以降の全レースで約 26 万回 |
+| 所要時間 | 2026 年 6 月の実績は 1 日約 2,600 レース |
+| 停止と再開 | Ctrl-C で停止し、同じコマンドで再開する。確定値のある券種はスキップする |
+| オッズのないレース | 中止などで 1 件も返らないレースは `__none__` と記録し、以降は取得しない |
+| 対象の期間 | 前日までのレース。当日以降は確定オッズがないため対象にしない |
+| `keiba.db` への影響 | 読み取りのみ |
+
+### 取得の失敗
+
+| 症状 | 原因 | 対処 |
+|---|---|---|
+| `robots.txt disallows race_list_sub URL` と表示され、1 件も取得できない | HTTPS 通信を検査するソフトの証明書を検証できず、`robots.txt` の取得に失敗している（取得できない場合はすべて拒否する） | `KEIBA_TLS_RELAX_STRICT=1` を付けて API や CLI を起動する。解消しない場合は、`robots.txt` の内容が変わっていないかを確認する |
+| 結果が取り込まれない | 当日のレースである、または netkeiba に未掲載である | 翌日以降に `jobs.ingest_results` を実行する |
+| 429 が続く | リクエストが多すぎる | 自動で 60 秒待機する。続く場合は手動で停止し、数時間〜半日空けてから再開する |
+| `ParseError` が多発する | サイトの構造が変わった | 取得を停止し、`scrape_log` で対象の URL を確認してパーサーを修正する。修正が終わるまで全件を再取得しない |
+| 発走前のオッズが途中から記録されない | 1 日 5 回の上限に達した | [発走前オッズの記録](#発走前オッズの記録)を参照する |

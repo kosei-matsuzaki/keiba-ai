@@ -43,7 +43,7 @@ export function EdgeExplainer({ report }: { report: EdgeReport }) {
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
-        className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-primary hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+        className="inline-flex items-center gap-2 rounded-sm text-sm font-medium text-primary hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
       >
         <ChevronDown className={cn('h-4 w-4', open && 'rotate-180')} aria-hidden="true" />
         Edge の仕組み

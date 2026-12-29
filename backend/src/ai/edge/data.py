@@ -48,6 +48,6 @@ def results_table(engine: Engine, market: pd.DataFrame, features: pd.DataFrame |
 
 
 def training_table(engine: Engine) -> pd.DataFrame:
-    """``results_table`` に特徴量を付けた、三連複 (試験中) と以前の型の学習用の表。"""
+    """``results_table`` に特徴量を付けた、以前の型の学習用の表。"""
     market = market_table()
     return results_table(engine, market, feature_table(engine, market))
