@@ -1,80 +1,83 @@
-"""Horse-racing model explainer (manim, 3Blue1Brown style). All on-screen text is English.
+"""Edge model explainer (manim, 3Blue1Brown style). All on-screen text is English.
 
-Eight acts. Each overview is followed by the acts that open its parts: the encoder and
-its three feature blocks, then the race-level pipeline, attention and the scoring head,
-then the training loop. The list is in :class:`ModelMath`.
+Seven acts that follow docs/ai-model.md, from the reason the model exists to its
+out-of-sample record. The list is in :class:`ModelMath`.
+
+Every number on screen is either an aggregate from docs/ai-model.md (variable counts,
+tree counts, the Kelly settings and worked example, forward-validation ROI) or is
+labelled as illustrative. No real race, horse or odds of a specific race appear:
+JRA-VAN data may not be distributed.
+
+Pacing and text (an earlier cut was too fast to follow and carried too much text):
+
+  * a caption is one short line; ``cap()`` refuses one that does not fit on one line
+  * ``cap()`` holds each caption long enough to read it, and ``play()`` / ``wait()`` are
+    stretched by ``PACE`` / ``HOLD`` so every act runs at the same, slower pace
+  * text inside the figures is limited to short labels; the explanation is carried by
+    the caption and by motion (squares filling, values flowing into an average, ...)
 
 Layout discipline (an earlier cut drifted left and left stray arrows behind):
 
   * an act builds **all** of its mobjects first, then ``fit()`` scales and centres
     the whole group into one content box -- no per-act nudges, nothing off-frame
   * ``clear_stage()`` fades everything that is not the title, the caption or an
-    explicitly carried vector, so no mobject can survive into the next act
+    explicitly carried mobject, so nothing can survive into the next act
   * every string goes through ``jt()``, which typesets with LaTeX rather than
     Pango -- manim's ``Text`` swaps typeface mid-sentence here (ManimCommunity/manim#2844)
 
 Palette (consistent throughout):
-  aggregate=emerald / past-run token=aqua / hidden h=blue / race=violet / odds=amber /
-  ability=fuchsia / Query=cyan / Key=yellow / Value=lime / score+active model=rose /
-  market=slate
+  horse features=emerald / people=pink / race=violet / odds and market price=amber /
+  expected value and the model=rose / market probability=slate / AI probability=cyan /
+  bought=lime / stage 2=blue
 
 Render (any working directory -- nothing outside this file is read):
   manim -ql docs/explainer/model-explainer.py ModelMath                      # preview
   manim -r 1920,1080 --fps 30 docs/explainer/model-explainer.py ModelMath    # 1080p30 final
 
 Needs ``manim``, its dependencies and a LaTeX install (every caption is typeset by LaTeX).
-The ``[nn]`` extra (torch / lightning) is not used.
 """
 from manim import *
 import numpy as np
 
-C_AGG     = "#34d399"   # aggregate features (emerald)
-C_PAST    = "#5eead4"   # one past-run token (aqua) -- distinct from the hidden state
-C_HIST    = "#60a5fa"   # GRU hidden state / history vector (blue)
-C_RACE    = "#a78bfa"   # race-level features (violet)
+C_AGG     = "#34d399"   # a horse's own features (emerald)
+C_HIST    = "#60a5fa"   # stage 2 / correction (blue)
+C_RACE    = "#a78bfa"   # race conditions (violet)
 C_ODDS    = "#fbbf24"   # odds / market price (amber)
-C_ABILITY = "#e879f9"   # ability vector (fuchsia)
-C_Q       = "#22d3ee"   # Query -- also the probability model (cyan)
-C_K       = "#facc15"   # Key (yellow)
-C_V       = "#a3e635"   # Value (lime)
-C_SCORE   = "#fb7185"   # score / probability / the active model (rose)
-C_MARKET  = "#94a3b8"   # the market's own numbers (slate)
+C_Q       = "#22d3ee"   # the AI's probability (cyan)
+C_V       = "#a3e635"   # bought / returned to bettors (lime)
+C_SCORE   = "#fb7185"   # expected value / the model (rose)
+C_MARKET  = "#94a3b8"   # the market's own probability (slate)
+C_PEOPLE  = "#f9a8d4"   # jockeys, trainers, owners (pink)
 C_DIM     = "#9aa4b2"
 BG        = "#0c1420"
+
+N_ACTS = 7
 
 # すべてを 1 つの箱に入れ、fit() で収める。act ごとの個別調整は行わない
 # (以前は個別に shift していて、要素を足すたびに片側へ寄っていた)。
 CONTENT_W = 12.8
 CONTENT_H = 4.9
 CONTENT_C = np.array([0.0, -0.05, 0.0])
-CAP_W = 12.0
+CAP_W = 12.4
 MAX_GROW = 1.25
 
-# 字の大きさはこの 5 段のみ。画面のどこに表示するかではなく、役割で選ぶ
+# 全体の速さ。play() の run_time と wait() の秒数に掛ける。字幕の表示時間は cap() が字数から決める
+PACE = 1.4
+HOLD = 1.6
+
+# 字の大きさはこの 6 段のみ。画面のどこに表示するかではなく、役割で選ぶ
 T_END = 26      # 締めのカード
-T_CAP = 23      # 字幕
+T_CAP = 19      # 字幕 (1 行に収める)
 T_HEAD = 20     # 図の見出し
 T_LABEL = 16    # 図中のラベル
 T_NOTE = 15     # 補足
 T_MICRO = 13    # 目盛り・縮小図
 
-# 幕 2-4 では右端にエンコーダの地図を表示し続ける。現在説明しているブロックが
-# エンコーダのどの部分なのかを、言葉ではなく位置で示すため。
-#
-# ネットワークの部分は "encoder" の箱にまとめ、入力列のみ大きく残す。地図の役割は
-# 「三つのうちどれか」を示すことなので、**指す対象が小さくなっては意味がない**。
-# 本文と地図は「左右に振り分ける」のではなく、2 つで 1 つの構図として配置する。
-# 端に寄せると、本文も地図も小さいまま中央が空く
-MAP_SCALE = 0.90         # 縮小図の倍率 (層の間隔のみ別に詰める)
-MAP_GAP = 0.75           # 縮小図の段の間隔。倍率を上げるだけでは幅は広がらない
-MAP_C = np.array([3.50, -0.05, 0.0])
-MAP_DIM = 0.32
-MAP_FREE_W = 6.6
-MAP_FREE_C = np.array([-3.05, -0.05, 0.0])
-MAP_FREE_GROW = 1.5
-
-POOL = [0.25, 0.82, 0.48, 0.35, 0.9, 0.6, 0.18, 0.72, 0.42, 0.55,
-        0.86, 0.3, 0.66, 0.5, 0.22, 0.78, 0.4, 0.7]
+# 例示用の 5 頭 (実在のレースではない)。幕 1・4・5 で同じ値を使い、同じ馬だと分かるようにする。
+# 市場の確率は 1/オッズ を合計 1 に換算した値、AI の確率は 期待値 ÷ オッズ
+HORSES = ["A", "B", "C", "D", "E"]
+ODDS = [2.0, 4.0, 5.0, 10.0, 20.0]
+EV = [0.80, 0.84, 1.20, 0.70, 0.76]
 
 #: LaTeX で組むと Pango より一回り小さく表示されるため、字数の設計は変えずに倍率で合わせる
 TEX_SIZE = 1.45
@@ -140,44 +143,6 @@ def arr(start, end, color, sw=3.0, buff=0.1):
                  tip_length=0.16, max_tip_length_to_length_ratio=0.28)
 
 
-def vs(seed, k=5):
-    return [POOL[(seed * 5 + i * 3) % len(POOL)] for i in range(k)]
-
-
-def valdot(v, color, cell=0.30):
-    """One number, drawn as a square.
-
-    値と隠れ層のノードは同じ形にする。片方だけ形が違うと、同じ「1 つの数」が
-    別のものに見える。角を丸めないのは、角丸を演算の箱 (W / head MLP / encoder)
-    の形として使用しているため。
-    """
-    sq = Square(cell, stroke_width=1.0, stroke_color=color)
-    sq.set_fill(color, opacity=0.12 + 0.72 * float(v))
-    return sq
-
-
-def vvec(vals, color, cell=0.30):
-    """Vertical vector: a column of value cells."""
-    g = VGroup(*[valdot(v, color, cell) for v in vals])
-    g.arrange(DOWN, buff=cell * 0.12)
-    return g
-
-
-def hvec(vals, color, cell=0.24):
-    """Horizontal vector -- keeps the per-horse rows of act 6 flat and even."""
-    g = VGroup(*[valdot(v, color, cell) for v in vals])
-    g.arrange(RIGHT, buff=cell * 0.12)
-    return g
-
-
-def opbox(tex, color, s=0.72):
-    b = RoundedRectangle(width=s, height=s, corner_radius=0.09,
-                         stroke_color=color, stroke_width=2.5,
-                         fill_color=color, fill_opacity=0.14)
-    t = MathTex(tex, color=color).scale(0.55).move_to(b)
-    return VGroup(b, t)
-
-
 def chip(s, color, size=19, width=None, pad=0.55, caps=False):
     """Rounded label box. Fixed `width` keeps a column of chips aligned."""
     t = jt(s, size, color=color, caps=caps)
@@ -188,52 +153,22 @@ def chip(s, color, size=19, width=None, pad=0.55, caps=False):
     return VGroup(box, t)
 
 
-def nlayer(k, color, x, span=1.15, size=0.23):
-    """A hidden layer -- same shape as a value, so the whole diagram reads as one."""
-    ys = np.linspace(span, -span, k)
-    return VGroup(*[Square(size, stroke_color=color, stroke_width=2,
-                           fill_color=color, fill_opacity=0.15).move_to([x, y, 0])
-                    for y in ys])
+def tree_icon(color, s=1.0):
+    """One decision tree: a root, two splits, four leaves.
 
-
-def edges(l1, l2, color=C_DIM, faint=False):
-    """All-to-all thin lines, drawn edge to edge rather than centre to centre.
-
-    中心から引くと、線がセルの下に重なって濁る。外周から引くと、入力ベクトルと
-    隠れ層を同じ描き方で接続できるため、入出力のみ矢印にする必要がなくなる。
-    faint は縮小図用。同じ本数を小さい面積に引くため、薄くしないと滲む。
+    ノードは四角で描く。前の動画で「1 つの数」を四角で表していたのと揃え、
+    木の葉が値を返すことを形で示す。
     """
-    e = VGroup()
-    for a in l1:
-        for b in l2:
-            e.add(Line(a.get_right(), b.get_left(), stroke_color=color,
-                       stroke_width=0.6 if faint else 0.8,
-                       stroke_opacity=0.22 if faint else 0.28))
-    return e
-
-
-def probbars(vals, labels, color, bw=0.44, gap=0.26, hmax=1.7, fmt="{:.0%}"):
-    """Labelled probability bars (value on top, name underneath)."""
-    g = VGroup()
-    for v, lb in zip(vals, labels):
-        bar = Rectangle(width=bw, height=max(0.05, hmax * v), stroke_width=0,
-                        fill_color=color, fill_opacity=0.85)
-        name = jt(lb, T_MICRO, C_DIM).next_to(bar, DOWN, buff=0.10)
-        val = jt(fmt.format(v), T_MICRO, color).next_to(bar, UP, buff=0.08)
-        g.add(VGroup(bar, name, val))
-    g.arrange(RIGHT, buff=gap, aligned_edge=DOWN)
-    return g
-
-
-def curve(points, color, sw=3.0):
-    m = VMobject(stroke_color=color, stroke_width=sw)
-    m.set_points_smoothly([np.array([x, y, 0.0]) for x, y in points])
-    return m
-
-
-def fit_beside_map(group):
-    """Fit into the space left of the encoder map that acts 2-4 keep on screen."""
-    return fit(group, w=MAP_FREE_W, center=MAP_FREE_C, grow=MAP_FREE_GROW)
+    pos = [(0, 0.34), (-0.26, 0.0), (0.26, 0.0),
+           (-0.38, -0.34), (-0.14, -0.34), (0.14, -0.34), (0.38, -0.34)]
+    pts = [np.array([x, y, 0.0]) * s for x, y in pos]
+    lines = VGroup(*[Line(pts[a], pts[b], stroke_color=color, stroke_width=1.6,
+                          stroke_opacity=0.7)
+                     for a, b in [(0, 1), (0, 2), (1, 3), (1, 4), (2, 5), (2, 6)]])
+    nodes = VGroup(*[Square(0.10 * s, stroke_width=1.2, stroke_color=color,
+                            fill_color=color, fill_opacity=0.25 if i < 3 else 0.8).move_to(p)
+                     for i, p in enumerate(pts)])
+    return VGroup(lines, nodes)
 
 
 def fit(group, w=CONTENT_W, h=CONTENT_H, center=None, grow=MAX_GROW):
@@ -252,33 +187,37 @@ def fit(group, w=CONTENT_W, h=CONTENT_H, center=None, grow=MAX_GROW):
 
 
 class ModelMath(Scene):
-    """Eight acts, and the same move three times: show the whole, then open it.
+    """Seven acts: why the model exists, what goes in, what it learns, how, and the record.
 
-        1 ability      one horse in, one vector out -- and the three inputs that feed it
-        2 aggregate    46 race-day columns, the price among them
-        3 history      past runs, one token each, folded by a GRU
-        4 race         seven shared columns, copied onto every horse
-        5 pipeline     where those ability vectors go: transformer, head, every bet type
-        6 attention    one horse reads the field: query, key, value, and the matrix
-        7 the price    it enters at the head, and every bet type follows from one score
-        8 training     the loop that adjusts it, and what "the money grew" is defined as
+        1 the problem    the takeout, and expected value with 1.00 as break-even
+        2 inputs         186 variables in two stages; jockeys etc. as "result - odds"
+        3 the target     LightGBM learns d = log EV from payouts, final odds only a weight
+        4 two stages     boosting from a common EV, then a correction by odds movement
+        5 market vs AI   two probabilities per horse; undervalued where AI > market
+        6 the stake      Kelly sizing, the cap and rounding, and the EV each price needs
+        7 validation     forward validation 2009-2026, and the weaker recent years
 
-    Act 1 shows a whole and acts 2-4 open its three blocks; act 5 shows the next whole
-    and acts 6-7 open its two stages; act 8 opens with the training loop before the
-    formula and the curve. Every act names itself in the corner, in its own colour.
-
-    While those three acts run, the encoder stays on screen shrunk into a map on the
-    right: the block being opened is boxed, and the act's content grows out of that
-    block. Which part of the encoder is being explained is then never in doubt.
+    The five horses A-E are illustrative and keep the same odds and EV in acts 1, 4 and 5,
+    so horse C -- the one the model buys -- can be followed from act to act. Act 6 uses the
+    worked example from docs/ai-model.md (EV 1.20 at odds 5, 20 and 50).
     """
 
     # ============================================================ scaffolding
+    def play(self, *animations, run_time=None, **kwargs):
+        """Every animation at the same, slower pace (PACE)."""
+        super().play(*animations, run_time=(1.0 if run_time is None else run_time) * PACE,
+                     **kwargs)
+
+    def wait(self, duration=1.0, **kwargs):
+        """Every pause stretched by HOLD, so a finished figure stays up long enough."""
+        super().wait(duration * HOLD, **kwargs)
+
     def construct(self):
         self.camera.background_color = BG
         self._cap = None
 
-        title = jt("Horse-Racing Prediction with a Set Transformer", 34, weight=BOLD)
-        sub = jt("Inside the computation -- how a race becomes a score", T_CAP, color=C_DIM)
+        title = jt("Edge -- Finding Horses the Odds Undervalue", 34, weight=BOLD)
+        sub = jt("Inside the model -- from a horse's record to a stake", T_CAP + 3, color=C_DIM)
         VGroup(title, sub).arrange(DOWN, buff=0.30).move_to(ORIGIN)
         self.play(Write(title), FadeIn(sub, shift=UP * 0.2))
         self.wait(1.1)
@@ -288,9 +227,9 @@ class ModelMath(Scene):
         self.title = title
         self._act_head = None
 
-        for act in (self.act1_ability, self.act2_aggregate, self.act3_history,
-                    self.act4_race, self.act5_pipeline, self.act6_attention,
-                    self.act7_price, self.act8_training):
+        for act in (self.act1_problem, self.act2_inputs, self.act3_target,
+                    self.act4_stages, self.act5_market, self.act6_stake,
+                    self.act7_validation):
             act()
             # 尺を調整するとき、勘で削ると機構の説明から先に短くなる。どの幕に
             # 時間がかかっているかを確認してから削るための実測値 (--dry_run で確認できる)
@@ -299,12 +238,12 @@ class ModelMath(Scene):
         self.play(FadeOut(self._cap), FadeOut(self.title), FadeOut(self._act_head),
                   run_time=0.7)
         end = VGroup(
-            jt("Separate ability from market price.", T_END),
-            jt("Then optimise the money, not the ranking.", T_END, C_DIM),
+            jt("Learn the payout, not just the winner.", T_END),
+            jt("Then bet only where the odds are wrong -- and keep measuring.", T_END, C_DIM),
         ).arrange(DOWN, buff=0.36).move_to(ORIGIN)
         self.play(FadeIn(end[0], shift=UP * 0.2))
         self.play(FadeIn(end[1], shift=UP * 0.2), run_time=0.9)
-        self.wait(2.2)
+        self.wait(2.0)
         self.play(FadeOut(end), run_time=1.0)
 
     def set_act(self, n, name, color):
@@ -314,7 +253,7 @@ class ModelMath(Scene):
         色は、その幕が説明している対象の色をそのまま使用する。
         """
         num = jt(f"{n:02d}", 30, color)
-        of = jt("/ 08", T_MICRO, C_DIM)
+        of = jt(f"/ {N_ACTS:02d}", T_MICRO, C_DIM)
         nm = jt(name, T_LABEL + 2, color, caps=True)
         line = VGroup(num, of, nm).arrange(RIGHT, buff=0.24, aligned_edge=DOWN)
         rule = Line(ORIGIN, RIGHT * (line.width + 0.1), stroke_color=color, stroke_width=3)
@@ -328,55 +267,24 @@ class ModelMath(Scene):
                       FadeIn(block, shift=RIGHT * 0.12), run_time=0.45)
             self._act_head = block
 
-    @staticmethod
-    def _wrap(s, limit=58):
-        """Break one caption into at most two lines.
+    def cap(self, s, color=WHITE):
+        """Bottom caption: one short line, held long enough to read.
 
-        区切り記号があれば、そこで折り返す。単純に中央で折り返すと "-- and" のように
-        句のつながりを断つ位置で切れ、二行目が句の途中から始まる。
+        2 行の字幕は読み終える前に次の場面へ移っていた。1 行に収まらない字幕は
+        縮めずにエラーにし、文を短くする。表示時間は字数から決める。
         """
-        if len(s) <= limit:
-            return [s]
-        for sep in (" -- ", ": ", ". ", "; ", ", "):
-            i = s.find(sep, int(len(s) * 0.25), int(len(s) * 0.78))
-            if i > 0:
-                return [s[:i + len(sep) - 1].strip(), s[i + len(sep):].strip()]
-        words, target = s.split(" "), len(s) / 2
-        head = words[0]
-        for i in range(2, len(words)):
-            trial = " ".join(words[:i])
-            if abs(len(trial) - target) >= abs(len(head) - target):
-                break
-            head = trial
-        return [head, s[len(head) + 1:]]
-
-    def cap(self, s, color=WHITE, hold=0.5):
-        """Bottom caption. Cross-fades -- morphing between unrelated strings smears.
-
-        1 行に詰めると、字が小さくなるか端まで届く。2 行に折り返し、画面の縁からも離す。
-        """
-        new = VGroup(*[jt(line, T_CAP, color=color) for line in self._wrap(s)])
-        new.arrange(DOWN, buff=0.20)
-        new.to_edge(DOWN, buff=0.46)
+        new = jt(s, T_CAP, color=color)
         if new.width > CAP_W:
-            new.scale_to_fit_width(CAP_W)
+            raise ValueError(f"caption does not fit on one line ({new.width:.1f} > {CAP_W}): {s}")
+        new.to_edge(DOWN, buff=0.5)
         if self._cap is None:
             self.play(FadeIn(new), run_time=0.6)
         else:
             self.play(FadeOut(self._cap, shift=DOWN * 0.12),
                       FadeIn(new, shift=DOWN * 0.12), run_time=0.5)
         self._cap = new
-        self.wait(hold)
-
-    def carry(self, mob):
-        """Lift a copy to the top level so `clear_stage` can spare it.
-
-        act をまたいで引き継ぐベクトルは、親 VGroup の子のままだと親ごと消える。
-        複製を独立に add してから元を消すと、見た目は途切れずに残る。
-        """
-        c = mob.copy()
-        self.add(c)
-        return c
+        # 字数に比例して待つ。HOLD は掛けない (読む速さは場面の速さと別に決まる)
+        Scene.wait(self, 1.2 + 0.045 * len(s))
 
     def clear_stage(self, keep=(), run_time=0.7):
         """Fade everything except title / caption / carried mobjects.
@@ -390,719 +298,651 @@ class ModelMath(Scene):
         if doomed:
             self.play(*[FadeOut(m, shift=LEFT * 0.18) for m in doomed], run_time=run_time)
 
-    def build_map(self, column, labels, layers, wires, ability, drop):
-        """Shrink the encoder into an inset on the right and keep it through acts 2-4.
+    # ============================================================ 1. the problem
+    def act1_problem(self):
+        """The takeout, then expected value on a line with 1.00 marked.
 
-        描き直した略図ではなく、**実物をそのまま縮小する**。層の間隔のみ詰めて幅を
-        抑え、結線は薄くして背景の模様にする。枠と見出しを付けるのは、本文の隣に
-        配置したときに「余った図」ではなく差し込み図として読めるようにするため。
-
-        ブロック名は載せない。色と位置で十分に区別できるうえ、名前の列に幅を取られると
-        指す対象そのものが小さくなる。
+        控除の帯を先に見せる。期待値の定義から始めると、なぜ 1.00 が基準なのかが
+        伝わらない。
         """
-        k = MAP_SCALE
-        small = [column.copy().scale(k), layers[0].copy().scale(k),
-                 layers[1].copy().scale(k), ability.copy().scale(k)]
-        VGroup(*small).arrange(RIGHT, buff=MAP_GAP)
-        col, h1, h2, ab = small
-        cells = VGroup(*[c for block in col for c in block])
-        wire_targets = [edges(cells, h1, faint=True), edges(h1, h2, faint=True),
-                        edges(h2, ab, faint=True)]
-        inner = VGroup(col, *wire_targets, h1, h2, ab)
-        head = jt("ability encoder", T_NOTE, C_DIM, caps=True).next_to(inner, UP, buff=0.30)
-        panel = SurroundingRectangle(VGroup(head, inner), color=C_DIM, buff=0.32,
-                                     corner_radius=0.16, stroke_width=1.2)
-        panel.set_fill(C_DIM, 0.04).set_stroke(opacity=0.35)
-        VGroup(panel, head, inner).move_to(MAP_C)
-        col.set_opacity(MAP_DIM)
-        VGroup(h1, h2, ab).set_opacity(MAP_DIM + 0.18)
+        self.set_act(1, "the problem", C_ODDS)
+        self.cap("Every pool loses 20% or more to the takeout.", C_ODDS)
 
-        self.play(FadeOut(drop), FadeIn(panel), FadeIn(head),
-                  FadeOut(VGroup(*labels), shift=LEFT * 0.2),
-                  *[Transform(part, target) for part, target in zip(column, col)],
-                  Transform(layers[0], h1), Transform(layers[1], h2),
-                  Transform(ability, ab),
-                  *[Transform(part, target) for part, target in zip(wires, wire_targets)],
-                  run_time=1.1)
-        self._map_blocks = list(column)
-        # clear_stage が参照するのは最上位の mobject なので、子ではなく親の column を渡す
-        self._map_parts = [column, *layers, *wires, ability, panel, head]
-        # 枠と見出しは幕 5 で全体図の 1 段目に畳む (差し込み図がそのまま箱になる)
-        self._map_frame = (panel, head)
-        self._map_box = None
+        W, H = 9.0, 0.62
+        stake = Rectangle(width=W, height=H, stroke_width=0, fill_color=C_DIM, fill_opacity=0.40)
+        stake_t = jt("100 yen staked", T_LABEL, BG, weight=BOLD)
+        back = Rectangle(width=W * 0.8, height=H, stroke_width=0, fill_color=C_V,
+                         fill_opacity=0.80)
+        cut = Rectangle(width=W * 0.2, height=H, stroke_width=0, fill_color=C_SCORE,
+                        fill_opacity=0.80)
+        split = VGroup(back, cut).arrange(RIGHT, buff=0).next_to(stake, DOWN, buff=1.0)
+        back_t = jt("80 yen or less back", T_LABEL, BG, weight=BOLD)
+        cut_t = jt("takeout", T_LABEL, BG, weight=BOLD)
+        flow = VGroup(*[arr(stake.get_bottom() + RIGHT * dx, split.get_top() + RIGHT * dx,
+                            C_DIM, sw=2.0, buff=0.12) for dx in (-3.0, 0.0, 3.0)])
+        fit(VGroup(stake, split, flow))
+        stake_t.move_to(stake)
+        back_t.move_to(back)
+        cut_t.move_to(cut)
 
-    def focus_map(self, idx):
-        """Light up one block of the map and dim the other two.
-
-        この大きさでは、濃淡だけではどのブロックが光っているのか分からないため、囲みも付ける。
-        """
-        anims = [block.animate.set_opacity(1.0 if i == idx else MAP_DIM)
-                 for i, block in enumerate(self._map_blocks)]
-        target = self._map_blocks[idx]
-        box = SurroundingRectangle(target, buff=0.06, corner_radius=0.04, stroke_width=2,
-                                   color=target[0].get_stroke_color())
-        if self._map_box is None:
-            self._map_box = box
-            self._map_parts.append(box)
-            anims.append(Create(box))
-        else:
-            anims.append(Transform(self._map_box, box))
-        self.play(*anims, run_time=0.5)
-
-    def labelled_column(self, values, color, names, head, cell=0.34, name_color=None):
-        """A feature column with one arrow-and-name per cell. Acts 2-4 share this shape."""
-        col = vvec(values, color, cell=cell)
-        names_g, arrows = VGroup(), VGroup()
-        for i, (sq, name) in enumerate(zip(col, names)):
-            c = (name_color or [C_DIM] * len(names))[i]
-            t = jt(name, T_LABEL, c).next_to(sq, RIGHT, buff=1.1)
-            names_g.add(t)
-            arrows.add(arr(sq.get_right(), t.get_left(), c, sw=1.6, buff=0.12))
-        heading = jt(head, T_HEAD, color)
-        block = VGroup(heading, VGroup(col, arrows, names_g)).arrange(DOWN, buff=0.42)
-        return block, col, arrows, names_g
-
-    # ============================================================ 1. ability
-    def act1_ability(self):
-        self.set_act(1, "ability", C_ABILITY)
-        self.cap("One horse in, one vector out. The model calls it ability.",
-                 C_ABILITY)
-
-        agg = vvec(vs(2, 4), C_AGG, cell=0.30)
-        hist = vvec(vs(16, 4), C_HIST, cell=0.30)
-        race = vvec(vs(5, 3), C_RACE, cell=0.30)
-        concat = VGroup(agg, hist, race).arrange(DOWN, buff=0.07).move_to([-4.6, 0.0, 0])
-        la = jt("aggregate", T_LABEL, C_AGG).next_to(agg, LEFT, buff=0.22)
-        lh = jt("history", T_LABEL, C_HIST).next_to(hist, LEFT, buff=0.22)
-        lr = jt("race", T_LABEL, C_RACE).next_to(race, LEFT, buff=0.22)
-        l_h1 = nlayer(5, WHITE, -1.4, span=1.20)
-        l_h2 = nlayer(5, WHITE, 0.8, span=1.20)
-        ability = vvec(vs(30, 4), C_ABILITY, cell=0.32).move_to([3.3, 0.0, 0])
-        # 入力・出力を矢印で結ばない。層間を結ぶ細線と同じ描き方に揃えると、
-        # 全結合という中身も正しく表現でき、扇形の矢印も必要なくなる。
-        # concat のまま渡すと 3 ブロックの右端中央 (=3 点) からしか線が出ない。
-        # 全結合なので、値 1 つごとに線を引く
-        in_cells = VGroup(*[cell for block in concat for cell in block])
-        e1, e2, e3 = edges(in_cells, l_h1), edges(l_h1, l_h2), edges(l_h2, ability)
-        albl = jt("ability, 32-dim", T_LABEL, C_ABILITY).next_to(ability, DOWN, buff=0.20)
-        gelu = jt("each layer: linear, then GELU", T_LABEL, C_DIM)
-        noodds = jt("no odds in here: ability is judged without the market's opinion",
-                    18, C_ODDS)
-        body = VGroup(concat, la, lh, lr, l_h1, l_h2, ability, e1, e2, e3, albl)
-        gelu.next_to(body, UP, buff=0.34)
-        noodds.next_to(body, DOWN, buff=0.38)
-        fit(VGroup(body, gelu, noodds))
-
-        self.play(FadeIn(concat), FadeIn(la), FadeIn(lh), FadeIn(lr), run_time=0.8)
-        self.play(FadeIn(e1), FadeIn(e2), FadeIn(e3), Create(l_h1), Create(l_h2),
-                  FadeIn(gelu), run_time=1.0)
-        for le, ln, col in [(e1, l_h1, WHITE), (e2, l_h2, WHITE)]:
-            self.play(LaggedStart(*[ShowPassingFlash(ed.copy().set_stroke(C_SCORE, 2.0),
-                                                     time_width=0.6)
-                                    for ed in le], lag_ratio=0.003, run_time=0.8),
-                      LaggedStart(*[n.animate.set_fill(col, 0.85) for n in ln], lag_ratio=0.05))
-        self.play(LaggedStart(*[ShowPassingFlash(ed.copy().set_stroke(C_SCORE, 2.0),
-                                                 time_width=0.6)
-                                for ed in e3], lag_ratio=0.004, run_time=0.8),
-                  FadeIn(ability), FadeIn(albl))
-        self.play(FadeIn(noodds, shift=UP * 0.15))
-        self.wait(1.4)
-
-        self.cap("Three kinds of input feed it. Each one is worth opening.", C_DIM)
-        self.build_map(concat, [la, lh, lr], (l_h1, l_h2), (e1, e2, e3), ability,
-                       VGroup(gelu, noodds, albl))
-
-    # ============================================================ 2. aggregate
-    def act2_aggregate(self):
-        self.set_act(2, "aggregate", C_AGG)
-        self.focus_map(0)
-        self.cap("46 columns: one race-day snapshot of the horse.", C_AGG)
-        names = ["`recent_avg_finish`", "`jockey_recent_win_rate`", "`horse_weight`",
-                 "`days_since_last_race`", "`sire_progeny_win_rate`", "`odds_win`"]
-        block, col, arrows, labels = self.labelled_column(
-            vs(1, 6), C_AGG, names, "46 aggregate columns",
-            name_color=[C_DIM] * 5 + [C_ODDS])
-        fit_beside_map(block)
-        # 地図のブロックを変形させて中身を表示する。どの部分の話かを言葉でなく動きで示す
-        self.play(TransformFromCopy(self._map_blocks[0], col), FadeIn(block[0]), run_time=1.1)
-        self.play(LaggedStart(*[AnimationGroup(GrowArrow(a), FadeIn(f))
-                                for a, f in zip(arrows, labels)], lag_ratio=0.14), run_time=1.4)
-        self.wait(0.7)
-        self.cap("The price is in there -- and the encoder never sees it.",
-                 C_ODDS)
-        self.play(Indicate(VGroup(col[5], arrows[5], labels[5]), color=C_ODDS, scale_factor=1.08),
-                  run_time=0.8)
-        self.wait(0.9)
-        self.clear_stage(keep=self._map_parts)
-
-    # ============================================================ 3. history
-    def act3_history(self):
-        self.set_act(3, "history", C_HIST)
-        self.focus_map(1)
-        self.cap("Every past run, one token each.", C_PAST)
-        tnames = ["finish / field size", "beaten margin", "last 3F", "passing position",
-                  "weight carried", "distance", "class of the race", "days since"]
-        block, tok, ta, tl = self.labelled_column(
-            vs(20, 8), C_PAST, tnames, "one past run = 16 numbers", cell=0.30)
-        fit_beside_map(block)
-        self.play(TransformFromCopy(self._map_blocks[1], tok), FadeIn(block[0]), run_time=1.1)
-        self.play(LaggedStart(*[AnimationGroup(GrowArrow(a), FadeIn(f))
-                                for a, f in zip(ta, tl)], lag_ratio=0.12), run_time=1.6)
-        self.wait(0.9)
-        self.play(FadeOut(block[0]), FadeOut(tl), FadeOut(ta), run_time=0.5)
-
-        self.cap("A GRU folds the sequence into one history vector.",
-                 C_HIST)
-        # 地図の隣に配置するぶん横幅が狭いため、鎖そのものの間隔を詰めて組む
-        hid_x, cell_x = [-3.5, -1.85, -0.2, 1.6], [-2.68, -1.03, 0.62]
-        hvals = [[0.05] * 5, vs(10, 5), vs(13, 5), vs(16, 5)]
-        hs = [vvec(hvals[j], C_HIST, cell=0.24).move_to([hid_x[j], 0.45, 0]) for j in range(4)]
-        hl = [mt(f"h_{j}", C_HIST, 0.58).next_to(hs[j], UP, buff=0.12) for j in range(4)]
-        cells = VGroup()
-        for cx in cell_x:
-            b = RoundedRectangle(width=0.78, height=1.0, corner_radius=0.1,
-                                 stroke_color=C_HIST, stroke_width=2.5,
-                                 fill_color=C_HIST, fill_opacity=0.10).move_to([cx, 0.45, 0])
-            cells.add(VGroup(b, mt(r"r,z,\tilde{h}", C_HIST, 0.38).move_to(b)))
-        xs = []
-        for t, cx in enumerate(cell_x):
-            xv = vvec(vs(20 + t, 8), C_PAST, cell=0.15).move_to([cx, -1.45, 0])
-            xl = mt("x_{t-" + str(3 - t) + "}", C_PAST, 0.46).next_to(xv, DOWN, buff=0.10)
-            xs.append(VGroup(xv, xl))
-        eq = mt(r"h_t=(1-z_t)\odot h_{t-1}+z_t\odot \tilde{h}_t", WHITE, 0.62)
-        box = SurroundingRectangle(hs[3], color=C_HIST, buff=0.12, corner_radius=0.08)
-        hlab = jt("history vector", T_LABEL, C_HIST).next_to(box, DOWN, buff=0.20)
-        chain = VGroup(*hs, *hl, cells, *xs, box, hlab)
-        eq.next_to(chain, UP, buff=0.36)
-        fit_beside_map(VGroup(chain, eq))
-
-        self.play(ReplacementTransform(tok, xs[0][0]), FadeIn(xs[0][1]),
-                  FadeIn(hs[0]), FadeIn(hl[0]), Write(eq), run_time=1.1)
-        for t in range(3):
-            step = [FadeIn(cells[t]),
-                    GrowArrow(arr(hs[t].get_right(), cells[t][0].get_left(), C_HIST, sw=2.2)),
-                    GrowArrow(arr(xs[t][0].get_top(), cells[t][0].get_bottom(), C_PAST, sw=2.2))]
-            if t:
-                step.append(FadeIn(xs[t], shift=UP * 0.2))
-            self.play(*step, run_time=0.6)
-            self.play(GrowArrow(arr(cells[t][0].get_right(), hs[t + 1].get_left(), C_HIST, sw=2.2)),
-                      TransformFromCopy(hs[t], hs[t + 1]), FadeIn(hl[t + 1]), run_time=0.7)
-        self.play(Create(box), FadeIn(hlab), run_time=0.6)
-        self.wait(1.2)
-        self.clear_stage(keep=self._map_parts)
-
-    # ============================================================ 4. race
-    def act4_race(self):
-        self.set_act(4, "race", C_RACE)
-        self.focus_map(2)
-        self.cap("Seven columns describe the race, not the horse.", C_RACE)
-        names = ["`course`", "`distance`", "`surface`", "`weather`",
-                 "`track_condition`", "`race_class`", "`n_runners`"]
-        block, col, arrows, labels = self.labelled_column(
-            vs(5, 7), C_RACE, names, "7 race columns", cell=0.28)
-        fit_beside_map(block)
-        self.play(TransformFromCopy(self._map_blocks[2], col), FadeIn(block[0]), run_time=1.1)
-        self.play(LaggedStart(*[AnimationGroup(GrowArrow(a), FadeIn(f))
-                                for a, f in zip(arrows, labels)], lag_ratio=0.12), run_time=1.4)
-        self.wait(0.9)
-
-        self.cap("Shared by the field, so every horse gets the same copy.",
-                 C_RACE)
-        stacks = VGroup()
-        for i in range(4):
-            a = vvec(vs(2 + i, 4), C_AGG, cell=0.18)
-            h = vvec(vs(16 + i, 4), C_HIST, cell=0.18)
-            r = vvec(vs(5, 7), C_RACE, cell=0.18)      # 4 頭とも同じ値 = 共有されている
-            s = VGroup(a, h, r).arrange(DOWN, buff=0.05)
-            lab = jt(f"Horse {i + 1}", T_MICRO, C_DIM).next_to(s, DOWN, buff=0.16)
-            stacks.add(VGroup(s, lab))
-        stacks.arrange(RIGHT, buff=0.7)
-        src = col.copy().next_to(stacks, LEFT, buff=1.3)
-        fans = VGroup(*[arr(src.get_right(), s[0][2].get_left(), C_RACE, sw=1.8, buff=0.15)
-                        for s in stacks])
-        fit_beside_map(VGroup(src, fans, stacks))
-        self.play(ReplacementTransform(col, src), FadeOut(arrows), FadeOut(labels),
-                  FadeOut(block[0]), run_time=0.9)
-        self.play(LaggedStart(*[AnimationGroup(GrowArrow(f), FadeIn(s))
-                                for f, s in zip(fans, stacks)], lag_ratio=0.2), run_time=1.5)
-        self.wait(1.2)
-        # 地図は残して次の幕へ引き継ぐ。ここで消すと幕 5 で再表示が必要になる
-        self.clear_stage(keep=self._map_parts)
-    # ============================================================ 5. the pipeline
-    def act5_pipeline(self):
-        """Where the ability vectors go -- shown before the acts that open the stages.
-
-        幕 1-4 と同じ「全体を先に、部品を後で」の構成を後半でも採用する。これが無いと、
-        エンコーダの説明が終わった直後に attention とスコアの説明が唐突に始まる。
-
-        エンコーダは紫のベクトルの出どころを示すだけなので、渡し終えたら画面から消す。
-        残す図は「集合の中で読み合う」「値段が横から合流する」「確率が出る」の三つ。
-        """
-        self.set_act(5, "the pipeline", C_DIM)
-        self.cap("Every horse now has one. This is where they go.", C_ABILITY)
-
-        # --- 最終的な配置 (エンコーダは含まない) -----------------------------
-        a_rows = VGroup(*[hvec(vs(30 + i, 4), C_ABILITY, cell=0.20) for i in range(4)])
-        a_rows.arrange(DOWN, buff=0.24)
-        horse_lbls = VGroup(*[jt(f"Horse {i + 1}", T_MICRO, C_DIM).next_to(a_rows[i], LEFT,
-                                                                          buff=0.26)
-                              for i in range(4)])
-        attn = VGroup(horse_lbls, a_rows)
-
-        merged = VGroup()
-        for i in range(4):
-            merged.add(VGroup(hvec(vs(60 + i, 4), C_ABILITY, cell=0.20),
-                              hvec(vs(9 + i, 2), C_ODDS, cell=0.20)).arrange(RIGHT, buff=0.22))
-        merged.arrange(DOWN, buff=0.24)
-        odds_brace = Brace(VGroup(*[m[1] for m in merged]), DOWN, buff=0.16, color=C_ODDS)
-        odds_lbl = jt("the odds, one price per horse", T_NOTE, C_ODDS)
-        odds_lbl.next_to(odds_brace, DOWN, buff=0.14)
-
-        h_mlp = nlayer(3, C_SCORE, 0.0, span=0.46, size=0.20)
-        s_col = VGroup(*[valdot(v, C_SCORE, 0.26) for v in [0.9, 0.35, 0.6, 0.2]])
-        s_col.arrange(DOWN, buff=0.24)
-
-        bars = VGroup()
-        for vals, color, name in [([0.46, 0.14, 0.28, 0.12], C_SCORE, "win"),
-                                  ([0.83, 0.42, 0.66, 0.38], C_V, "place"),
-                                  ([0.09, 0.05, 0.02], C_ODDS, "combos")]:
-            # 券種ごとに、その券種の最大値で正規化する。連系は絶対値が小さく、共通の
-            # 目盛りだと 3 本とも線のように潰れる (実際の値は幕 7 で表示する)
-            top = max(vals)
-            group = VGroup(*[Rectangle(width=0.16, height=0.62 * v / top, stroke_width=0,
-                                       fill_color=color, fill_opacity=0.85) for v in vals])
-            group.arrange(RIGHT, buff=0.07, aligned_edge=DOWN)
-            bars.add(VGroup(group, jt(name, T_MICRO, color).next_to(group, DOWN, buff=0.10)))
-        bars.arrange(DOWN, buff=0.30, aligned_edge=LEFT)
-
-        row = VGroup(attn, merged, h_mlp, s_col, bars).arrange(RIGHT, buff=1.15)
-        # 前後に並ぶのは同じ 4 頭。1 頭分の束のみ明るくし、その馬の新しい
-        # ベクトルが 4 頭すべてから計算されることを示す (詳細は幕 6 で説明する)
-        cross = VGroup()
-        for i in range(4):
-            for j in range(4):
-                cross.add(Line(a_rows[j].get_right(), merged[i][0].get_left(),
-                               stroke_color=C_Q, stroke_width=1.6 if i == 0 else 1.0,
-                               stroke_opacity=0.65 if i == 0 else 0.14))
-        odds_brace.next_to(VGroup(*[m[1] for m in merged]), DOWN, buff=0.16)
-        odds_lbl.next_to(odds_brace, DOWN, buff=0.14)
-        w_head = VGroup(edges(VGroup(*[m[1] for m in merged]), h_mlp), edges(h_mlp, s_col))
-        w_out = VGroup(*[arr(s_col[i].get_right(), bars.get_left(), C_DIM, sw=1.4, buff=0.14)
-                         for i in range(4)])
-        names = VGroup(jt("set transformer", T_NOTE, C_Q, caps=True),
-                       jt("scoring head", T_NOTE, C_SCORE, caps=True))
-        body = VGroup(attn, cross, merged, odds_brace, odds_lbl, w_head, h_mlp, s_col,
-                      w_out, bars)
-        names[0].next_to(attn, UP, buff=0.34)
-        names[1].next_to(VGroup(h_mlp, s_col), UP, buff=0.34)
-        note = jt("four rows = four horses in the race", T_NOTE, C_DIM)
-        note.next_to(body, DOWN, buff=0.30)
-        fit(VGroup(body, names, note))
-
-        # --- 差し込み図を展開して 4 行を渡し、エンコーダを画面から消す -------
-        panel, head_lbl = self._map_frame
-        col, h1, h2 = self._map_parts[0], self._map_parts[1], self._map_parts[2]
-        wires, ability = self._map_parts[3:6], self._map_parts[6]
-        parts = [col, h1, h2, ability, *wires]
-        # エンコーダの表示中は横幅をすべて使用する (渡し終えたら画面から消えるため)。
-        # 4 行の最終位置は控えておき、エンコーダを消すと同時にそこへ戻す
-        final_center, final_h = attn.get_center().copy(), attn.height
-        # 地図は減光したままなので、複製ではなく新しく組んだ図へ変形する (幕 1 の明るさに戻る)
-        t_col = VGroup(vvec(vs(2, 4), C_AGG, cell=0.30), vvec(vs(16, 4), C_HIST, cell=0.30),
-                       vvec(vs(5, 3), C_RACE, cell=0.30)).arrange(DOWN, buff=0.07)
-        t_h1, t_h2 = nlayer(5, WHITE, 0.0, span=1.20), nlayer(5, WHITE, 0.0, span=1.20)
-        t_ab = vvec(vs(30, 4), C_ABILITY, cell=0.32)
-        VGroup(t_col, t_h1, t_h2, t_ab).arrange(RIGHT, buff=0.75)
-        t_cells = VGroup(*[c for block in t_col for c in block])
-        enc = VGroup(t_col, t_h1, t_h2, t_ab,
-                     edges(t_cells, t_h1, faint=True), edges(t_h1, t_h2, faint=True),
-                     edges(t_h2, t_ab, faint=True))
-        # 見出しは下に配置する。上だと左上の幕見出しの 2 行目に見える
-        enc_lbl = jt("ability encoder", T_NOTE, C_ABILITY, caps=True)
-        enc_block = VGroup(enc, enc_lbl).arrange(DOWN, buff=0.30)
-        fit(VGroup(enc_block, attn).arrange(RIGHT, buff=1.1))
-        back = final_h / attn.height
-        # 幕 4 から地図がそのまま残っている。枠のみ外して定位置へ移動する
-        self.play(FadeOut(panel), FadeOut(head_lbl), FadeOut(self._map_box), FadeIn(enc_lbl),
-                  *[Transform(o, t) for o, t in zip(parts, enc)], run_time=1.1)
-
-        # エンコーダが出力した列を横に倒して 1 頭目にする。2 頭目以降は同じ
-        # エンコーダをもう一度実行した結果として順に表示する。
-        # 列につながっていた結線も一緒に消す。残すと宙に伸びた線だけが並び、
-        # どれが馬でどれが配線なのか読み取れなくなる
-        self.play(Transform(ability, a_rows[0], path_arc=-PI / 2),
-                  FadeOut(wires[2]), FadeIn(horse_lbls[0]), run_time=1.2)
-        self.play(LaggedStart(*[AnimationGroup(
-            Indicate(VGroup(col, h1, h2), color=C_ABILITY, scale_factor=1.06),
-            FadeIn(a_rows[i], shift=RIGHT * 0.25), FadeIn(horse_lbls[i]))
-            for i in range(1, 4)], lag_ratio=0.5), run_time=2.1)
-        self.wait(0.8)
-        self.play(FadeOut(VGroup(col, h1, h2, *wires, enc_lbl), shift=LEFT * 0.3),
-                  VGroup(attn, ability).animate.scale(back).move_to(final_center),
-                  run_time=1.0)
-
-        self.cap("Inside the race, every horse reads every other.", C_Q)
-        self.play(FadeIn(cross), FadeIn(names[0]),
-                  FadeIn(VGroup(*[m[0] for m in merged])), run_time=1.2)
-        self.wait(1.0)
-
-        self.cap("Then each horse's own price joins it.", C_ODDS)
-        self.play(FadeIn(VGroup(*[m[1] for m in merged]), shift=LEFT * 0.2),
-                  GrowFromCenter(odds_brace), FadeIn(odds_lbl), run_time=0.9)
-        self.wait(0.9)
-
-        self.cap("Head, score, and every bet type off the same numbers.", C_SCORE)
-        self.play(FadeIn(w_head[0]), FadeIn(h_mlp), FadeIn(names[1]), run_time=0.7)
-        self.play(FadeIn(w_head[1]), FadeIn(s_col), run_time=0.6)
-        self.play(LaggedStart(*[GrowArrow(a) for a in w_out], lag_ratio=0.1),
-                  LaggedStart(*[GrowFromEdge(b[0], DOWN) for b in bars], lag_ratio=0.2),
-                  *[FadeIn(b[1]) for b in bars], FadeIn(note), run_time=1.4)
-        self.wait(1.2)
-
-        self.cap("One horse in, one score out -- and the market touches it once.", C_DIM)
-        flashes = [ShowPassingFlash(w.copy().set_stroke(WHITE, 3), time_width=0.9)
-                   for w in [*cross, *w_head[0], *w_head[1], *w_out]]
-        self.play(LaggedStart(*flashes, lag_ratio=0.03), run_time=2.0)
-        self.wait(0.8)
-
-        self.cap("Those two are what the next two acts open.", C_DIM)
-        self.play(Indicate(VGroup(cross, names[0]), color=C_Q, scale_factor=1.08),
-                  Indicate(VGroup(h_mlp, names[1]), color=C_SCORE, scale_factor=1.08),
+        self.play(FadeIn(stake), FadeIn(stake_t), run_time=0.6)
+        self.play(LaggedStart(*[GrowArrow(f) for f in flow], lag_ratio=0.1),
+                  GrowFromEdge(back, LEFT), GrowFromEdge(cut, LEFT), run_time=0.9)
+        self.play(FadeIn(back_t), FadeIn(cut_t), run_time=0.5)
+        # 控除の分だけを持ち去り、払い戻されない分だと形で示す
+        self.play(VGroup(cut, cut_t).animate.shift(RIGHT * 0.6 + DOWN * 0.5).set_opacity(0.45),
                   run_time=0.9)
-        self.wait(0.9)
-        # ability の列は次の幕にそのまま引き継ぐ (幕をまたいでも同じものだと分かる)
-        carried = self.carry(a_rows)
-        self.clear_stage(keep=[carried])
-        self._carry_ability = carried
-    # ============================================================ 6. attention
-    def act6_attention(self):
-        n = 4
-        ys = [1.7, 0.55, -0.6, -1.75]
-        scores = [2.40, 0.76, 1.16, 0.35]
-        weights = [0.62, 0.12, 0.18, 0.08]
-
-        self.set_act(6, "attention", C_Q)
-        self.cap("Fast is relative, so each horse reads the others.",
-                 C_ABILITY)
-        A = VGroup(*[hvec(vs(30 + i, 6), C_ABILITY, cell=0.20).move_to([-4.6, ys[i], 0])
-                     for i in range(n)])
-        names = VGroup(*[jt(f"Horse {i + 1}", T_LABEL, C_DIM).next_to(A[i], LEFT, buff=0.35)
-                         for i in range(n)])
-        fit(VGroup(A, names))
-        self.play(ReplacementTransform(self._carry_ability, A),
-                  LaggedStart(*[FadeIn(nm, shift=RIGHT * 0.2) for nm in names],
-                              lag_ratio=0.15), run_time=1.3)
-        self.wait(0.7)
-
-        # 1 頭分のみ q,k,v を意味つきで表示する。4 頭分を一度に表示すると、
-        # 12 個の小さなベクトルが同時に現れ、何を見ればよいか分からなくなる
-        self.cap("One matrix W turns an ability into three vectors.", C_K)
-        a1 = A[0].copy()
-        a1_lbl = jt("Horse 1", T_LABEL, C_DIM).next_to(a1, LEFT, buff=0.35)
-        w_box = opbox("W", C_DIM, 0.62).next_to(a1, RIGHT, buff=0.7)
-        a_to_w = arr(a1.get_right(), w_box.get_left(), C_DIM, sw=2.0)
-        trio = VGroup()
-        for nm, col, meaning in [("q_1", C_Q, "what it is looking for"),
-                                 ("k_1", C_K, "what it offers"),
-                                 ("v_1", C_V, "what it would contribute")]:
-            vec = hvec(vs(40 + len(trio), 5), col, cell=0.20)
-            lab = mt(nm, col, 0.5).next_to(vec, LEFT, buff=0.18)
-            mean = jt(meaning, T_LABEL, col).next_to(vec, RIGHT, buff=0.35)
-            trio.add(VGroup(lab, vec, mean))
-        trio.arrange(DOWN, buff=0.34, aligned_edge=LEFT).next_to(w_box, RIGHT, buff=0.8)
-        w_to_t = VGroup(*[arr(w_box.get_right(), t[0].get_left(), C_DIM, sw=1.6) for t in trio])
-        # 表示済みの A ごと fit し直すと図が飛ぶため、1 頭のみの構図を別に組んで変形する
-        fit(VGroup(a1_lbl, a1, a_to_w, w_box, trio, w_to_t))
-        self.play(ReplacementTransform(A[0], a1), ReplacementTransform(names[0], a1_lbl),
-                  FadeOut(VGroup(*[VGroup(A[i], names[i]) for i in range(1, n)])), run_time=0.9)
-        self.play(GrowArrow(a_to_w), FadeIn(w_box), run_time=0.6)
-        self.play(LaggedStart(*[AnimationGroup(GrowArrow(w_to_t[i]), FadeIn(trio[i]))
-                                for i in range(3)], lag_ratio=0.3), run_time=1.6)
-        self.wait(1.6)
-        self.clear_stage()
-
-        # 「照合 → 数字 → softmax → 重み」を数値で示す。矢印の太さだけで
-        # 重みを表すと、何が計算されたのか読み取れない
-        self.cap("Match horse 1's query against every key: one number each.", C_Q)
-        q = VGroup(mt("q_1", C_Q, 0.55), hvec(vs(40, 5), C_Q, cell=0.20)).arrange(RIGHT, buff=0.18)
-        q.move_to([-5.0, 0.0, 0])
-        krows, dots, nums = VGroup(), VGroup(), VGroup()
-        for i in range(n):
-            k = VGroup(mt(f"k_{i + 1}", C_K, 0.5), hvec(vs(45 + i, 5), C_K, cell=0.18))
-            k.arrange(RIGHT, buff=0.16).move_to([-1.9, ys[i], 0])
-            krows.add(k)
-            dots.add(arr(q.get_right(), k.get_left(), C_DIM, sw=1.8, buff=0.15))
-            nums.add(jt(f"{scores[i]:.2f}", T_HEAD, WHITE).next_to(k, RIGHT, buff=0.5))
-        dot_lbl = mt(r"q_1\cdot k_j", C_DIM, 0.55).next_to(VGroup(*nums), UP, buff=0.45)
-        fit(VGroup(q, krows, dots, nums, dot_lbl))
-        self.play(FadeIn(q), LaggedStart(*[FadeIn(k) for k in krows], lag_ratio=0.1), run_time=0.9)
-        self.play(FadeIn(dot_lbl),
-                  LaggedStart(*[AnimationGroup(GrowArrow(d), FadeIn(v))
-                                for d, v in zip(dots, nums)], lag_ratio=0.18), run_time=1.6)
-        self.wait(1.2)
-
-        self.cap("Softmax turns them into weights that sum to one.", C_SCORE)
-        sm = chip("softmax", C_SCORE, T_LABEL).next_to(VGroup(*nums), RIGHT, buff=0.7)
-        wnums = VGroup(*[jt(f"{w:.2f}", T_HEAD, C_SCORE).next_to(sm, RIGHT, buff=0.7)
-                         .set_y(nums[i].get_y()) for i, w in enumerate(weights)])
-        extra = VGroup(sm, wnums)
-        shown = VGroup(q, krows, dots, nums, dot_lbl)
-        # softmax 側が増えたぶん右に伸びるため、その場で中央へ寄せ直す
-        dx = CONTENT_C[0] - VGroup(shown, extra).get_center()[0]
-        extra.shift(RIGHT * dx)
-        self.play(shown.animate.shift(RIGHT * dx), run_time=0.6)
-        sm_arrows = VGroup(*[arr(nums[i].get_right(), wnums[i].get_left(), C_DIM, sw=1.4, buff=0.25)
-                             for i in range(n)])
-        self.play(FadeIn(sm), run_time=0.4)
-        self.play(LaggedStart(*[AnimationGroup(GrowArrow(sm_arrows[i]),
-                                               TransformFromCopy(nums[i], wnums[i]))
-                                for i in range(n)], lag_ratio=0.15), run_time=1.4)
-        self.wait(1.4)
-        self.clear_stage()
-
-        self.cap("Its new vector is the Values, mixed in those proportions.",
-                 C_V)
-        # 係数つきの和は 1 本の数式で表示する。v をセル列で描くと、項が 4 つ並んだ時点で
-        # 横に広がりすぎ、fit() が全体を縮小して読めなくなる
-        rhs = mt(r" + ".join(rf"{weights[i]:.2f}\,v_{{{i + 1}}}" for i in range(n)), WHITE, 0.85)
-        out = hvec(vs(60, 6), C_ABILITY, cell=0.26)
-        out_lbl = mt("a_1'", C_ABILITY, 0.7).next_to(out, LEFT, buff=0.2)
-        eq = mt("=", WHITE, 0.8)
-        line = VGroup(VGroup(out_lbl, out), eq, rhs).arrange(RIGHT, buff=0.45)
-        note = jt("the horses it attends to are the ones that shape its vector",
-                  18, C_DIM).next_to(line, DOWN, buff=0.55)
-        fit(VGroup(line, note))
-        self.play(Write(rhs), run_time=1.1)
-        self.play(FadeIn(eq), FadeIn(out_lbl), FadeIn(out, scale=1.1), run_time=0.7)
-        self.play(FadeIn(note, shift=UP * 0.12), run_time=0.5)
-        self.wait(1.5)
-        self.clear_stage()
-
-        self.cap("Every horse at once: the attention matrix.",
-                 C_SCORE)
-        atts = [weights,
-                [0.14, 0.60, 0.16, 0.10],
-                [0.20, 0.14, 0.52, 0.14],
-                [0.10, 0.12, 0.16, 0.62]]
-        csz = 0.78
-        grid, cellnums = VGroup(), VGroup()
-        for i in range(n):
-            for j in range(n):
-                sq = Square(csz, stroke_width=1.1, stroke_color=C_SCORE,
-                            fill_color=C_SCORE, fill_opacity=0.08 + 0.85 * atts[i][j])
-                sq.move_to([-csz * 1.5 + j * csz, 1.0 - i * csz, 0])
-                grid.add(sq)
-                if i == 0:
-                    # 薄いセルの上では暗い字が読みにくいため、塗りの濃さで字色を変える
-                    ink = BG if atts[i][j] > 0.35 else WHITE
-                    cellnums.add(jt(f"{atts[i][j]:.2f}", T_NOTE, ink, weight=BOLD).move_to(sq))
-        rlab = VGroup(*[mt(f"i={i + 1}", WHITE, 0.42).next_to(grid[i * n], LEFT, buff=0.14)
-                        for i in range(n)])
-        clab = VGroup(*[mt(f"j={j + 1}", WHITE, 0.42).next_to(grid[j], UP, buff=0.10)
-                        for j in range(n)])
-        row1 = SurroundingRectangle(VGroup(*grid[0:n]), color=C_Q, buff=0.04, corner_radius=0.04)
-        row1_l = jt("the weights we just computed", T_LABEL, C_Q)
-        att_eq = mt(r"\mathrm{Attention}(Q,K,V)=\mathrm{softmax}"
-                    r"\!\left(\tfrac{QK^\top}{\sqrt d}\right)V", WHITE, 0.68)
-        mask = VGroup(
-            jt("4 heads, 2 layers; padded slots are masked out", T_LABEL, C_DIM),
-            jt("an 8-horse race and an 18-horse race run through the same weights",
-               17, C_DIM),
-        ).arrange(DOWN, buff=0.16)
-        # 式と注記は行列の下ではなく横に配置する。下に積むと縦に伸び、fit が行列
-        # そのものを縮小してしまう
-        core = VGroup(grid, cellnums, rlab, clab, row1)
-        row1_l.next_to(VGroup(grid, clab), UP, buff=0.26)
-        side = VGroup(att_eq, mask).arrange(DOWN, buff=0.40)
-        fit(VGroup(VGroup(row1_l, core), side).arrange(RIGHT, buff=0.9))
-        self.play(LaggedStart(*[GrowFromCenter(c) for c in grid], lag_ratio=0.03),
-                  FadeIn(rlab), FadeIn(clab), run_time=1.2)
-        self.play(Create(row1), FadeIn(cellnums), FadeIn(row1_l), run_time=0.9)
-        self.wait(1.0)
-        self.play(Write(att_eq), FadeIn(mask, shift=UP * 0.12), run_time=1.0)
-        self.wait(1.4)
-        self.clear_stage()
-
-    # ============================================================ 7. the price
-    def act7_price(self):
-        self.set_act(7, "the price", C_ODDS)
-        self.cap("Only at the very end does the market get a vote.", C_ODDS)
-        n = 4
-        svals = [0.9, 0.35, 0.6, 0.2]
-        rows = VGroup()
-        for i in range(n):
-            abl = hvec(vs(30 + i, 8), C_ABILITY, cell=0.24)
-            plus = mt(r"\oplus", WHITE, 0.62)
-            odds = hvec(vs(9 + i, 2), C_ODDS, cell=0.24)
-            head = chip("head MLP", C_SCORE, T_LABEL)
-            a1 = mt(r"\rightarrow", WHITE, 0.7)
-            sc = valdot(svals[i], C_SCORE, 0.52)
-            slb = mt(f"s_{i + 1}", WHITE, 0.5).next_to(sc, RIGHT, buff=0.12)
-            rows.add(VGroup(abl, plus, odds, head, a1, VGroup(sc, slb)).arrange(RIGHT, buff=0.32))
-        rows.arrange(DOWN, buff=0.40)
-        hdr = VGroup(
-            jt("ability", T_LABEL, C_ABILITY).next_to(rows[0][0], UP, buff=0.30),
-            jt("odds", T_LABEL, C_ODDS).next_to(rows[0][2], UP, buff=0.30),
-            jt("score", T_LABEL, C_SCORE).next_to(rows[0][5], UP, buff=0.30),
-        )
-        eq = mt(r"s_i=\mathrm{MLP}\big(\mathrm{LN}(a_i')\ \oplus\ \mathrm{odds}_i\big)", WHITE, 0.66)
-        eq.next_to(rows, DOWN, buff=0.45)
-        fit(VGroup(hdr, rows, eq))
-        self.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.2) for r in rows], lag_ratio=0.15),
-                  FadeIn(hdr), run_time=1.3)
-        self.play(Write(eq), run_time=0.9)
-        self.cap("That split -- ability from price -- is the whole architecture.",
-                 C_ABILITY)
-        self.wait(1.2)
-        carried = self.carry(VGroup(*[rows[i][5] for i in range(n)]))
-        self.clear_stage(keep=[carried])
-
-        self.cap("One set of scores, one temperature, every bet type.",
-                 C_SCORE)
-        col = VGroup()
-        for i, v in enumerate(svals):
-            sc = valdot(v, C_SCORE, 0.52)
-            lb = mt(f"s_{i + 1}", WHITE, 0.5).next_to(sc, RIGHT, buff=0.12)
-            col.add(VGroup(sc, lb))
-        col.arrange(DOWN, buff=0.26).move_to([-5.6, 0.1, 0])
-        tbox = chip("divide by T", C_Q, T_LABEL).move_to([-3.5, 0.1, 0])
-        tarr = arr(col.get_right(), tbox.get_left(), C_Q, sw=2.4)
-        win_lbl = mt(r"\mathrm{softmax}(s_i/T)", C_SCORE, 0.55)
-        pl_lbl = mt(r"\mathrm{Plackett\!-\!Luce}(s/T)", C_V, 0.55)
-        cmb_lbl = mt(r"P_{\mathrm{PL}}(\text{combination})", C_ODDS, 0.55)
-        win_bars = probbars([0.46, 0.14, 0.28, 0.12], ["H1", "H2", "H3", "H4"], C_SCORE, hmax=1.15)
-        pl_bars = probbars([0.83, 0.42, 0.66, 0.38], ["H1", "H2", "H3", "H4"], C_V, hmax=1.15)
-        cmb = VGroup(
-            jt("H1-H3   8.1%", T_LABEL, C_ODDS),
-            jt("H1-H2   4.4%", T_LABEL, C_ODDS),
-            jt("H1-H3-H2   1.2%", T_LABEL, C_ODDS),
-        ).arrange(DOWN, buff=0.14, aligned_edge=LEFT)
-        rows2 = VGroup()
-        for lbl, out, name, c in [(win_lbl, win_bars, "win", C_SCORE),
-                                  (pl_lbl, pl_bars, "place, top 3", C_V),
-                                  (cmb_lbl, cmb, "quinella, trio, trifecta", C_ODDS)]:
-            tag = jt(name, T_NOTE, c)
-            body = VGroup(lbl, out).arrange(RIGHT, buff=0.7)
-            tag.next_to(body, UP, buff=0.12).align_to(body, LEFT)
-            rows2.add(VGroup(tag, body))
-        rows2.arrange(DOWN, buff=0.52, aligned_edge=LEFT).next_to(tbox, RIGHT, buff=1.0)
-        fan = VGroup(*[arr(tbox.get_right(), r.get_left(), C_DIM, sw=1.8) for r in rows2])
-        tnote = jt("one T for all of them, fitted by minimising the winner's NLL", T_LABEL, C_Q)
-        stage = VGroup(col, tarr, tbox, fan, rows2)
-        tnote.next_to(stage, DOWN, buff=0.34)
-        fit(VGroup(stage, tnote))
-        self.play(ReplacementTransform(carried, col), run_time=0.9)
-        self.play(GrowArrow(tarr), FadeIn(tbox), run_time=0.6)
-        self.play(LaggedStart(*[AnimationGroup(GrowArrow(a), FadeIn(r))
-                                for a, r in zip(fan, rows2)], lag_ratio=0.3), run_time=1.8)
-        self.play(FadeIn(tnote, shift=UP * 0.12), run_time=0.6)
-        self.wait(1.6)
-        self.clear_stage()
-
-    # ============================================================ 8. training
-    def act8_training(self):
-        """What training does to the machine acts 5-7 just built.
-
-        文章のパネルから始めると、何の説明なのかが最後まで分からない。
-        まず「採点 → 賭ける → 増えたか → 直す」の循環を 1 枚で示し、その後で
-        W の中身・学習を停止する位置・二段階学習の説明に進む。
-        """
-        self.set_act(8, "training", C_SCORE)
-        self.cap("Score the race, bet it, see what the money did, adjust.",
-                 C_SCORE)
-
-        model = chip("the model", C_ABILITY, T_LABEL, caps=True)
-        model_sub = jt("encoder + transformer + head", T_MICRO, C_DIM)
-        scores = VGroup(*[valdot(v, C_SCORE, 0.26) for v in [0.9, 0.35, 0.6, 0.2]])
-        scores.arrange(DOWN, buff=0.10)
-        scores = VGroup(scores, mt("s_i", C_SCORE, 0.45).next_to(scores, DOWN, buff=0.14))
-        bet = chip("bet the race", C_ODDS, T_LABEL, caps=True)
-        bet_sub = jt("at the odds actually paid", T_MICRO, C_ODDS)
-        money = mt("W", WHITE, 1.0)
-        money_sub = jt("what the money did", T_MICRO, C_DIM)
-
-        row = VGroup(model, scores, bet, money).arrange(RIGHT, buff=0.85)
-        model_sub.next_to(model, DOWN, buff=0.16)
-        bet_sub.next_to(bet, DOWN, buff=0.16)
-        money_sub.next_to(money, DOWN, buff=0.20)
-        links = VGroup(*[arr(row[i].get_right(), row[i + 1].get_left(), C_DIM, sw=2.0, buff=0.10)
-                         for i in range(3)])
-        back = CurvedArrow(money.get_bottom() + DOWN * 0.75, model.get_bottom() + DOWN * 0.75,
-                           angle=-TAU / 7, color=C_SCORE, stroke_width=3, tip_length=0.2)
-        back_lbl = jt("adjust every weight in the direction that grew the money", T_LABEL, C_SCORE)
-        back_lbl.next_to(back, DOWN, buff=0.14)
-        fit(VGroup(row, model_sub, bet_sub, money_sub, links, back, back_lbl))
-
-        self.play(FadeIn(model, shift=RIGHT * 0.2), FadeIn(model_sub), run_time=0.7)
-        self.play(GrowArrow(links[0]), FadeIn(scores), run_time=0.6)
-        self.play(GrowArrow(links[1]), FadeIn(bet), FadeIn(bet_sub), run_time=0.7)
-        self.play(GrowArrow(links[2]), FadeIn(money, scale=1.2), FadeIn(money_sub), run_time=0.7)
         self.wait(0.6)
-        self.play(Create(back), FadeIn(back_lbl), run_time=1.0)
-        self.wait(1.4)
-
-        # W のみ残して上へ移動し、その中身の説明に進む
-        self.cap("So everything turns on how W is defined.", C_ODDS)
-        keep = VGroup(money, money_sub)
-        self.play(FadeOut(VGroup(row[0], row[1], row[2], model_sub, bet_sub, links, back,
-                                 back_lbl), shift=LEFT * 0.18),
-                  keep.animate.move_to([0.0, 1.85, 0]).scale(0.9), run_time=0.9)
-        eq1 = mt(r"W \;=\; 1 + c\,\big(p_{\text{winner}}\cdot o_{\text{winner}} - 1\big)", WHITE, 0.82)
-        eq2 = mt(r"\mathcal{L} \;=\; -\,\mathbb{E}\big[\log W\big]", WHITE, 0.82)
-        n1 = jt("o = the odds actually paid, not a feature", T_LABEL, C_ODDS)
-        n2 = VGroup(jt("c = 0.25 keeps the odds inside the gradient", T_NOTE, C_DIM),
-                    jt("at c = 1 it collapses into plain cross-entropy", T_NOTE, C_DIM))
-        n2.arrange(DOWN, buff=0.14)
-        block = VGroup(eq1, n1, eq2, n2).arrange(DOWN, buff=0.30)
-        block.next_to(keep, DOWN, buff=0.55)
-        fit(VGroup(keep, block), h=CONTENT_H - 0.2)
-        self.play(Write(eq1), FadeIn(n1, shift=UP * 0.1), run_time=1.2)
-        self.play(Write(eq2), FadeIn(n2, shift=UP * 0.1), run_time=1.0)
-        self.wait(1.6)
+        self.cap("So betting on favourites still loses over time.", C_SCORE)
         self.clear_stage()
 
-        self.cap("The model that gets kept is the one that pays.",
-                 C_SCORE)
-        ax_x = Line([-3.4, -1.35, 0], [3.6, -1.35, 0], stroke_color=C_DIM, stroke_width=2)
-        ax_y = Line([-3.4, -1.35, 0], [-3.4, 1.45, 0], stroke_color=C_DIM, stroke_width=2)
-        xlab = jt("epochs", T_LABEL, C_DIM).next_to(ax_x, DOWN, buff=0.16)
-        ndcg = curve([(-3.4, -1.1), (-2.0, -0.25), (-0.5, 0.35), (1.2, 0.7), (3.4, 0.85)], C_MARKET)
-        roi = curve([(-3.4, -1.2), (-2.3, -0.1), (-1.3, 0.95), (0.1, 0.4), (1.6, -0.15),
-                     (3.4, -0.6)], C_SCORE)
-        ndcg_l = jt("ranking accuracy", T_LABEL, C_MARKET).next_to(ndcg.get_end(), RIGHT, buff=0.18)
-        roi_l = jt("validation win ROI", T_LABEL, C_SCORE).next_to(roi.get_end(), RIGHT, buff=0.18)
-        peak = Dot([-1.3, 0.95, 0], color=C_SCORE, radius=0.09)
-        drop = DashedLine([-1.3, 0.95, 0], [-1.3, -1.35, 0], stroke_color=C_SCORE,
-                          stroke_width=2, dash_length=0.1).set_stroke(opacity=0.6)
-        stop_l = jt("early stop here", T_LABEL, C_SCORE).next_to(peak, UP, buff=0.16)
-        plot = VGroup(ax_x, ax_y, xlab, ndcg, roi, ndcg_l, roi_l, peak, drop, stop_l)
-        note = jt("`--monitor valid_tansho_roi`", T_LABEL, C_SCORE).next_to(plot, DOWN, buff=0.34)
-        fit(VGroup(plot, note))
-        self.play(Create(ax_x), Create(ax_y), FadeIn(xlab), run_time=0.5)
-        self.play(Create(ndcg), FadeIn(ndcg_l), run_time=1.0)
-        self.play(Create(roi), FadeIn(roi_l), run_time=1.0)
-        self.play(FadeIn(peak, scale=0.5), Create(drop), FadeIn(stop_l),
-                  FadeIn(note, shift=UP * 0.12), run_time=0.9)
-        self.wait(1.6)
-        self.clear_stage()
+        # --- 期待値の数直線 -------------------------------------------------
+        self.cap("Expected value (EV): the payout per yen staked.", C_SCORE)
+        lo, hi, L = 0.6, 1.4, 10.0
 
-        self.cap("The loop runs twice. Only the second is about money.",
-                 C_ABILITY)
-        s1 = chip("stage 1   plackett-luce", C_V, T_LABEL, caps=True)
-        s2 = chip("stage 2   multi", C_SCORE, T_LABEL, caps=True)
-        s1_sub = VGroup(jt("learn the finishing order", T_LABEL, C_DIM),
-                        jt("a proper scoring rule", T_LABEL, C_DIM)).arrange(DOWN, buff=0.14)
-        s2_sub = VGroup(jt("learn the money", T_LABEL, C_DIM),
-                        jt("`log_growth` + 0.01 `combo_nll`", T_LABEL, C_DIM)).arrange(DOWN, buff=0.14)
-        s1_sub.next_to(s1, DOWN, buff=0.22)
-        s2_sub.next_to(s2, DOWN, buff=0.22)
-        stages = VGroup(VGroup(s1, s1_sub), VGroup(s2, s2_sub)).arrange(RIGHT, buff=1.6)
-        link = arr(stages[0].get_right(), stages[1].get_left(), C_DIM, sw=3.0, buff=0.15)
-        link_lbl = jt("`--init-from`", T_NOTE, C_DIM).next_to(link, UP, buff=0.14)
-        fit(VGroup(stages, link, link_lbl))
-        self.play(FadeIn(stages[0], shift=RIGHT * 0.2), run_time=0.8)
+        def X(v):
+            return -L / 2 + (v - lo) / (hi - lo) * L
+
+        axis = Line([X(lo), 0, 0], [X(hi), 0, 0], stroke_color=C_DIM, stroke_width=2.5)
+        ticks = VGroup()
+        for v in (0.6, 0.8, 1.0, 1.2, 1.4):
+            t = Line([X(v), -0.09, 0], [X(v), 0.09, 0], stroke_color=C_DIM, stroke_width=2)
+            ticks.add(VGroup(t, jt(f"{v:.2f}", T_MICRO, C_DIM).next_to(t, DOWN, buff=0.14)))
+        lose = Rectangle(width=X(1.0) - X(lo), height=0.9, stroke_width=0,
+                         fill_color=C_SCORE, fill_opacity=0.10)
+        lose.move_to([(X(lo) + X(1.0)) / 2, 0, 0])
+        win = Rectangle(width=X(hi) - X(1.0), height=0.9, stroke_width=0,
+                        fill_color=C_V, fill_opacity=0.12)
+        win.move_to([(X(1.0) + X(hi)) / 2, 0, 0])
+        lose_l = jt("loses", T_LABEL, C_SCORE).next_to(lose, DOWN, buff=0.55)
+        win_l = jt("profits", T_LABEL, C_V).next_to(win, DOWN, buff=0.55)
+        be = DashedLine([X(1.0), 0.0, 0], [X(1.0), 1.25, 0], stroke_color=WHITE,
+                        stroke_width=2, dash_length=0.08)
+        be_l = jt("1.00", T_LABEL, WHITE).next_to(be, UP, buff=0.12)
+        dots = VGroup()
+        for name, v in zip(HORSES, EV):
+            c = C_V if v > 1.0 else C_SCORE
+            d = Dot([X(v), 0, 0], radius=0.10, color=c)
+            lb = jt(name, T_LABEL, c).next_to(d, UP, buff=0.14)
+            dots.add(VGroup(d, lb))
+        # 1.20 の意味を、100 円が 120 円になる 2 本の棒で示す
+        k = 0.016
+        b100 = Rectangle(width=0.36, height=100 * k, stroke_width=0, fill_color=C_DIM,
+                         fill_opacity=0.6)
+        b120 = Rectangle(width=0.36, height=120 * k, stroke_width=0, fill_color=C_V,
+                         fill_opacity=0.85)
+        pair = VGroup(b100, b120).arrange(RIGHT, buff=0.2, aligned_edge=DOWN)
+        pair_l = VGroup(jt("100", T_MICRO, C_DIM).next_to(b100, UP, buff=0.08),
+                        jt("120", T_MICRO, C_V).next_to(b120, UP, buff=0.08))
+        bars = VGroup(pair, pair_l)
+        illus = jt("illustrative", T_MICRO, C_DIM)
+        body = VGroup(lose, win, axis, ticks, be, be_l, lose_l, win_l, dots)
+        bars.next_to(body, RIGHT, buff=0.7).align_to(axis, DOWN).shift(DOWN * 0.45)
+        illus.next_to(body, DOWN, buff=0.30)
+        fit(VGroup(body, bars, illus))
+
+        self.play(Create(axis), FadeIn(ticks), run_time=0.8)
+        self.play(Create(be), FadeIn(be_l), FadeIn(lose), FadeIn(win),
+                  FadeIn(lose_l), FadeIn(win_l), run_time=0.8)
+        self.wait(0.5)
+        self.cap("Below 1.00 loses money; above 1.00 makes it.", WHITE)
+        self.play(LaggedStart(*[FadeIn(d, scale=0.6) for d in dots], lag_ratio=0.15),
+                  FadeIn(illus), run_time=1.2)
+        self.wait(0.5)
+        self.cap("Edge buys only horses with EV above 1.00.", C_V)
+        others = VGroup(*[dots[i] for i in (0, 1, 3, 4)])
+        self.play(Indicate(dots[2], color=C_V, scale_factor=1.4),
+                  others.animate.set_opacity(0.35), run_time=0.9)
+        self.play(GrowFromEdge(b100, DOWN), FadeIn(pair_l[0]), run_time=0.6)
+        self.play(TransformFromCopy(b100, b120), FadeIn(pair_l[1]), run_time=0.8)
         self.wait(1.0)
-        self.play(GrowArrow(link), FadeIn(link_lbl), FadeIn(stages[1], shift=RIGHT * 0.2),
+        self.clear_stage()
+
+    # ============================================================ 2. inputs
+    def act2_inputs(self):
+        """The 186 variables as squares coloured by kind, then what "jockey" means."""
+        self.set_act(2, "inputs", C_AGG)
+        self.cap("186 inputs in two stages: 144, then 42.", C_AGG)
+
+        # docs/ai-model.md の分類表を 5 種類にまとめた数。1 段目: 馬 (過去の成績・適性・血統・
+        # 調教・馬の状態・脚質・評価の履歴) 98、人 (騎手・厩舎・馬主・生産者) 24、レース 14、
+        # オッズ 3、JRA-VAN の予想 5。2 段目: オッズの推移・売上・オッズ 40、レース 2
+        kinds = {"horse": C_AGG, "people": C_PEOPLE, "race": C_RACE, "odds": C_ODDS,
+                 "JRA-VAN picks": C_HIST}
+        s1 = [("horse", 98), ("people", 24), ("race", 14), ("odds", 3), ("JRA-VAN picks", 5)]
+        s2 = [("odds", 40), ("race", 2)]
+
+        def grid(spec, cols):
+            cells = VGroup()
+            for kind, n in spec:
+                for _ in range(n):
+                    cells.add(Square(0.22, stroke_width=0, fill_color=kinds[kind],
+                                     fill_opacity=0.85))
+            cells.arrange_in_grid(cols=cols, buff=0.06)
+            return cells
+
+        g1 = grid(s1, 12)
+        g2 = grid(s2, 6)
+        h1 = jt("stage 1 -- 144", T_HEAD, C_AGG)
+        h2 = jt("stage 2 -- 42", T_HEAD, C_ODDS)
+        p1 = VGroup(h1, g1).arrange(DOWN, buff=0.3)
+        p2 = VGroup(h2, g2).arrange(DOWN, buff=0.3)
+        panels = VGroup(p1, p2).arrange(RIGHT, buff=1.4, aligned_edge=UP)
+        legend = VGroup(*[VGroup(Square(0.2, stroke_width=0, fill_color=c, fill_opacity=0.85),
+                                 jt(k, T_NOTE, C_DIM)).arrange(RIGHT, buff=0.12)
+                          for k, c in kinds.items()]).arrange(RIGHT, buff=0.45)
+        legend.next_to(panels, DOWN, buff=0.45)
+        fit(VGroup(panels, legend))
+
+        self.play(FadeIn(h1), FadeIn(legend), run_time=0.6)
+        # 種類ごとに順にマスが埋まる
+        i = 0
+        for kind, n in s1:
+            self.play(LaggedStart(*[FadeIn(c, scale=0.5) for c in g1[i:i + n]],
+                                  lag_ratio=0.6 / max(n, 1)), run_time=0.5 + n * 0.008)
+            i += n
+        self.wait(0.5)
+        self.cap("Stage 2 adds how the odds and sales moved.", C_ODDS)
+        self.play(FadeIn(h2), LaggedStart(*[FadeIn(c, scale=0.5) for c in g2],
+                                          lag_ratio=0.02), run_time=1.0)
+        self.wait(1.2)
+        self.clear_stage()
+
+        # --- 騎手の特徴量 = 結果 − オッズの確率 ------------------------------
+        self.cap("Jockeys are rated against the odds, not by win rate.", C_PEOPLE)
+        res = [1, 0, 0, 1, 0]
+        imp = [0.30, 0.10, 0.20, 0.45, 0.05]
+        xs = [-3.6, -1.6, 0.6, 3.0]
+        diff_h = VGroup(jt("won", T_LABEL, C_PEOPLE), mt("-", C_PEOPLE, 0.55),
+                        jt("odds", T_LABEL, C_PEOPLE)).arrange(RIGHT, buff=0.12)
+        heads = VGroup(jt("ride", T_LABEL, C_DIM), jt("won?", T_LABEL, WHITE),
+                       jt("odds said", T_LABEL, C_ODDS), diff_h)
+        for h, x in zip(heads, xs):
+            h.move_to([x, 1.3, 0])
+        rows = VGroup()
+        for i, (r, p) in enumerate(zip(res, imp)):
+            y = 0.75 - i * 0.48
+            d = r - p
+            cells = VGroup(jt(f"{i + 1}", T_LABEL, C_DIM).move_to([xs[0], y, 0]),
+                           jt(str(r), T_LABEL, WHITE).move_to([xs[1], y, 0]),
+                           jt(f"{p:.2f}", T_LABEL, C_ODDS).move_to([xs[2], y, 0]),
+                           jt(f"{d:+.2f}", T_LABEL, C_AGG if d > 0 else C_SCORE)
+                           .move_to([xs[3], y, 0]))
+            rows.add(cells)
+        rule = Line([xs[0] - 0.8, -1.75, 0], [xs[3] + 0.8, -1.75, 0], stroke_color=C_DIM,
+                    stroke_width=1.5)
+        mean = VGroup(jt("average", T_LABEL, C_DIM).move_to([xs[0], -2.15, 0]),
+                      jt("+0.18", T_HEAD, C_AGG, weight=BOLD).move_to([xs[3], -2.15, 0]))
+        illus = jt("illustrative", T_MICRO, C_DIM)
+        table = VGroup(heads, rows, rule, mean)
+        fit(VGroup(table, illus).arrange(DOWN, buff=0.40))
+
+        self.play(FadeIn(heads[:3]), LaggedStart(*[FadeIn(r[:3]) for r in rows], lag_ratio=0.15),
+                  FadeIn(illus), run_time=1.2)
+        self.wait(0.4)
+        self.cap("Each ride: the result minus what the final odds implied.", C_PEOPLE)
+        self.play(FadeIn(heads[3]), run_time=0.5)
+        # 1 行ずつ、結果とオッズから差が出てくる
+        for r in rows:
+            self.play(TransformFromCopy(VGroup(r[1], r[2]), r[3]), run_time=0.45)
+        self.wait(0.4)
+        # 差の値が平均の欄に集まる
+        self.play(Create(rule), FadeIn(mean[0]), run_time=0.5)
+        self.play(TransformFromCopy(VGroup(*[r[3] for r in rows]), mean[1]), run_time=1.0)
+        self.cap("+0.18: the odds have underrated this jockey.", C_AGG)
+        self.play(Indicate(mean[1], color=C_AGG, scale_factor=1.2), run_time=0.8)
+        self.wait(0.8)
+        self.clear_stage()
+
+    # ============================================================ 3. the target
+    def act3_target(self):
+        """What LightGBM is trained on, then why that and not probability x odds."""
+        self.set_act(3, "the target", C_SCORE)
+        self.cap("LightGBM learns log EV directly from past payouts.", C_SCORE)
+        head = mt(r"d=\log\,\mathrm{EV}", C_SCORE, 0.9)
+        eq = MathTex(r"\frac{\text{payout}}{O_{\text{final}}}", r"\;\sim\;",
+                     r"\mathrm{Poisson}\!\left(\frac{\mathrm{EV}}{O_{\text{final}}}\right)",
+                     r"\qquad", r"\mathrm{EV}=e^{d}").scale(0.95)
+        eq[0].set_color(WHITE)
+        eq[2].set_color(C_SCORE)
+        eq[4].set_color(C_SCORE)
+
+        # 確定オッズの行き先: 入力の箱には入らず、重みの箱に入る
+        slot_in = chip("inputs", C_AGG, T_LABEL, width=2.6)
+        slot_w = chip("weight", C_ODDS, T_LABEL, width=2.6)
+        slots = VGroup(slot_in, slot_w).arrange(RIGHT, buff=2.2)
+        token = chip("final odds", C_ODDS, T_LABEL)
+        block = VGroup(head, eq, slots).arrange(DOWN, buff=0.6)
+        # 札は式と箱のあいだに出す。式に重ならないよう、箱を一段下げておく
+        slots.shift(DOWN * 0.7)
+        token.next_to(slot_in, UP, buff=0.3)
+        fit(VGroup(block, token), grow=1.1)
+        no = mt(r"\times", C_SCORE, 1.2).move_to(slot_in)
+        ok = mt(r"\checkmark", C_V, 1.0).next_to(slot_w, RIGHT, buff=0.2)
+
+        self.play(FadeIn(head, shift=UP * 0.1), run_time=0.7)
+        self.play(Write(eq), run_time=1.4)
+        self.wait(0.6)
+        self.cap("Final odds are only a weight -- never an input.", C_ODDS)
+        self.play(FadeIn(slots), FadeIn(token, shift=DOWN * 0.1), run_time=0.7)
+        self.play(token.animate.move_to(slot_in), run_time=0.6)
+        self.play(FadeIn(no, scale=1.4), run_time=0.4)
+        self.play(FadeOut(no), token.animate.next_to(slot_w, UP, buff=0.35), run_time=0.8)
+        self.play(token.animate.move_to(slot_w).set_opacity(0.0), slot_w[0].animate.set_fill(
+            opacity=0.30), FadeIn(ok), run_time=0.7)
+        self.wait(1.0)
+        self.clear_stage()
+
+        # --- なぜ確率 × オッズではないのか -----------------------------------
+        self.cap("Bets use the 6-minute odds; payouts use the final odds.", C_ODDS)
+        x0, x1, x2 = -4.2, 0.6, 4.2
+        line = Arrow([-5.4, 0, 0], [5.6, 0, 0], buff=0, color=C_DIM, stroke_width=2.5,
+                     tip_length=0.18)
+        marks = VGroup()
+        for x, top, bottom, c in [(x0, "6 min", "bet", C_Q),
+                                  (x1, "1 min", "close", C_DIM),
+                                  (x2, "final", "payout", C_ODDS)]:
+            t = Line([x, -0.14, 0], [x, 0.14, 0], stroke_color=c, stroke_width=3)
+            marks.add(VGroup(t, jt(top, T_LABEL, c).next_to(t, DOWN, buff=0.16),
+                             jt(bottom, T_NOTE, C_DIM).next_to(t, DOWN, buff=0.55)))
+        wiggle = VMobject(stroke_color=C_ODDS, stroke_width=2.5)
+        wx = np.linspace(x0, x2, 40)
+        wiggle.set_points_smoothly([np.array([x, 1.15 + 0.18 * np.sin(2.3 * x)
+                                              - 0.05 * (x - x0), 0]) for x in wx])
+        price = Dot(wiggle.get_start(), radius=0.09, color=C_ODDS)
+        old = chip("old: probability x odds", C_MARKET, T_LABEL)
+        new = chip("Edge: EV from payouts", C_SCORE, T_LABEL)
+        boxes = VGroup(old, new).arrange(RIGHT, buff=0.9)
+        tl = VGroup(line, marks, wiggle)
+        boxes.next_to(tl, DOWN, buff=0.6)
+        fit(VGroup(tl, boxes))
+        strike = Line(old.get_left(), old.get_right(), stroke_color=C_SCORE, stroke_width=3)
+
+        self.play(GrowArrow(line), FadeIn(marks[0]), FadeIn(price), run_time=0.8)
+        # オッズは決めた後も動き続ける。点を確定まで動かす
+        self.play(Create(wiggle), MoveAlongPath(price, wiggle), FadeIn(marks[1]),
+                  FadeIn(marks[2]), run_time=2.2, rate_func=linear)
+        self.wait(0.5)
+        self.cap("Payouts already include those late price moves.", C_SCORE)
+        self.play(FadeIn(old, shift=UP * 0.1), run_time=0.6)
+        self.play(Create(strike), old.animate.set_opacity(0.4), run_time=0.6)
+        self.play(FadeIn(new, shift=UP * 0.1), run_time=0.6)
+        self.play(Indicate(new, color=C_SCORE, scale_factor=1.06), run_time=0.8)
+        self.wait(1.0)
+        self.clear_stage()
+
+    # ============================================================ 4. two stages
+    def act4_stages(self):
+        """Boosting shown as trees adding to every horse's EV, twice.
+
+        木を 1 本ずつ足すたびに右の棒が動く。「決定木を 200 本」と数だけ示しても、
+        何が足されているのかは伝わらない。
+        """
+        self.set_act(4, "two stages", C_SCORE)
+        self.cap("Stage 1 starts every horse at one common EV.", C_AGG)
+
+        def row(label, start, start_sub, color, n_icons, count, inputs):
+            name = jt(label, T_HEAD, color)
+            st = mt(start, color, 0.75)
+            st_l = jt(start_sub, T_MICRO, C_DIM)
+            trees = VGroup(*[tree_icon(color, 0.9) for _ in range(n_icons)])
+            trees.arrange(RIGHT, buff=0.34)
+            plus = [mt("+", WHITE, 0.6) for _ in range(n_icons + 1)]
+            more = mt(r"\cdots", WHITE, 0.6)
+            seq = VGroup(st)
+            for p, t in zip(plus, trees):
+                seq.add(p, t)
+            seq.add(plus[-1], more)
+            seq.arrange(RIGHT, buff=0.22)
+            st_l.next_to(st, DOWN, buff=0.20)
+            cnt = jt(count, T_NOTE, color).next_to(VGroup(*trees, more), DOWN, buff=0.20)
+            inp = jt(inputs, T_MICRO, C_DIM).next_to(VGroup(*trees, more), UP, buff=0.18)
+            r = VGroup(name, VGroup(seq, st_l, cnt, inp)).arrange(RIGHT, buff=0.6)
+            return r, seq, st_l, trees, cnt, inp
+
+        r1, seq1, st1, trees1, cnt1, inp1 = row(
+            "stage 1", r"d_0", "common EV", C_AGG, 3, "200 trees", "144 variables")
+        r2, seq2, st2, trees2, cnt2, inp2 = row(
+            "stage 2", r"d_1", "stage-1 EV", C_HIST, 2, "100 trees", "42 variables")
+        rows = VGroup(r1, r2).arrange(DOWN, buff=0.9, aligned_edge=LEFT)
+        link = arr(r1[1][2].get_bottom() + DOWN * 0.05, seq2[0].get_top() + UP * 0.05,
+                   C_HIST, sw=2.0, buff=0.05)
+
+        # --- 右: 3 頭の期待値の棒 -------------------------------------------
+        pick = [0, 2, 4]                      # A, C, E
+        base_y, k = -1.4, 2.2
+
+        def bars(vals):
+            g = VGroup()
+            for j, (i, v) in enumerate(zip(pick, vals)):
+                c = C_V if v > 1.0 else C_SCORE
+                b = Rectangle(width=0.5, height=v * k, stroke_width=0, fill_color=c,
+                              fill_opacity=0.80)
+                b.move_to([j * 0.95, base_y + v * k / 2, 0])
+                t = jt(f"{v:.2f}", T_NOTE, c).next_to(b, UP, buff=0.08)
+                g.add(VGroup(b, t))
+            return g
+
+        steps1 = [[0.80, 0.80, 0.80], [0.82, 0.90, 0.81], [0.83, 0.98, 0.84],
+                  [0.84, 1.04, 0.83], [0.84, 1.08, 0.82]]
+        steps2 = [[0.82, 1.14, 0.79], [0.81, 1.17, 0.77], [0.80, 1.20, 0.76]]
+        bar_g = bars(steps1[0])
+        names = VGroup(*[jt(HORSES[i], T_LABEL, C_DIM).move_to([j * 0.95, base_y - 0.28, 0])
+                         for j, i in enumerate(pick)])
+        floor = Line([-0.45, base_y, 0], [2.35, base_y, 0], stroke_color=C_DIM, stroke_width=1.5)
+        one = DashedLine([-0.45, base_y + k, 0], [2.35, base_y + k, 0], stroke_color=WHITE,
+                         stroke_width=1.5, dash_length=0.07)
+        one_l = jt("1.00", T_MICRO, WHITE).next_to(one, RIGHT, buff=0.10)
+        ev_h = jt("EV (illustrative)", T_NOTE, C_DIM).move_to([0.95, base_y + 1.20 * k + 0.75, 0])
+        right = VGroup(floor, one, one_l, bar_g, names, ev_h)
+        # 途中の棒は組んだときの座標で作り、fit が掛けた倍率と移動をそのまま当てはめる。
+        # 2 点の目印を一緒に動かして、その倍率と移動を読み取る
+        marks = VGroup(Dot(ORIGIN, radius=0.001), Dot(RIGHT, radius=0.001))
+        right.add(marks)
+        right.next_to(rows, RIGHT, buff=0.9)
+        fit(VGroup(rows, link, right))
+        # 組んだ座標 p は、画面上で sc * p + off に移っている
+        sc = np.linalg.norm(marks[1].get_center() - marks[0].get_center())
+        off = marks[0].get_center()
+        right.remove(marks)
+
+        def bars_at(vals):
+            return bars(vals).scale(sc, about_point=ORIGIN).shift(off)
+
+        self.play(FadeIn(r1[0]), FadeIn(seq1[0]), FadeIn(st1), FadeIn(floor), FadeIn(one),
+                  FadeIn(one_l), FadeIn(names), FadeIn(ev_h), FadeIn(bar_g), run_time=0.9)
+        self.wait(0.4)
+        self.cap("Each tree adds a small correction to every horse.", C_AGG)
+        # 1 段目: 木を 1 本足すたびに 3 頭の値が動く
+        for t in range(3):
+            self.play(FadeIn(seq1[1 + 2 * t]), FadeIn(seq1[2 + 2 * t], shift=DOWN * 0.1),
+                      *([FadeIn(inp1)] if t == 0 else []),
+                      Transform(bar_g, bars_at(steps1[t + 1])), run_time=0.8)
+            self.wait(0.2)
+        self.play(FadeIn(seq1[-2]), FadeIn(seq1[-1]), FadeIn(cnt1),
+                  Transform(bar_g, bars_at(steps1[4])), run_time=0.9)
+        self.wait(0.6)
+
+        self.cap("Stage 2 corrects stage 1 by how the odds moved.", C_HIST)
+        self.play(GrowArrow(link), FadeIn(r2[0]), FadeIn(seq2[0]), FadeIn(st2), run_time=0.8)
+        for t in range(2):
+            self.play(FadeIn(seq2[1 + 2 * t]), FadeIn(seq2[2 + 2 * t], shift=DOWN * 0.1),
+                      *([FadeIn(inp2)] if t == 0 else []),
+                      Transform(bar_g, bars_at(steps2[t])), run_time=0.8)
+            self.wait(0.2)
+        self.play(FadeIn(seq2[-2]), FadeIn(seq2[-1]), FadeIn(cnt2),
+                  Transform(bar_g, bars_at(steps2[2])), run_time=0.9)
+        self.play(Indicate(bar_g[1], color=C_V, scale_factor=1.15), run_time=0.8)
+        self.wait(0.6)
+
+        self.cap("Each stage averages two models with different seeds.", C_DIM)
+        tags = VGroup()
+        for r, c in [(r1, C_AGG), (r2, C_HIST)]:
+            tg = jt("x2 seeds", T_NOTE, c)
+            tg.next_to(r[0], DOWN, buff=0.14).align_to(r[0], LEFT)
+            tags.add(tg)
+        self.play(LaggedStart(*[FadeIn(t, shift=UP * 0.1) for t in tags], lag_ratio=0.3),
+                  run_time=0.8)
+        self.wait(0.4)
+        self.cap("Stage 2 learns from stage 1 on years it never saw.", C_HIST)
+        self.play(Indicate(VGroup(link, seq2[0], st2), color=C_HIST, scale_factor=1.1),
+                  run_time=0.8)
+        self.wait(0.8)
+        self.clear_stage()
+
+    # ============================================================ 5. market vs AI
+    def act5_market(self):
+        """Two probabilities per horse from the same 6-minute odds."""
+        self.set_act(5, "market vs ai", C_Q)
+        self.cap("The market's probability comes from the odds alone.", C_MARKET)
+        inv = [1 / o for o in ODDS]
+        market = [v / sum(inv) for v in inv]
+        ai = [e / o for e, o in zip(EV, ODDS)]
+
+        eq_m = VGroup(jt("market", T_LABEL, C_MARKET),
+                      mt(r"p=\frac{1/O}{\sum 1/O}", C_MARKET, 0.62)).arrange(RIGHT, buff=0.25)
+        eq_a = VGroup(jt("AI", T_LABEL, C_Q),
+                      mt(r"p=\frac{\mathrm{EV}}{O}", C_Q, 0.62)).arrange(RIGHT, buff=0.25)
+        eqs = VGroup(eq_m, eq_a).arrange(RIGHT, buff=1.6)
+
+        xs = [-5.0, -3.8, -2.6]
+        heads = VGroup(jt("horse", T_LABEL, C_DIM), jt("odds", T_LABEL, C_ODDS),
+                       jt("EV", T_LABEL, C_SCORE))
+        for h, x in zip(heads, xs):
+            h.move_to([x, 1.2, 0])
+        unit = 9.0
+        rows = VGroup()
+        for i in range(5):
+            y = 0.65 - i * 0.62
+            cells = VGroup(jt(HORSES[i], T_LABEL, WHITE).move_to([xs[0], y, 0]),
+                           jt(f"{ODDS[i]:.1f}", T_LABEL, C_ODDS).move_to([xs[1], y, 0]),
+                           jt(f"{EV[i]:.2f}", T_LABEL, C_SCORE).move_to([xs[2], y, 0]))
+            bm = Rectangle(width=market[i] * unit, height=0.20, stroke_width=0,
+                           fill_color=C_MARKET, fill_opacity=0.85)
+            bm.move_to([-1.7 + market[i] * unit / 2, y + 0.12, 0])
+            ba = Rectangle(width=ai[i] * unit, height=0.20, stroke_width=0,
+                           fill_color=C_Q, fill_opacity=0.85)
+            ba.move_to([-1.7 + ai[i] * unit / 2, y - 0.12, 0])
+            tm = jt(f"{market[i]:.0%}", T_MICRO, C_MARKET).next_to(bm, RIGHT, buff=0.10)
+            ta = jt(f"{ai[i]:.0%}", T_MICRO, C_Q).next_to(ba, RIGHT, buff=0.10)
+            rows.add(VGroup(cells, VGroup(bm, tm), VGroup(ba, ta)))
+        bar_h = VGroup(jt("market", T_LABEL, C_MARKET), jt("AI", T_LABEL, C_Q))
+        bar_h.arrange(RIGHT, buff=0.5).move_to([-1.7, 1.2, 0], aligned_edge=LEFT)
+        axis = Line([-1.7, 0.95, 0], [-1.7, 0.65 - 4 * 0.62 - 0.3, 0], stroke_color=C_DIM,
+                    stroke_width=1.5)
+        table = VGroup(heads, bar_h, axis, rows)
+        box = SurroundingRectangle(rows[2], color=C_V, buff=0.10, corner_radius=0.06)
+        verdict = jt("undervalued", T_LABEL, C_V)
+        illus = jt("illustrative", T_MICRO, C_DIM)
+        eqs.next_to(table, UP, buff=0.45)
+        illus.next_to(table, DOWN, buff=0.25)
+        verdict.next_to(box, RIGHT, buff=0.3)
+        fit(VGroup(eqs, table, box, verdict, illus))
+
+        self.play(FadeIn(heads), LaggedStart(*[FadeIn(r[0]) for r in rows], lag_ratio=0.1),
+                  FadeIn(illus), run_time=1.0)
+        self.play(FadeIn(eq_m), FadeIn(bar_h[0]), Create(axis),
+                  LaggedStart(*[AnimationGroup(GrowFromEdge(r[1][0], LEFT), FadeIn(r[1][1]))
+                                for r in rows], lag_ratio=0.12), run_time=1.4)
+        self.wait(0.6)
+        self.cap("The AI's probability is EV divided by the odds.", C_Q)
+        self.play(FadeIn(eq_a), FadeIn(bar_h[1]),
+                  LaggedStart(*[AnimationGroup(GrowFromEdge(r[2][0], LEFT), FadeIn(r[2][1]))
+                                for r in rows], lag_ratio=0.12), run_time=1.4)
+        self.wait(0.6)
+        self.cap("Where the AI is above the market, the horse is undervalued.", C_V)
+        others = VGroup(*[rows[i] for i in (0, 1, 3, 4)])
+        self.play(Create(box), FadeIn(verdict, shift=LEFT * 0.1),
+                  others.animate.set_opacity(0.35), run_time=0.9)
+        self.wait(1.4)
+        self.clear_stage()
+
+    # ============================================================ 6. the stake
+    def act6_stake(self):
+        """Kelly sizing on the doc's worked example, then the EV each price needs."""
+        self.set_act(6, "the stake", C_V)
+        self.cap("The stake follows the Kelly criterion.", C_V)
+        eq = mt(r"\text{stake}=\text{base}\times\frac{\mathrm{EV}-1}{\text{odds}-1}", WHITE, 0.9)
+        rules = VGroup(chip("base 10,000 yen", C_DIM, T_NOTE),
+                       chip("cap 500 yen", C_DIM, T_NOTE),
+                       chip("100-yen steps", C_DIM, T_NOTE),
+                       chip("under 50 yen: skip", C_DIM, T_NOTE)).arrange(RIGHT, buff=0.3)
+        exs = VGroup()
+        for odds, calc, out, c in [
+                ("odds 5", r"10{,}000\times0.20\div4=500", "500 yen", C_V),
+                ("odds 20", r"10{,}000\times0.20\div19=105", "100 yen", C_V),
+                ("odds 50", r"10{,}000\times0.20\div49=41", "skip", C_SCORE)]:
+            a = jt(odds, T_LABEL, C_ODDS)
+            b = mt(calc, WHITE, 0.6)
+            r = mt(r"\rightarrow", C_DIM, 0.6)
+            o = chip(out, c, T_LABEL, width=2.0)
+            exs.add(VGroup(a, b, r, o))
+        for i, e in enumerate(exs):
+            e[0].move_to([-4.2, -i * 0.62, 0])
+            e[1].move_to([-3.4, -i * 0.62, 0], aligned_edge=LEFT)
+            e[2].move_to([1.0, -i * 0.62, 0])
+            e[3].move_to([2.4, -i * 0.62, 0])
+        block = VGroup(eq, rules, exs).arrange(DOWN, buff=0.55)
+        fit(block)
+        self.play(Write(eq), run_time=1.2)
+        self.wait(0.4)
+        self.cap("Capped at 500 yen and rounded to 100 yen.", C_DIM)
+        self.play(LaggedStart(*[FadeIn(r, shift=UP * 0.1) for r in rules], lag_ratio=0.2),
+                  run_time=1.0)
+        self.wait(0.4)
+        self.cap("One horse at EV 1.20, at three prices.", C_SCORE)
+        for e in exs:
+            self.play(FadeIn(e[0]), Write(e[1]), run_time=0.8)
+            self.play(GrowFromEdge(e[2], LEFT), FadeIn(e[3], shift=LEFT * 0.1), run_time=0.6)
+            self.wait(0.3)
+        self.wait(0.8)
+        self.clear_stage()
+
+        # --- 価格ごとに必要な期待値 -----------------------------------------
+        self.cap("Longer odds need a bigger edge to be bought.", C_V)
+
+        def P(o, e):
+            return np.array([-4.0 + o * 0.15, -1.6 + (e - 1.0) * 10.0, 0])
+
+        ax_x = Line(P(0, 1.0), P(56, 1.0), stroke_color=C_DIM, stroke_width=2)
+        ax_y = Line(P(0, 1.0), P(0, 1.31), stroke_color=C_DIM, stroke_width=2)
+        tx = VGroup(*[jt(str(o), T_MICRO, C_DIM).next_to(P(o, 1.0), DOWN, buff=0.14)
+                      for o in (1, 10, 20, 30, 40, 50)])
+        ty = VGroup(*[jt(f"{e:.2f}", T_MICRO, C_DIM).next_to(P(0, e), LEFT, buff=0.14)
+                      for e in (1.0, 1.1, 1.2, 1.3)])
+        xl = jt("odds", T_LABEL, C_ODDS).next_to(ax_x, DOWN, buff=0.50)
+        yl = jt("EV needed", T_LABEL, C_SCORE).next_to(ax_y, UP, buff=0.18)
+
+        def need(o):
+            return 1.0 + 50.0 * (o - 1.0) / 10000.0
+
+        ln = Line(P(1, need(1)), P(55, need(55)), stroke_color=C_V, stroke_width=3.5)
+        area = Polygon(P(1, need(1)), P(55, need(55)), P(55, 1.31), P(1, 1.31),
+                       stroke_width=0, fill_color=C_V, fill_opacity=0.10)
+        area_l = jt("bought", T_LABEL, C_V).move_to(P(14, 1.24))
+        pts = VGroup()
+        for o, lab in [(5, "1.02"), (20, "1.095"), (50, "1.245")]:
+            d = Dot(P(o, need(o)), radius=0.08, color=WHITE)
+            t = jt(lab, T_NOTE, WHITE).next_to(d, UP if o == 5 else UL, buff=0.14)
+            pts.add(VGroup(d, t))
+        plot = VGroup(area, ax_x, ax_y, tx, ty, xl, yl, ln, area_l, pts)
+        fit(plot)
+        self.play(Create(ax_x), Create(ax_y), FadeIn(tx), FadeIn(ty), FadeIn(xl), FadeIn(yl),
                   run_time=0.9)
-        self.wait(1.8)
+        self.play(Create(ln), FadeIn(area), FadeIn(area_l), run_time=1.2)
+        self.play(LaggedStart(*[FadeIn(p, scale=0.7) for p in pts], lag_ratio=0.4),
+                  run_time=1.6)
+        self.wait(1.4)
+        self.clear_stage()
+
+    # ============================================================ 7. validation
+    def act7_validation(self):
+        """Forward validation as a staircase, then ROI with 95% intervals by period."""
+        self.set_act(7, "validation", C_V)
+        self.cap("Each year is predicted using only earlier years.", C_V)
+
+        def X(y):
+            return -4.6 + (y - 2004) * 0.40
+
+        years = [2009, 2010, 2011, None, 2026]
+        rows = VGroup()
+        for i, y in enumerate(years):
+            yy = 1.0 - i * 0.52
+            if y is None:
+                rows.add(mt(r"\vdots", C_DIM, 0.6).move_to([X(2015), yy, 0]))
+                continue
+            train = Rectangle(width=X(y) - X(2004.6), height=0.30, stroke_width=0,
+                              fill_color=C_DIM, fill_opacity=0.45)
+            train.move_to([(X(2004.6) + X(y)) / 2, yy, 0])
+            test = Rectangle(width=X(y + 1) - X(y), height=0.30, stroke_width=0,
+                             fill_color=C_V, fill_opacity=0.9).move_to([(X(y) + X(y + 1)) / 2,
+                                                                         yy, 0])
+            lab = jt(str(y), T_NOTE, C_V).next_to([X(2004), yy, 0], LEFT, buff=0.3)
+            rows.add(VGroup(train, test, lab))
+        axis = Line([X(2004), -1.45, 0], [X(2027), -1.45, 0], stroke_color=C_DIM,
+                    stroke_width=1.5)
+        ticks = VGroup(*[jt(str(y), T_MICRO, C_DIM).move_to([X(y) + 0.2, -1.72, 0])
+                         for y in (2004, 2009, 2018, 2023, 2026)])
+        legend = VGroup(
+            VGroup(Square(0.2, stroke_width=0, fill_color=C_DIM, fill_opacity=0.45),
+                   jt("trained on", T_NOTE, C_DIM)).arrange(RIGHT, buff=0.15),
+            VGroup(Square(0.2, stroke_width=0, fill_color=C_V, fill_opacity=0.9),
+                   jt("predicted", T_NOTE, C_V)).arrange(RIGHT, buff=0.15),
+        ).arrange(RIGHT, buff=0.7)
+        stair = VGroup(rows, axis, ticks)
+        legend.next_to(stair, UP, buff=0.40)
+        note = jt("62,182 races", T_LABEL, WHITE).next_to(stair, DOWN, buff=0.40)
+        fit(VGroup(legend, stair, note))
+        self.play(FadeIn(legend), Create(axis), FadeIn(ticks), run_time=0.8)
+        # 1 年ずつ、学習の範囲が伸びて次の年を予測する
+        for r in rows:
+            if isinstance(r, VGroup) and len(r) == 3:
+                self.play(GrowFromEdge(r[0], LEFT), FadeIn(r[2]), run_time=0.5)
+                self.play(FadeIn(r[1], shift=RIGHT * 0.1), run_time=0.35)
+            else:
+                self.play(FadeIn(r), run_time=0.3)
+        self.play(FadeIn(note, shift=UP * 0.1), run_time=0.5)
+        self.wait(1.0)
+        self.clear_stage()
+
+        # --- 回収率と 95% 区間 ----------------------------------------------
+        self.cap("2009--2026: win bets return 1.126, place bets 1.135.", C_V)
+
+        def Y(r):
+            return -1.7 + (r - 0.88) * 9.0
+
+        periods = [("2009--2026", (1.126, 1.075, 1.180), (1.135, 1.093, 1.176)),
+                   ("2018--2026", (1.115, 1.048, 1.188), (1.054, 0.984, 1.129)),
+                   ("2023--2026", (1.080, 0.980, 1.186), (1.019, 0.909, 1.135))]
+        gx = [-3.0, 0.4, 3.8]
+        ax = Line([-4.6, Y(0.88), 0], [5.0, Y(0.88), 0], stroke_color=C_DIM, stroke_width=1.5)
+        ay = Line([-4.6, Y(0.88), 0], [-4.6, Y(1.22), 0], stroke_color=C_DIM, stroke_width=1.5)
+        yt = VGroup(*[jt(f"{r:.2f}", T_MICRO, C_DIM).next_to([-4.6, Y(r), 0], LEFT, buff=0.14)
+                      for r in (0.90, 1.00, 1.10, 1.20)])
+        be = DashedLine([-4.6, Y(1.0), 0], [5.0, Y(1.0), 0], stroke_color=WHITE,
+                        stroke_width=1.8, dash_length=0.08)
+        be_l = jt("break-even", T_MICRO, WHITE).next_to(be, RIGHT, buff=0.12)
+        groups = VGroup()
+        for (name, w, p), x in zip(periods, gx):
+            g = VGroup()
+            for (r, lo, hi), dx, c in [(w, -0.45, C_SCORE), (p, 0.45, C_V)]:
+                whisk = Line([x + dx, Y(lo), 0], [x + dx, Y(hi), 0], stroke_color=c,
+                             stroke_width=3)
+                caps_ = VGroup(*[Line([x + dx - 0.12, Y(v), 0], [x + dx + 0.12, Y(v), 0],
+                                      stroke_color=c, stroke_width=3) for v in (lo, hi)])
+                d = Dot([x + dx, Y(r), 0], radius=0.09, color=c)
+                t = jt(f"{r:.3f}", T_NOTE, c).next_to(d, RIGHT if dx > 0 else LEFT, buff=0.16)
+                g.add(VGroup(whisk, caps_, d, t))
+            g.add(jt(name, T_LABEL, WHITE).move_to([x, Y(0.88) - 0.32, 0]))
+            groups.add(g)
+        legend = VGroup(
+            VGroup(Dot(radius=0.08, color=C_SCORE), jt("win", T_NOTE, C_SCORE)).arrange(RIGHT,
+                                                                                    buff=0.12),
+            VGroup(Dot(radius=0.08, color=C_V), jt("place", T_NOTE, C_V)).arrange(RIGHT,
+                                                                              buff=0.12),
+            jt("bars: 95% interval", T_NOTE, C_DIM),
+        ).arrange(RIGHT, buff=0.6)
+        chart = VGroup(ax, ay, yt, be, be_l, groups)
+        legend.next_to(chart, UP, buff=0.35)
+        fit(VGroup(legend, chart))
+
+        def grow(g):
+            # 区間の線が点から上下に伸びる
+            return AnimationGroup(*[AnimationGroup(FadeIn(b[2], scale=0.5), GrowFromCenter(b[0]),
+                                                   FadeIn(b[1]), FadeIn(b[3]))
+                                    for b in g[:2]], FadeIn(g[2]))
+
+        self.play(Create(ax), Create(ay), FadeIn(yt), Create(be), FadeIn(be_l), FadeIn(legend),
+                  run_time=0.9)
+        self.play(grow(groups[0]), run_time=1.0)
+        self.wait(1.0)
+        self.cap("Since 2018: 1.115 on win, 1.054 on place.", C_ODDS)
+        self.play(grow(groups[1]), run_time=1.0)
+        self.wait(1.0)
+        self.cap("Since 2023, both intervals cross 1.00.", C_SCORE)
+        self.play(grow(groups[2]), run_time=1.0)
+        self.play(Indicate(be, color=C_SCORE, scale_factor=1.0),
+                  Indicate(VGroup(groups[2][0][0], groups[2][1][0]), color=WHITE,
+                           scale_factor=1.1), run_time=1.0)
+        self.wait(1.6)
         self.clear_stage()
