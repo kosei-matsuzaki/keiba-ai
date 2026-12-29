@@ -31,6 +31,15 @@ describe('formationsOf', () => {
     expect(text('ワイド', formation('ワイド', [[1, 2], [3, 4, 5]]))).toEqual(['1頭目 1,2 / 2頭目 3,4,5']);
   });
 
+  it('着順を決めない軸ながしは、マルチとしてまとめる', () => {
+    const multi = (betType: BetType, axes: number[], opponents: number[]) =>
+      expandCombos({ betType, method: 'nagashi', multi: true, axes, opponents });
+    expect(text('三連単', multi('三連単', [3], [1, 5, 7]))).toEqual(['マルチ 3 / 相手 1,5,7']);
+    expect(text('三連単', multi('三連単', [3, 4], [1]))).toEqual(['ボックス 1,3,4']);
+    expect(text('三連単', multi('三連単', [3, 4], [1, 5]))).toEqual(['マルチ 3,4 / 相手 1,5']);
+    expect(text('馬単', multi('馬単', [3], [1, 5]))).toEqual(['マルチ 3 / 相手 1,5']);
+  });
+
   it('まとまらない買い目は、分けるか、そのまま並べる', () => {
     const two = [...formation('三連単', [[1], [2], [3, 4, 5]]), ...formation('三連単', [[6], [7], [8, 9, 10]])];
     expect(text('三連単', two)).toEqual(['1着 1 / 2着 2 / 3着 3,4,5', '1着 6 / 2着 7 / 3着 8,9,10']);
@@ -61,6 +70,9 @@ describe('formationsOf', () => {
         if (rows[0].label === 'ボックス') return box(type, horses[0]);
         if (rows[0].label === '軸') {
           return expandCombos({ betType: type, method: 'nagashi', axes: horses[0], opponents: horses[1] });
+        }
+        if (rows[0].label === 'マルチ') {
+          return expandCombos({ betType: type, method: 'nagashi', multi: true, axes: horses[0], opponents: horses[1] });
         }
         return formation(type, horses);
       });

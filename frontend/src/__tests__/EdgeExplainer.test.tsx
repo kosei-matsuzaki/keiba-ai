@@ -100,7 +100,7 @@ describe('EdgeExplainer', () => {
     open();
     const table = screen.getByRole('table', { name: '連系の成績' });
     expect(within(table).getByText('馬単').closest('tr')).toHaveTextContent('110.0%102%〜118%105.0%98.0%');
-    expect(within(table).getAllByRole('row')).toHaveLength(5);
+    expect(within(table).getAllByRole('row')).toHaveLength(6);
     cleanup();
     open({ ...edgeReport, combos: undefined });
     expect(screen.queryByRole('table', { name: '連系の成績' })).toBeNull();

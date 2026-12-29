@@ -1,10 +1,10 @@
-"""連系 (馬連・馬単・三連複・三連単) の購入候補。画面では試験中として扱う。
+"""連系 (馬連・ワイド・馬単・三連複・三連単) の購入候補。
 
 組の割安さを、発走の約 6 分前に分かる情報から直接学習する。
 
     払戻 × q ~ Poisson(exp(d(x)) × q)    期待値 = exp(d(x))
 
-q は単勝の支持率から求めた、組が的中する確率。d は、組に含まれる馬の単勝・複勝の期待値と支持率、頭数、馬連の
+q は単勝 (ワイドは複勝) の支持率から求めた、組が的中する確率。d は、組に含まれる馬の単勝・複勝の期待値と支持率、頭数、馬連の
 オッズを入力とする対数線形の式である。1 頭ごとの期待値には、その年より前だけで学習した予測を使う。
 
 馬連以外の組のオッズは、発走前の過去の値が提供されていない。検証できない値に頼らないよう入力には使わず、
@@ -49,10 +49,12 @@ class Kind:
     size: int
     ordered: bool
     take: float  # 控除後に払戻へ回る割合
+    top3: bool = False  # 組の馬がすべて 3 着以内に入れば的中
 
 
 KINDS = {
     "quinella": Kind("馬連", 2, False, 0.775),
+    "wide": Kind("ワイド", 2, False, 0.775, top3=True),
     "exacta": Kind("馬単", 2, True, 0.75),
     "trio": Kind("三連複", 3, False, 0.75),
     "trifecta": Kind("三連単", 3, True, 0.725),
@@ -60,6 +62,9 @@ KINDS = {
 FILE = "combo.pkl"
 FIRST_TEST_YEAR = 2012  # 方法は 2017 年までの当てはまりで決め、2018 年以降で 1 回だけ評価した
 
+# 2 頭がそろって 3 着以内に入る確率の、別々に求めた確率の積に対する比。枠は 3 つで、互いに奪い合うため 1 より低い
+_TOGETHER = 0.8
+_PLACE_FIELD = 8  # これより少ない頭数では、複勝は 2 着まで
 _FIRST_YEAR = 2009  # 1 頭ごとの前進検証の予測がある最初の年
 _SAMPLE = 45  # 学習に使う、1 レースあたりの外れた組の数の目安
 _BLOCKS = 5  # 1 年分を分けて計算する数
@@ -169,7 +174,7 @@ def horses(pred: pd.DataFrame) -> pd.DataFrame:
     out = pred.assign(field=race["no"].transform("size"), fav=race["market_win"].transform("max"))
     keep = [c for c in ("date", "year") if c in out]
     out = out.sort_values(["race_id", "win_odds", "no"])
-    return out[["race_id", "no", *keep, "field", "fav", "market_win", "ev_win", "ev_place"]].reset_index(drop=True)
+    return out[["race_id", "no", *keep, "field", "fav", "market_win", "market_top3", "ev_win", "ev_place"]].reset_index(drop=True)
 
 
 def _win_probability(q: np.ndarray, at: np.ndarray, ordered: bool) -> np.ndarray:
@@ -184,6 +189,25 @@ def _win_probability(q: np.ndarray, at: np.ndarray, ordered: bool) -> np.ndarray
     return out
 
 
+def _top3_probability(r: pd.DataFrame, at: np.ndarray) -> np.ndarray:
+    """2 頭がそろって 3 着以内に入る確率。
+
+    複勝の支持率から求める。複勝が 2 着までのレースでは、単勝の支持率から求めた三連複の確率を、残りの 1 頭について合計する。
+    """
+    top3, q, field = (r[c].to_numpy("float64") for c in ("market_top3", "market_win", "field"))
+    out = _TOGETHER * top3[at].prod(axis=1)
+    small = np.flatnonzero(field[at[:, 0]] < _PLACE_FIELD)
+    if len(small):
+        race = pd.factorize(r["race_id"])[0]
+        first = np.searchsorted(race, race[at[small, 0]])
+        out[small] = 0
+        for i in range(_PLACE_FIELD - 1):
+            third = first + i
+            ok = (i < field[at[small, 0]]) & (third[:, None] != at[small]).all(axis=1)
+            out[small[ok]] += _win_probability(q, np.column_stack([at[small[ok]], third[ok]]), ordered=False)
+    return out
+
+
 def combos(r: pd.DataFrame, kind: Kind, pairs: PairShares) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """``horses`` の表から作る全部の組の (説明変数, 的中確率 q, 馬番, 組の先頭の馬の行番号)。"""
     size = kind.size
@@ -194,7 +218,7 @@ def combos(r: pd.DataFrame, kind: Kind, pairs: PairShares) -> tuple[np.ndarray, 
         pick = np.array(list((permutations if kind.ordered else combinations)(range(n), size)), "int32")
         rows.append((start[count == n][:, None, None] + pick[None]).reshape(-1, size))
     at = np.concatenate(rows)
-    q = _win_probability(r["market_win"].to_numpy("float64"), at, kind.ordered)
+    q = _top3_probability(r, at) if kind.top3 else _win_probability(r["market_win"].to_numpy("float64"), at, kind.ordered)
     no = r["no"].to_numpy("int64")[at]
     if not kind.ordered:
         no = np.sort(no, axis=1)

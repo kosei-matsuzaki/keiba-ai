@@ -24,14 +24,14 @@ describe('simulate', () => {
 
   it('基準額と割合から、100 円単位の購入額を求める', () => {
     // 三連複は 100 円の不的中と、300 円の 20 倍
-    const { total } = run({ filters: { bet: [4] } });
+    const { total } = run({ filters: { bet: [5] } });
     expect(total).toMatchObject({ bets: 2, stake: 400, paid: 6000 });
     expect(total.average).toBeCloseTo(20);
     // 基準額を 3 倍にすると、0 円だった 1 点が加わる。200 円、900 円、100 円
-    expect(run({ bank: 30_000, filters: { bet: [4] } }).total).toMatchObject({ bets: 3, stake: 1200, paid: 18_000 });
-    expect(run({ bank: 5000, filters: { bet: [4] } }).total).toMatchObject({ bets: 1, stake: 100 });
+    expect(run({ bank: 30_000, filters: { bet: [5] } }).total).toMatchObject({ bets: 3, stake: 1200, paid: 18_000 });
+    expect(run({ bank: 5000, filters: { bet: [5] } }).total).toMatchObject({ bets: 1, stake: 100 });
     // 単勝オッズの分類は無いため、絞り込むと除く
-    expect(run({ filters: { bet: [4], odds: [0, 1] } }).total.bets).toBe(0);
+    expect(run({ filters: { bet: [5], odds: [0, 1] } }).total.bets).toBe(0);
   });
 
   it('内訳は、その分類自身の絞り込みを除いて計算する', () => {

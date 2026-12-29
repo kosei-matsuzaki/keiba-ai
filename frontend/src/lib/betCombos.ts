@@ -87,6 +87,8 @@ export interface ComboGenInput {
   axes?: number[];
   /** nagashi(順序あり): 各軸の着順 1..k（axes と同じ長さで重複なし）。相手は残りの着順に入る。 */
   axisPositions?: number[];
+  /** nagashi(順序あり): 軸の着順を決めず、選んだ馬のすべての並びを買う。 */
+  multi?: boolean;
   /** nagashi: 相手の集合。 */
   opponents?: number[];
   /** formation: k 列、各列の馬番集合。 */
@@ -124,6 +126,8 @@ export function generateCombos(input: ComboGenInput): number[][] {
         // 順序なし: 軸 ∪ 相手から (k-軸数) 頭の組合せ
         return combinations(opp, need).map((c) => [...axes, ...c]);
       }
+
+      if (input.multi) return combinations(opp, need).flatMap((c) => permutations([...axes, ...c], k));
 
       // 順序あり: 各軸を指定の着順に固定し、残りの着順に相手を順に割り当てる
       const positions = input.axisPositions ?? [];

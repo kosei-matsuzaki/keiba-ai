@@ -1,7 +1,7 @@
 import { combinations, expandCombos, formatCombo, isOrdered } from '@/lib/betCombos';
 import type { BetType } from '@/types/api';
 
-/** 買い目をまとめた表記の 1 行。「1着 2・3」「軸 5」など。 */
+/** 買い目をまとめた表記の 1 行。「1着 2・3」「軸 5」など。「マルチ」は、着順を決めない軸を示す。 */
 export interface FormationRow {
   label: string;
   horses: number[];
@@ -56,6 +56,14 @@ function ordered(rows: number[][], bet: BetType, k: number, depth = 0): Formatio
     return columns.every((c) => same(c, columns[0]))
       ? [[{ label: 'ボックス', horses: columns[0] }]]
       : [columns.map((horses, i) => ({ label: `${i + 1}着`, horses }))];
+  }
+  const all = unique(rows.flat());
+  const axes = all.filter((n) => rows.every((r) => r.includes(n)));
+  const rest = all.filter((n) => !axes.includes(n));
+  // 選んだ馬のすべての並びがあるか。どの買い目も異なるので、点数で確かめられる
+  const points = combinations(rest, k - axes.length).length * (k === 2 ? 2 : 6);
+  if (depth === 0 && axes.length > 0 && axes.length < k && points === rows.length) {
+    return [[{ label: 'マルチ', horses: axes }, { label: '相手', horses: rest }]];
   }
   return unique(rows.map((r) => r[depth])).flatMap((n) =>
     ordered(rows.filter((r) => r[depth] === n), bet, k, depth + 1)

@@ -33,19 +33,19 @@ def pred() -> pd.DataFrame:
     p = pd.DataFrame(rows, columns=["race_id", "no", "win_odds"])
     inverse = 1 / p["win_odds"]
     p["market_win"] = inverse / inverse.groupby(p["race_id"]).transform("sum")
-    return p.assign(ev_win=0.8, ev_place=0.85, date="2020-01-05", year=2020)
+    return p.assign(market_top3=p["market_win"].clip(upper=0.3) * 2, ev_win=0.8, ev_place=0.85, date="2020-01-05", year=2020)
 
 
 NONE = PairShares.of(pair_table([]))
 
 
-@pytest.mark.parametrize(("bet", "count"), [("quinella", 6 + 10), ("exacta", 12 + 20), ("trio", 4 + 10), ("trifecta", 24 + 60)])
+@pytest.mark.parametrize(("bet", "count"), [("quinella", 6 + 10), ("wide", 6 + 10), ("exacta", 12 + 20), ("trio", 4 + 10), ("trifecta", 24 + 60)])
 def test_every_combination_is_listed_once(pred, bet, count):
     x, q, no, at = combos(horses(pred), KINDS[bet], NONE)
     race = horses(pred)["race_id"].to_numpy()[at]
     assert len({(r, *n) for r, n in zip(race, no.tolist(), strict=True)}) == len(x) == count
-    # 的中する組は 1 つなので、確率の合計はレースごとに 1 になる
-    assert np.allclose(pd.Series(q).groupby(race).sum(), 1)
+    # 的中する組は 1 つ (ワイドは 3 つ) なので、確率の合計はレースごとに一致する
+    assert np.allclose(pd.Series(q).groupby(race).sum(), 3 if bet == "wide" else 1)
     if not KINDS[bet].ordered:
         assert (np.diff(no.astype(int), axis=1) > 0).all()
 
@@ -56,6 +56,17 @@ def test_exacta_keeps_the_order_of_arrival(pred):
     share = pred.set_index(["race_id", "no"])["market_win"]["r1"]
     assert p[(2, 1)] == pytest.approx(share[2] * share[1] / (1 - share[2]))
     assert p[(2, 1)] > p[(1, 2)]
+
+
+def test_wide_uses_the_place_odds_when_three_places_are_paid():
+    """8 頭以上は複勝の支持率から求める。7 頭以下の複勝は 2 着までなので、単勝の支持率から求める。"""
+    p = pd.DataFrame({"race_id": "r", "no": range(1, 9), "win_odds": range(2, 10), "market_win": 1 / 8, "market_top3": 3 / 8})
+    p = p.assign(ev_win=0.8, ev_place=0.8)
+    _, q, *_ = combos(horses(p), KINDS["wide"], NONE)
+    assert np.allclose(q, 0.8 * (3 / 8) ** 2)
+    p = p[:7].assign(market_win=1 / 7, market_top3=2 / 7)
+    _, q, *_ = combos(horses(p), KINDS["wide"], NONE)
+    assert np.allclose(q, 3 / 21)
 
 
 def test_pair_odds_are_compared_with_the_win_odds(pred):
@@ -98,7 +109,7 @@ def test_walk_never_learns_from_the_year_it_predicts(monkeypatch):
             won = rng.choice(7, 2, replace=False, p=true / true.sum())
             parts.append(pd.DataFrame({
                 "race_id": race, "date": f"{year}-01-{i % 28 + 1:02d}", "year": year, "no": range(1, 8), "win_odds": 0.8 / share,
-                "market_win": share, "ev_win": np.where(good, 1.2, 0.7), "ev_place": 0.8,
+                "market_win": share, "market_top3": share, "ev_win": np.where(good, 1.2, 0.7), "ev_place": 0.8,
             }))  # fmt: skip
             a, b = sorted(won)
             pair = share[a] * share[b] * (1 / (1 - share[a]) + 1 / (1 - share[b]))

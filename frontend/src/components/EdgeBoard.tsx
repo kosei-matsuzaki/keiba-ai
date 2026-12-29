@@ -6,7 +6,7 @@ import { SectionHeading } from '@/components/SectionHeading';
 import { Umaban } from '@/components/Umaban';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/cn';
-import { BET_LABEL, BET_ORDER, factorsOf, isEve, placeRange, scaleMax, viewOf } from '@/lib/edge';
+import { BET_LABEL, BET_ORDER, factorsOf, factorTable, isEve, placeRange, scaleMax, viewOf } from '@/lib/edge';
 import { formatOdds, formatPercent, formatRatio } from '@/lib/formatters';
 import { clockOf } from '@/lib/raceTime';
 import type { EdgeBet, EdgeRace, EdgeRunner, EntrySummary } from '@/types/api';
@@ -291,25 +291,16 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
                 )}
               </div>
               {isOpen && (
-                <div className="space-y-4 border-b border-border bg-card-elevated/60 px-3 py-3 lg:px-6">
-                  {runner && (
-                    <div className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
-                      {BET_ORDER.map((bet) => (
-                        <Factors
-                          key={bet}
-                          runner={runner}
-                          bet={bet}
-                          short={!eve && isShort(runner, bet)}
-                          final={showFinal ? entry : null}
-                        />
-                      ))}
+                <div className="space-y-6 border-b border-border bg-card-elevated/60 px-3 py-4 lg:px-6">
+                  {runner && <Reasons runner={runner} eve={eve} final={showFinal ? entry : null} />}
+                  <section>
+                    <Heading>過去のレース</Heading>
+                    <div className="overflow-x-auto">
+                      <div className="min-w-[60rem]">
+                        <HorsePastRuns horseId={entry.horse_id} before={raceDate} />
+                      </div>
                     </div>
-                  )}
-                  <div className="overflow-x-auto">
-                    <div className="min-w-[60rem]">
-                      <HorsePastRuns horseId={entry.horse_id} before={raceDate} />
-                    </div>
-                  </div>
+                  </section>
                 </div>
               )}
             </Fragment>
@@ -414,61 +405,144 @@ function Lane({ ai, market, max }: { ai: number; market: number; max: number }) 
 /** 0.1 ポイント単位の差。 */
 const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : '±'}${(Math.abs(value) / 10).toFixed(1)}`;
 
-/** 1 つの券種について、市場の予測から AI の予測までの差を要因ごとに示す。 */
-function Factors({
-  runner,
-  bet,
-  short,
-  final,
-}: {
-  runner: EdgeRunner;
-  bet: EdgeBet;
-  short: boolean;
-  final: EntrySummary | null;
-}) {
-  const { ai, market, odds, ev } = viewOf(runner, bet);
-  const { total, items } = factorsOf(runner, bet);
-  const value = (
-    <p>
-      <span className="font-bold">{BET_LABEL[bet]}</span>
-      <span className="ml-3 text-muted-foreground">期待値</span>
-      <span className="ml-2 font-mono font-bold tabular-nums">{formatRatio(ev)}</span>
-      <span className="ml-2 text-muted-foreground">
-        AI の予測 {formatPercent(ai, 1)} × {bet === 'win' ? '単勝オッズ' : '払戻の推定'} {formatOdds(odds)}倍
-      </span>
-      {final && <span className="block text-muted-foreground lg:hidden">確定オッズ {settledOdds(final, bet)}</span>}
-      {short && <span className="ml-2">配分が50円未満のため、購入なし</span>}
-    </p>
-  );
-  if (!runner.factors) return <div className="text-xs">{value}</div>;
+const Heading = ({ children }: { children: ReactNode }) => <h3 className="mb-2 text-xs font-bold">{children}</h3>;
+
+/** 1 頭の期待値の計算と、AI と市場の予測の差の内訳。どちらも単勝と複勝を列にして見比べる。 */
+function Reasons({ runner, eve, final }: { runner: EdgeRunner; eve: boolean; final: EntrySummary | null }) {
+  const factors = runner.factors ? factorTable(runner) : [];
+  // 広い画面では 2 列に分け、過去のレースまでの高さを抑える
+  const half = Math.ceil(factors.length / 2);
+  const max = Math.max(1, ...factors.flatMap((f) => [Math.abs(f.win ?? 0), Math.abs(f.place ?? 0)]));
   return (
-    <div className="flex flex-col gap-1 text-xs">
-      {value}
-      <p>
-        <span className="text-muted-foreground">{bet === 'win' ? '1着' : '3着以内'}の予測</span>
-        <span className="ml-2 font-mono tabular-nums">
-          市場 {formatPercent(market)} → AI {formatPercent(ai)}
-        </span>
-        <span className="ml-2 text-muted-foreground">差 {signed(total)} ポイント</span>
-      </p>
-      {items.length > 0 && (
-        <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-          <dt className="text-muted-foreground">差の内訳</dt>
-          {items.map((f) => (
-            <dd key={f.label}>
-              {f.label}
-              <span
-                className={cn(
-                  'ml-2 font-mono font-bold tabular-nums',
-                  f.value > 0 ? 'text-primary' : 'text-destructive'
-                )}
-              >
-                {signed(f.value)}
-              </span>
-            </dd>
-          ))}
-        </dl>
+    <div className="grid gap-x-12 gap-y-6 lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <section>
+        <Heading>期待値の計算</Heading>
+        <Calculation runner={runner} eve={eve} final={final} />
+      </section>
+      {factors.length > 0 && (
+        <section>
+          <Heading>AI と市場の差の内訳（ポイント）</Heading>
+          <div className="grid gap-x-12 lg:grid-cols-2">
+            <FactorRows factors={factors.slice(0, half)} max={max} />
+            <FactorRows factors={factors.slice(half)} max={max} continued />
+          </div>
+        </section>
       )}
     </div>
+  );
+}
+
+const LINE = 'grid items-center gap-x-3 border-b border-border text-xs';
+
+/** AI の予測 × 払戻の見込み = 期待値。 */
+function Calculation({ runner, eve, final }: { runner: EdgeRunner; eve: boolean; final: EntrySummary | null }) {
+  const bets = BET_ORDER.map((bet) => ({ bet, ...viewOf(runner, bet), total: factorsOf(runner, bet).total }));
+  const rows: { label: string; of: (b: (typeof bets)[number]) => string; className?: string }[] = [
+    { label: '市場の予測', of: (b) => formatPercent(b.market) },
+    { label: 'AI と市場の差', of: (b) => signed(b.total) },
+    { label: 'AI の予測', of: (b) => formatPercent(b.ai) },
+    { label: '× 払戻の見込み', of: (b) => `${formatOdds(b.odds)}倍` },
+    { label: '期待値', of: (b) => formatRatio(b.ev), className: 'font-bold' },
+  ];
+  const short = eve ? [] : bets.filter((b) => isShort(runner, b.bet));
+  return (
+    <div role="table" aria-label="期待値の計算">
+      <div role="row" className={cn(LINE, 'h-6 grid-cols-[minmax(0,1fr)_4.5rem_4.5rem] border-border-strong text-2xs text-muted-foreground')}>
+        <span role="columnheader" />
+        {bets.map(({ bet }) => (
+          <span key={bet} role="columnheader" className="text-right">{BET_LABEL[bet]}</span>
+        ))}
+      </div>
+      {rows.map(({ label, of, className }) => (
+        <div key={label} role="row" className={cn(LINE, 'h-6 grid-cols-[minmax(0,1fr)_4.5rem_4.5rem]')}>
+          <span role="rowheader" className={cn('text-muted-foreground', className && 'font-bold text-foreground')}>{label}</span>
+          {bets.map((b) => (
+            <span
+              key={b.bet}
+              role="cell"
+              className={cn('text-right font-mono tabular-nums', className, className && b.ev >= 1 && 'text-primary')}
+            >
+              {of(b)}
+            </span>
+          ))}
+        </div>
+      ))}
+      {final && (
+        <div role="row" className={cn(LINE, 'h-6 grid-cols-[minmax(0,1fr)_4.5rem_4.5rem] lg:hidden')}>
+          <span role="rowheader" className="text-muted-foreground">確定オッズ</span>
+          {BET_ORDER.map((bet) => (
+            <span key={bet} role="cell" className="whitespace-nowrap text-right font-mono tabular-nums">{settledOdds(final, bet)}</span>
+          ))}
+        </div>
+      )}
+      {short.length > 0 && (
+        <p className="mt-2 text-2xs text-muted-foreground">
+          {short.map((b) => BET_LABEL[b.bet]).join('と')}は配分が50円未満のため、購入なし
+        </p>
+      )}
+    </div>
+  );
+}
+
+const FACTOR = 'grid-cols-[minmax(0,1fr)_6rem_6rem] sm:grid-cols-[minmax(0,1fr)_8rem_8rem]';
+
+/** 要因ごとの差。0 を中心に、AI が高く見た分を右、低く見た分を左への帯で示す。 */
+function FactorRows({
+  factors,
+  max,
+  continued = false,
+}: {
+  factors: ReturnType<typeof factorTable>;
+  /** 帯の端に当たる差。 */
+  max: number;
+  /** 前の表の続き。狭い画面では見出しを繰り返さない。 */
+  continued?: boolean;
+}) {
+  if (factors.length === 0) return null;
+  return (
+    <div role="table" aria-label="差の内訳">
+      <div
+        role="row"
+        className={cn(LINE, FACTOR, 'h-6 border-border-strong text-2xs text-muted-foreground', continued && 'hidden lg:grid')}
+      >
+        <span role="columnheader" />
+        {BET_ORDER.map((bet) => (
+          <span key={bet} role="columnheader" className="text-right">{BET_LABEL[bet]}</span>
+        ))}
+      </div>
+      {factors.map((f) => (
+        <div key={f.label} role="row" className={cn(LINE, FACTOR, 'min-h-6')}>
+          <span role="rowheader" className="leading-tight">{f.label}</span>
+          {BET_ORDER.map((bet) => (
+            <Diverging key={bet} value={f[bet]} max={max} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Diverging({ value, max }: { value: number | null; max: number }) {
+  const width = `${(Math.abs(value ?? 0) / max) * 50}%`;
+  return (
+    <span role="cell" className="flex items-center gap-2">
+      <span aria-hidden="true" className="relative h-4 min-w-0 flex-1">
+        <span className="absolute inset-y-0 left-1/2 w-px bg-border-strong" />
+        {value != null && (
+          <span
+            className={cn('absolute inset-y-1', value > 0 ? 'left-1/2 bg-primary' : 'right-1/2 bg-destructive')}
+            style={{ width }}
+          />
+        )}
+      </span>
+      <span
+        className={cn(
+          'w-8 shrink-0 text-right font-mono tabular-nums',
+          value == null ? 'text-subtle-foreground' : value > 0 ? 'text-primary' : 'text-destructive'
+        )}
+      >
+        {value == null ? '—' : signed(value)}
+      </span>
+    </span>
   );
 }

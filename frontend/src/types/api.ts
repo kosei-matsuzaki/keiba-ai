@@ -225,8 +225,8 @@ export interface HorseHistoryResponse {
 // ── Edge モデル (ai/edge) ─────────────────────────────────────────────────────
 
 export type EdgeBet = 'win' | 'place';
-/** 連系。馬連、馬単、三連複、三連単の順。 */
-export type EdgeComboBet = 'quinella' | 'exacta' | 'trio' | 'trifecta';
+/** 連系。馬連、ワイド、馬単、三連複、三連単の順。 */
+export type EdgeComboBet = 'quinella' | 'wide' | 'exacta' | 'trio' | 'trifecta';
 
 export interface EdgeRunner {
   post_position: number;

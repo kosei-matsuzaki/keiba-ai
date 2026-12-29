@@ -107,7 +107,7 @@ describe('収支', () => {
     await waitFor(() => expect(deleteBets).toHaveBeenCalledWith(bets.slice(0, 3).map((b) => b.id)));
   });
 
-  it('点数の多い券種は、買い方の形にまとめ、的中した買い目を添える', async () => {
+  it('点数の多い券種は、買い方の形にまとめ、的中に含まれない馬を薄くする', async () => {
     show(
       [2, 3].flatMap((a) => [1, 4, 5, 6].map((c) =>
         betOf({ bet_type: '三連単', combo: `${a}→${5 - a}→${c}`, paid: a === 3 && c === 5 ? 9000 : 0 })
@@ -117,16 +117,23 @@ describe('収支', () => {
     const rows = [...first.closest('dl')!.children].map((x) => x.textContent);
     expect(rows).toEqual(['1着23', '2着23', '3着1456']);
     expect(screen.getByText('8点 各100円')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: '3→2→5' })).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: '3→2→1' })).toBeNull();
+    // 着順ごとに、的中した馬だけを残す (3→2→5)
+    const clear = [...first.closest('dl')!.querySelectorAll('dd')].map((x) =>
+      [...x.children].filter((n) => !n.classList.contains('opacity-30')).map((n) => n.textContent).join()
+    );
+    expect(clear).toEqual(['3', '2', '5']);
+    expect(screen.getByText('的中 3→2→5')).toHaveClass('sr-only');
     expect(screen.queryByRole('button', { name: /表示/ })).toBeNull();
   });
 
-  it('点数や券種によらず、的中した買い目は同じ行で示す', async () => {
-    show([betOf({ bet_type: '単勝', combo: '5', paid: 300 }), betOf({ bet_type: '単勝', combo: '7', paid: 0 })]);
-    const hits = (await screen.findByText('的中')).parentElement!;
-    expect(within(hits).getAllByRole('img').map((x) => x.getAttribute('aria-label'))).toEqual(['5']);
-    expect(screen.getAllByRole('img', { name: '5' })).toHaveLength(2);
+  it('1 点ずつ並べる券種は、外れた買い目を薄くし、結果を待つ間は薄くしない', async () => {
+    show([
+      betOf({ bet_type: '単勝', combo: '5', paid: 300 }), betOf({ bet_type: '単勝', combo: '7', paid: 0 }),
+      betOf({ bet_type: 'ワイド', combo: '2-3' }),
+    ]);
+    expect(await screen.findByRole('img', { name: '5' })).not.toHaveClass('opacity-30');
+    expect(screen.getByRole('img', { name: '7' })).toHaveClass('opacity-30');
+    expect(screen.getByRole('img', { name: '2-3' })).not.toHaveClass('opacity-30');
   });
 
   it('まとめられない買い目が多ければ畳み、的中した買い目だけを見せる', async () => {
@@ -135,9 +142,8 @@ describe('収支', () => {
     );
     const user = show(many);
     expect(await screen.findByRole('img', { name: '7-8' })).toBeInTheDocument();
-    expect(screen.getByText('的中').parentElement).toContainElement(screen.getByRole('img', { name: '7-8' }));
     expect(screen.queryByRole('img', { name: '1-2' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: '買い目を表示' }));
+    await user.click(screen.getByRole('button', { name: 'ほか7点を表示' }));
     expect(screen.getByRole('img', { name: '1-2' })).toBeInTheDocument();
   });
 

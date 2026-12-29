@@ -343,9 +343,9 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     });
     renderRaceDetail();
     await screen.findByRole('combobox', { name: '並べ替え' });
-    expect(screen.queryByText('配分が50円未満のため、購入なし')).toBeNull();
+    expect(screen.queryByText(/配分が50円未満のため/)).toBeNull();
     await userEvent.click(screen.getByText('テスト馬A'));
-    expect(screen.getAllByText('配分が50円未満のため、購入なし')).toHaveLength(1);
+    expect(screen.getByText('単勝は配分が50円未満のため、購入なし')).toBeInTheDocument();
   });
 
   it('おすすめの買い方は畳んでおき、押すと 1 点ずつ見せる', async () => {
@@ -422,12 +422,16 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     await screen.findByRole('combobox', { name: '並べ替え' });
     await user.click(screen.getByRole('button', { name: 'テスト馬B' }));
     // 1着は 16.0% → 17.0%。要因に示すのは 0.4 で、残りは「その他」
-    expect(board().getByText('差 +1.0 ポイント')).toBeInTheDocument();
-    expect(board().getByText('差 +10.0 ポイント')).toBeInTheDocument();
-    expect(board().getAllByRole('definition').map((x) => x.textContent)).toEqual([
-      '血統+0.4', 'その他+0.6', '着順+12.0', '騎手−1.0', 'その他−1.0',
+    const text = (name: string) =>
+      board().getAllByRole('table', { name })
+        .flatMap((t) => within(t).getAllByRole('row').slice(1).map((r) => [...r.children].map((x) => x.textContent)));
+    expect(text('差の内訳')).toEqual([
+      ['着順', '—', '+12.0'], ['騎手', '—', '−1.0'], ['血統', '+0.4', '—'], ['その他', '+0.6', '−1.0'],
     ]);
-    expect(board().getByText('AI の予測 60.0% × 払戻の推定 1.8倍')).toBeInTheDocument();
+    const sums = text('期待値の計算');
+    expect(sums).toContainEqual(['AI と市場の差', '+1.0', '+10.0']);
+    expect(sums).toContainEqual(['AI の予測', '17.0%', '60.0%']);
+    expect(sums).toContainEqual(['× 払戻の見込み', '5.0倍', '1.8倍']);
   });
 
   it('発走前の予想には、確定オッズを並べない', async () => {

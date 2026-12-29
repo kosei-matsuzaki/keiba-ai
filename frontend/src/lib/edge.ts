@@ -5,7 +5,7 @@ import type { EdgeBet, EdgeComboBet, EdgeRace, EdgeRunner } from '@/types/api';
 export const BET_LABEL = { win: '単勝', place: '複勝' } as const satisfies Record<EdgeBet, string>;
 /** 連系。表示する順。 */
 export const COMBO_LABEL = {
-  quinella: '馬連', exacta: '馬単', trio: '三連複', trifecta: '三連単',
+  quinella: '馬連', wide: 'ワイド', exacta: '馬単', trio: '三連複', trifecta: '三連単',
 } as const satisfies Record<EdgeComboBet, string>;
 export const COMBO_ORDER = Object.keys(COMBO_LABEL) as EdgeComboBet[];
 
@@ -36,6 +36,18 @@ export function factorsOf(r: EdgeRunner, bet: EdgeBet) {
     .filter((f) => f.value !== 0);
   const rest = total - shown.reduce((sum, f) => sum + f.value, 0);
   return { total, items: rest === 0 ? shown : [...shown, { label: 'その他', value: rest }] };
+}
+
+/** 単勝と複勝の要因を 1 つの表にまとめる。示さなかった要因は null。影響の大きい順に並べ、「その他」は最後に置く。 */
+export function factorTable(r: EdgeRunner) {
+  const of = { win: factorsOf(r, 'win').items, place: factorsOf(r, 'place').items };
+  const labels = [...new Set(BET_ORDER.flatMap((bet) => of[bet].map((f) => f.label)))];
+  const size = (f: { label: string; win: number | null; place: number | null }) =>
+    f.label === 'その他' ? -1 : Math.max(Math.abs(f.win ?? 0), Math.abs(f.place ?? 0));
+  const value = (bet: EdgeBet, label: string) => of[bet].find((f) => f.label === label)?.value ?? null;
+  return labels
+    .map((label) => ({ label, win: value('win', label), place: value('place', label) }))
+    .sort((a, b) => size(b) - size(a));
 }
 
 /** 複勝のオッズ。発表は「下限〜上限」の幅で行われる。 */

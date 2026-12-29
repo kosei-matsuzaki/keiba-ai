@@ -25,10 +25,12 @@ import {
   draftWith,
   emptyDraft,
   hintOf,
+  isAxis,
   keyOf,
+  limitOf,
   linesOf,
-  METHOD_LABEL,
-  methodsOf,
+  methodOf,
+  nagashiFor,
   pickedOf,
   pointsOf,
   removeItem,
@@ -38,6 +40,9 @@ import {
   toggleHorse,
   totalOf,
   UNIT,
+  WAY_LABEL,
+  wayOf,
+  waysOf,
   withColumn,
   withMethod,
   type Draft,
@@ -538,7 +543,9 @@ function RaceForm({
     .filter((e): e is Horse => e.post_position != null)
     .sort((a, b) => a.post_position - b.post_position);
   const { label } = splitGrade(race.name ?? '', race.race_class ?? '');
-  const methods = methodsOf(types[0]);
+  const ways = waysOf(types[0]);
+  const { method } = selectionOf(slip, types[0]);
+  const kinds = wayOf(method) === 'nagashi' ? nagashiFor(types[0]) : [];
   // 一覧から馬券を選んだら、券種と先頭の馬から表示する
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -557,14 +564,23 @@ function RaceForm({
           </Chip>
         ))}
       </div>
-      {methods.length > 1 && (
+      {ways.length > 1 && (
         <Segmented
           label="買い方"
           className="shrink-0 self-start"
-          options={methods.map((value) => ({ value, label: METHOD_LABEL[value] }))}
-          value={selectionOf(slip, types[0]).method}
-          onChange={(m) => setSlip((now) => withMethod(now, types[0], m))}
+          options={ways.map((value) => ({ value, label: WAY_LABEL[value] }))}
+          value={wayOf(method)}
+          onChange={(way) => way !== wayOf(method) && setSlip((now) => withMethod(now, types[0], methodOf(types[0], way)))}
         />
+      )}
+      {kinds.length > 1 && (
+        <div role="group" aria-label="ながしの種類" className="flex shrink-0 flex-wrap gap-1">
+          {kinds.map((k) => (
+            <Chip key={k.value} on={k.value === method} className="px-3" onClick={() => setSlip((now) => withMethod(now, types[0], k.value))}>
+              {k.label}
+            </Chip>
+          ))}
+        </div>
       )}
       {detail.isPending ? (
         <Skeleton className="h-96 w-full shrink-0" />
@@ -600,6 +616,7 @@ function HorseTable({
       index,
       label,
       picked: pickedOf(slip, type)[index],
+      limited: limitOf(selectionOf(slip, type).method, index) !== null,
     }))
   );
   const all = horses.map((h) => h.post_position);
@@ -615,7 +632,7 @@ function HorseTable({
           return (
             <span key={`${c.type}${c.index}`} role="columnheader" className="text-center text-2xs">
               {c.label}
-              <Button
+              {!c.limited && <Button
                 variant="outline"
                 size="sm"
                 aria-label={`${c.label}の馬を${full ? 'すべて外す' : 'すべて選ぶ'}`}
@@ -623,7 +640,7 @@ function HorseTable({
                 className="mt-1 w-full px-0"
               >
                 {full ? '解除' : '全頭'}
-              </Button>
+              </Button>}
             </span>
           );
         })}
@@ -640,16 +657,18 @@ function HorseTable({
               </span>
             </span>
             {columns.map((c) => {
-              const on = c.picked.includes(no);
+              const axis = isAxis(slip, c.type, c.index, no);
+              const on = c.picked.includes(no) && !axis;
               return (
                 <span key={`${c.type}${c.index}`} role="cell">
                   <button
                     type="button"
                     aria-pressed={on}
+                    disabled={axis}
                     aria-label={`${no}番 ${h.horse_name ?? ''} ${c.label}`}
                     onClick={() => setSlip((now) => toggleHorse(now, c.type, c.index, no))}
                     className={cn(
-                      'flex h-10 w-full items-center justify-center rounded-sm border transition-colors',
+                      'flex h-10 w-full items-center justify-center rounded-sm border transition-colors disabled:invisible',
                       FOCUS,
                       on
                         ? 'border-foreground bg-foreground text-background'

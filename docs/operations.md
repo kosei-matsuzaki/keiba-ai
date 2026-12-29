@@ -194,7 +194,7 @@ uv run python -m jobs.ingest_results --start 2026-12-01 --end 2026-12-21  # 期�
 ```bash
 uv run python -m ai.edge.prerace early             # 2009〜2017 年の前進検証。最初に 1 回のみ実行する
 uv run python -m ai.edge.prerace                   # 2018 年以降の前進検証と、全券種の学習
-uv run python -m ai.edge.combo                     # 運用中のモデルの、連系（試験中）の係数と検証結果のみを作り直す
+uv run python -m ai.edge.combo                     # 運用中のモデルの、連系の係数と検証結果のみを作り直す
 uv run python -m ai.edge.train                     # 以前の方法のモデルも含めて学習する（方法の比較にのみ使用）
 ```
 

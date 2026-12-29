@@ -3,11 +3,11 @@ import { Link } from 'react-router-dom';
 import { Pencil } from 'lucide-react';
 
 import { Combo } from '@/components/Combo';
-import { Umaban } from '@/components/Umaban';
+import { DIM, Umaban } from '@/components/Umaban';
 import { Button } from '@/components/ui/button';
 import { toneOf } from '@/lib/analysis';
 import { cn } from '@/lib/cn';
-import { formationsOf, type Formation } from '@/lib/formation';
+import { formationsOf, numbersOf, type Formation } from '@/lib/formation';
 import { formatSignedYen, formatYen } from '@/lib/formatters';
 import type { RaceBets, Sum } from '@/lib/ledger';
 import type { BetRecordOut } from '@/types/api';
@@ -71,7 +71,7 @@ const heightOf = (race: RaceBets) =>
   race.types.reduce((n, { type, bets }) => {
     const groups = groupsOf(type, bets);
     const rows = groups ? groups.reduce((m, g) => m + g.formations.flat().length, 0) : 1;
-    return n + rows + (bets.some(isHit) ? 1 : 0);
+    return n + rows;
   }, 2);
 
 /** 並び順を保ったまま、左右の高さの差が最も小さくなる位置で分ける。 */
@@ -141,23 +141,31 @@ function groupsOf(type: string, bets: BetRecordOut[]) {
   return groups;
 }
 
-const FORM = 'grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 gap-y-1';
-
 /** 馬券の購入票のように、着順や軸ごとに 1 行とし、選んだ馬を並べる。 */
-function FormationRows({ rows, runners }: { rows: Formation; runners: number | null }) {
+function FormationRows({
+  rows,
+  runners,
+  dim,
+}: {
+  rows: Formation;
+  runners: number | null;
+  /** 的中に含まれず、薄くする馬か。 */
+  dim: (no: number, label: string) => boolean;
+}) {
   return (
-    <dl className={FORM}>
+    <dl className="grid grid-cols-[minmax(2rem,max-content)_minmax(0,1fr)] gap-x-2 gap-y-1">
       {rows.map(({ label, horses }) => (
         <div key={label} className="contents">
           <dt className="whitespace-nowrap text-2xs leading-6 text-muted-foreground">{label}</dt>
           <dd className="flex flex-wrap gap-1">
-            {horses.map((n) =>
-              runners ? (
-                <Umaban key={n} n={n} runners={runners} />
+            {horses.map((n) => {
+              const faded = dim(n, label) && DIM;
+              return runners ? (
+                <Umaban key={n} n={n} runners={runners} className={cn(faded)} />
               ) : (
-                <span key={n} className="font-mono text-sm tabular-nums">{n}</span>
-              )
-            )}
+                <span key={n} className={cn('font-mono text-sm tabular-nums', faded)}>{n}</span>
+              );
+            })}
           </dd>
         </div>
       ))}
@@ -171,9 +179,15 @@ function TypeRow({ type, bets, runners }: { type: string; bets: BetRecordOut[]; 
   const formed = groups !== null;
   const folded = !formed && bets.length > FOLD && !unfolded;
   const hits = [...new Set(bets.filter(isHit).map((b) => b.combo))];
-  const shown = formed || folded ? [] : bets;
+  const shown = formed ? [] : folded ? bets.filter(isHit) : bets;
   const paid = bets.reduce((s, b) => s + (b.payout ?? 0), 0);
   const pending = bets.some((b) => b.settled_at === null);
+  // 着順ごとの行では、その着順で的中した馬だけを残す。ほかの行では、的中した買い目に含まれる馬を残す
+  const won = hits.map(numbersOf);
+  const dim = (no: number, label: string) => {
+    const place = /^([123])着$/.exec(label);
+    return !pending && !won.some((of) => (place ? of[Number(place[1]) - 1] === no : of.includes(no)));
+  };
   const same = bets.every((b) => b.stake === bets[0].stake);
   // 金額が 1 通りなら、点数と金額は払戻の隣にまとめる
   const cost = `${bets.length > 1 ? `${bets.length}点${same ? ' 各' : ''}` : ''}${same ? formatYen(bets[0].stake) : ''}`;
@@ -185,7 +199,7 @@ function TypeRow({ type, bets, runners }: { type: string; bets: BetRecordOut[]; 
           groups.map(({ stake, points, formations }) => (
             <div key={stake} className="flex w-full flex-col gap-1">
               {formations.map((rows, i) => (
-                <FormationRows key={i} rows={rows} runners={runners} />
+                <FormationRows key={i} rows={rows} runners={runners} dim={dim} />
               ))}
               {!same && (
                 <span className="text-2xs text-muted-foreground">
@@ -196,25 +210,17 @@ function TypeRow({ type, bets, runners }: { type: string; bets: BetRecordOut[]; 
           ))}
         {shown.map((b) => (
           <span key={b.id} className="inline-flex items-center">
-            <Combo type={type} combo={b.combo} runners={runners} />
+            <Combo type={type} combo={b.combo} runners={runners} className={cn(!pending && !isHit(b) && DIM)} />
             {!same && <span className="ml-1 text-2xs text-muted-foreground">{formatYen(b.stake)}</span>}
           </span>
         ))}
         {!formed && bets.length > FOLD && (
           <Button variant="outline" size="sm" className="px-2" onClick={() => setUnfolded(!unfolded)}>
-            {unfolded ? '買い目を畳む' : '買い目を表示'}
+            {unfolded ? '畳む' : `${shown.length > 0 ? 'ほか' : ''}${bets.length - shown.length}点を表示`}
           </Button>
         )}
-        {hits.length > 0 && (
-          <div className={cn(FORM, 'w-full')}>
-            <span className="text-2xs font-bold leading-6 text-success">的中</span>
-            <span className="flex flex-wrap gap-x-3 gap-y-1">
-              {hits.map((combo) => (
-                <Combo key={combo} type={type} combo={combo} runners={runners} />
-              ))}
-            </span>
-          </div>
-        )}
+        {/* 濃淡だけでは読み上げに伝わらない */}
+        {hits.length > 0 && <span className="sr-only">的中 {hits.join('、')}</span>}
       </div>
       <span className="flex flex-col items-end whitespace-nowrap sm:flex-row sm:gap-3">
         <span

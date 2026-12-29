@@ -10,6 +10,9 @@ interface UmabanProps {
   className?: string;
 }
 
+/** 的中に含まれない馬番の見た目。 */
+export const DIM = 'opacity-30';
+
 const SIZE_CLASS = {
   sm: 'h-5 w-5 text-2xs',
   md: 'h-6 w-6 text-xs',

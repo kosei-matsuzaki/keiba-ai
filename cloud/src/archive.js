@@ -3,6 +3,8 @@
 /** `packed` は gzip のバイナリ (D1 は数値の配列で返す)。大きい値と以前の行は base64 の文字列。 */
 const bytesOf = (packed) => {
   if (typeof packed !== 'string') return new Uint8Array(packed);
+  // 1 文字ずつ直すより速い。使えない環境 (古い Node) では下の処理で直す
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(packed);
   const text = atob(packed);
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);

@@ -57,13 +57,13 @@ class EdgeRunner(BaseModel):
 
 
 class EdgeCombo(BaseModel):
-    """連系の購入候補 (試験中)。"""
+    """連系の購入候補。"""
 
-    bet: Literal["quinella", "exacta", "trio", "trifecta"]
+    bet: Literal["quinella", "wide", "exacta", "trio", "trifecta"]
     # 馬単と三連単は着順どおり
     numbers: list[int]
     ev: float
-    # 的中した場合の倍率の見込み。単勝の支持率から求めた値で、発表されたオッズではない
+    # 的中した場合の倍率の見込み。単勝 (ワイドは複勝) の支持率から求めた値で、発表されたオッズではない
     price: float
     stake: int
     # 100 円あたりの払戻。外れは 0、結果が未確定なら None

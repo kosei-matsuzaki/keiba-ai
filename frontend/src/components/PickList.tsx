@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { Combo } from '@/components/Combo';
-import { Umaban } from '@/components/Umaban';
+import { DIM, Umaban } from '@/components/Umaban';
 import { cn } from '@/lib/cn';
 import { BET_LABEL, comboPicksOf, picksOf, placeRange, type ComboPick, type Pick } from '@/lib/edge';
 import { formatOdds, formatPercent, formatRatio, formatYen } from '@/lib/formatters';
@@ -27,7 +27,7 @@ export function PickList({ picks, combos, runners }: PickListProps) {
           >
             <span className="text-sm font-bold">{BET_LABEL[p.bet]}</span>
             <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-              <Umaban n={p.runner.post_position} runners={p.runners} />
+              <Umaban n={p.runner.post_position} runners={p.runners} className={cn(p.paid === 0 && DIM)} />
               <div className="min-w-0">
                 <div className="text-sm font-bold sm:truncate">{p.runner.horse_name}</div>
                 <div className="hidden truncate text-2xs text-muted-foreground sm:block">
@@ -55,7 +55,7 @@ export function PickList({ picks, combos, runners }: PickListProps) {
           className="grid grid-cols-[3rem_minmax(0,1fr)_2.5rem_4.5rem] items-center gap-x-2 py-3 sm:gap-x-3 sm:grid-cols-[3rem_minmax(0,1fr)_5.5rem_4rem_5.5rem]"
         >
           <span className="text-sm font-bold">{c.type}</span>
-          <Combo type={c.type} combo={c.combo} runners={runners} className="flex-wrap" />
+          <Combo type={c.type} combo={c.combo} runners={runners} className={cn('flex-wrap', c.paid === 0 && DIM)} />
           <Cell label="想定オッズ" className="hidden sm:block">
             {formatOdds(c.price)}
           </Cell>

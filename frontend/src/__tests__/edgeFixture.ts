@@ -66,7 +66,7 @@ export const edgeReport: EdgeReport = {
   minutes: 6,
   later_from: 2018,
   recent_from: 2023,
-  combos: { first_year: 2012, bets: { quinella: periods, exacta: periods, trio: periods, trifecta: periods } },
+  combos: { first_year: 2012, bets: { quinella: periods, wide: periods, exacta: periods, trio: periods, trifecta: periods } },
   staking: { bank: 10_000, cap: 0.05, unit: 100 },
 };
 
