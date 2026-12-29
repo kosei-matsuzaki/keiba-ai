@@ -145,7 +145,7 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
         aside={
           edge && (
             <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-2xs text-muted-foreground">
-              <Legend />
+              <Legend className="hidden lg:contents" />
               オッズ {edge.odds_at ? `${clockOf(edge.odds_at)} 時点` : edge.minutes_before == null ? '発走前' : `発走約${edge.minutes_before}分前`}
               <Select value={key} onValueChange={(k) => setSort(k as SortKey)}>
                 <SelectTrigger aria-label="並べ替え" className="w-auto gap-2">
@@ -165,14 +165,14 @@ export function EdgeBoard({ entries, edge, raceDate }: EdgeBoardProps) {
       >
         出馬表
       </SectionHeading>
+      {edge && <Legend className="flex flex-wrap gap-x-4 gap-y-1 text-2xs text-muted-foreground lg:hidden" />}
       <div role="table" aria-label="出馬表" className="rounded-sm bg-card">
         <div className="sticky top-0 z-10 rounded-t-sm border-b border-border-strong bg-card text-2xs text-muted-foreground">
           {edge && (
             <div aria-hidden="true" className={cn(line, 'py-2 lg:hidden')}>
-              <span className="col-span-2 flex items-center gap-1">
-                <span className="h-3 w-0.5 bg-foreground" />
-                市場
-                <span className="ml-auto">AI</span>
+              <span className="col-span-2 flex justify-between">
+                <span>馬名</span>
+                <span>AI</span>
               </span>
               <span className="text-right">オッズ</span>
               <span className="text-right">期待値</span>
@@ -360,22 +360,22 @@ function Bet({
   );
 }
 
-/** 帯の見方。広い画面だけに出す。 */
-function Legend() {
+/** 帯の見方。広い画面では見出しの行、狭い画面では表のすぐ上に置く。 */
+function Legend({ className }: { className: string }) {
   const items = [
     { mark: 'h-3.5 w-0.5 bg-foreground', label: '市場' },
     { mark: 'h-2 w-5 bg-primary', label: 'AI が市場より高い' },
     { mark: 'h-2 w-5 bg-subtle-foreground/50', label: 'AI が市場より低い' },
   ];
   return (
-    <>
+    <span className={className}>
       {items.map(({ mark, label }) => (
-        <span key={label} className="hidden items-center gap-2 lg:inline-flex">
+        <span key={label} className="inline-flex items-center gap-2">
           <span className={mark} aria-hidden="true" />
           {label}
         </span>
       ))}
-    </>
+    </span>
   );
 }
 
