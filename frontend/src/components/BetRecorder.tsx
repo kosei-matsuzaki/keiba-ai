@@ -17,10 +17,12 @@ import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { useRacesByDate } from '@/hooks/useRacesByDate';
 import { useUpdateBets } from '@/hooks/useUpdateBets';
 import {
+  activate,
   changesOf,
   clearLine,
   columnsOf,
   draftOf,
+  draftWith,
   emptyDraft,
   hintOf,
   keyOf,
@@ -31,12 +33,14 @@ import {
   pointsOf,
   selectionOf,
   SLIP_TYPES,
-  toggleCandidate,
+  slipOf,
+  splitLine,
   toggleHorse,
   totalOf,
   UNIT,
   withColumn,
   withMethod,
+  withSlip,
   withStake,
   type Draft,
   type Line,
@@ -99,6 +103,11 @@ function BetEditor({ raceId, onClose }: { raceId: string; onClose: () => void })
       ) : (
         <Skeleton className="m-6 h-64" />
       )}
+      <div className="mt-auto flex justify-end border-t border-border-strong px-4 py-3 sm:px-6">
+        <Button variant="outline" className="h-10" onClick={onClose}>
+          キャンセル
+        </Button>
+      </div>
     </Frame>
   );
 }
@@ -125,7 +134,7 @@ function Frame({
         className="left-0 top-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 border-0 p-0 sm:left-1/2 sm:top-1/2 sm:h-[min(56rem,92dvh)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:border"
       >
         <div className="flex flex-col gap-3 border-b border-border px-4 pb-3 pt-4 sm:px-6">
-          <div className="flex min-h-8 items-center justify-between gap-3 pr-8">
+          <div className="flex min-h-8 items-center justify-between gap-3">
             <DialogTitle className="text-base">{title}</DialogTitle>
             {head?.day}
           </div>
@@ -153,7 +162,7 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
     saved
       ? [draftOf(saved.race, saved.bets)]
       : target.preset
-        ? [target.preset.candidates.reduce(toggleCandidate, emptyDraft(target.preset.race))]
+        ? [draftWith(target.preset.race, target.preset.candidates)]
         : []
   );
   const [tab, setTab] = useState<TabKey>(() => {
@@ -203,6 +212,8 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
   const changes = saved && changesOf(saved.bets, slips.flatMap((x) => x.lines));
   const unsaved = changes ? changes.added.length + changes.removed.length > 0 : edited && points > 0;
 
+  const close = () => (unsaved ? setLeaving(true) : onClose());
+
   /** 購入候補と同じ馬券か。 */
   function knownOf(id: string) {
     const days = client.getQueriesData<EdgeDay>({ queryKey: ['edge', 'day'] }).map(([, data]) => data);
@@ -246,7 +257,7 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
   return (
     <Frame
       title={saved ? EDIT_TITLE : '購入を記録'}
-      onClose={() => (unsaved ? setLeaving(true) : onClose())}
+      onClose={close}
       head={
         saved
           ? undefined
@@ -293,7 +304,7 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
         {slips.length > 0 && (
           <ul
             aria-label="記録する馬券"
-            className={cn('flex max-h-52 flex-col gap-3 overflow-y-auto', busy && 'pointer-events-none opacity-50')}
+            className={cn('flex max-h-56 flex-col gap-3 overflow-y-auto', busy && 'pointer-events-none opacity-50')}
           >
             {slips.map(({ draft, lines }) => (
               <SlipGroup
@@ -311,6 +322,13 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
                   if (!line.own) setStakes((now) => ({ ...now, [line.type]: value }));
                 }}
                 onClear={(line) => edit(draft.race, (d) => clearLine(d, line))}
+                onSplit={(line) => edit(draft.race, (d) => splitLine(d, line))}
+                onSelect={({ type, group }) => {
+                  setTab(TABS.find((t) => t.types.includes(type))!.key);
+                  if (group != null) edit(draft.race, (d) => activate(d, type, group));
+                }}
+                selected={(line) => isCurrent(draft) && tab === line.type && draft.active[line.type] === line.group}
+                onAdd={(type) => edit(draft.race, (d) => activate(d, type))}
               />
             ))}
           </ul>
@@ -340,16 +358,9 @@ function Recorder({ target, saved: initial, onClose }: { target: RecordTarget; s
                 </>
               )}
             </p>
-            {saved && points > 0 && (
-              <Button
-                variant="outline"
-                className="h-10"
-                disabled={busy}
-                onClick={() => edit(saved.race, () => emptyDraft(saved.race, stakes))}
-              >
-                すべて外す
-              </Button>
-            )}
+            <Button variant="outline" className="h-10" disabled={busy} onClick={close}>
+              キャンセル
+            </Button>
             {saved && points === 0 ? (
               <Button variant="destructive" className="h-10" disabled={!unsaved || busy} onClick={submit}>
                 {changes?.removed.length}点を削除
@@ -375,6 +386,10 @@ function SlipGroup({
   onOpen,
   onStake,
   onClear,
+  onSplit,
+  onSelect,
+  selected,
+  onAdd,
 }: {
   race: RaceSummary;
   lines: Line[];
@@ -384,11 +399,18 @@ function SlipGroup({
   onOpen: () => void;
   onStake: (line: Line, value: number) => void;
   onClear: (line: Line) => void;
+  onSplit: (line: Line) => void;
+  /** 馬の一覧に戻して選び直す。 */
+  onSelect: (line: Line) => void;
+  selected: (line: Line) => boolean;
+  /** 同じ券種で、別の買い目を選び始める。 */
+  onAdd: (type: SlipType) => void;
 }) {
   const name = raceLabel(race);
+  const active = lines.find(selected);
   return (
     <li>
-      <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
+      <div className="flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
         {current ? (
           <span className="font-bold text-foreground">{name}</span>
         ) : (
@@ -402,17 +424,47 @@ function SlipGroup({
             {name}
           </button>
         )}
-        <span className="font-mono tabular-nums">{formatYen(totalOf(lines))}</span>
+        {active && (
+          <Button variant="outline" size="sm" className="ml-2 px-2" onClick={() => onAdd(active.type)}>
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            別の{active.type}を追加
+          </Button>
+        )}
+        <span className="ml-auto font-mono tabular-nums">{formatYen(totalOf(lines))}</span>
       </div>
       <ul className="mt-1 flex flex-col gap-1">
         {lines.map((line) => {
-          const { type, combos, stake, own } = line;
-          const label = `${name} ${own ? keyOf(type, combos[0]) : type}`;
+          const { type, combos, stake, text, group, own } = line;
+          const label = `${name} ${own || group != null ? keyOf(type, text) : type}`;
           return (
-            <li key={label} className="grid grid-cols-[3rem_minmax(0,1fr)_auto_auto] items-center gap-x-2">
-              <span className="text-sm font-bold">{type}</span>
-              <span className="truncate text-xs text-muted-foreground" title={combos.join('、')}>
-                {combos.length <= 3 ? combos.join('、') : `${formatCount(combos.length)}点`}
+            <li
+              key={group ?? (own ? keyOf(type, text) : type)}
+              className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2"
+            >
+              <span className="flex min-w-0 items-baseline gap-2">
+                <button
+                  type="button"
+                  aria-label={`${label}を選び直す`}
+                  aria-pressed={selected(line)}
+                  onClick={() => onSelect(line)}
+                  className={cn('grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-baseline rounded-sm text-left hover:underline', FOCUS)}
+                >
+                  <span className="text-sm font-bold">{type}</span>
+                  <span className={cn('break-words text-xs', selected(line) ? 'font-bold' : 'text-muted-foreground')}>
+                    {text}
+                    {combos.length > 1 && <>{'\u2002'}<span className="whitespace-nowrap">{formatCount(combos.length)}点</span></>}
+                  </span>
+                </button>
+                {group == null && combos.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`${label}の金額を馬ごとに決める`}
+                    onClick={() => onSplit(line)}
+                    className={cn('shrink-0 rounded-sm text-2xs text-muted-foreground underline underline-offset-2 hover:text-foreground', FOCUS)}
+                  >
+                    馬ごと
+                  </button>
+                )}
               </span>
               <Stake label={`${label}の1点の金額`} value={stake} onChange={(value) => onStake(line, value)} />
               <Button
@@ -444,10 +496,11 @@ function RaceForm({
   tab: TabKey;
   setTab: (tab: TabKey) => void;
 }) {
-  const { race, slip } = draft;
+  const { race } = draft;
+  const slip = slipOf(draft);
   const detail = useRaceDetail(race.race_id);
   const lines = linesOf(draft);
-  const setSlip = (change: (now: Slip) => Slip) => edit((d) => ({ ...d, slip: change(d.slip) }));
+  const setSlip = (change: (now: Slip) => Slip) => edit((d) => withSlip(d, change));
   const { types } = TABS.find((t) => t.key === tab)!;
   const horses = [...(detail.data?.entries ?? [])]
     .filter((e): e is Horse => e.post_position != null)

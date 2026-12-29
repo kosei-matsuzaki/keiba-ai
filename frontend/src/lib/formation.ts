@@ -31,13 +31,8 @@ export function formationsOf(type: string, combos: string[]): Formation[] | null
   return found && found.length * MIN_EACH <= combos.length ? found : null;
 }
 
-/** 点数に関わらず、1 つの買い方で表せる買い目なら、その形を返す。 */
-export function formationOf(type: string, combos: string[]): Formation | null {
-  const found = decompose(type, combos);
-  return found?.length === 1 ? found[0] : null;
-}
-
-function decompose(type: string, combos: string[]): Formation[] | null {
+/** 点数に関わらず、買い目を買い方に分ける。1 つにまとまらなければ、複数に分かれる。 */
+export function decompose(type: string, combos: string[]): Formation[] | null {
   const k = SIZE[type];
   const rows = combos.map(numbersOf);
   if (!k || rows.length === 0 || rows.some((r) => r.length !== k)) return null;

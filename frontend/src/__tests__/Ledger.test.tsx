@@ -101,7 +101,8 @@ describe('収支', () => {
     await user.click(screen.getByRole('button', { name: '券種 すべて' }));
     await user.click(screen.getByRole('option', { name: '複勝' }));
     await user.click(screen.getByRole('button', { name: '中山11R の馬券を編集' }));
-    await user.click(await screen.findByRole('button', { name: 'すべて外す' }));
+    await user.click(await screen.findByRole('button', { name: '中山11R 単勝を取り消す' }));
+    await user.click(screen.getByRole('button', { name: '中山11R 複勝を取り消す' }));
     await user.click(screen.getByRole('button', { name: '3点を削除' }));
     await waitFor(() => expect(deleteBets).toHaveBeenCalledWith(bets.slice(0, 3).map((b) => b.id)));
   });

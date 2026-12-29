@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 export function RecordButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
   return (
     <Button className="px-3 sm:px-4" onClick={onClick} disabled={disabled}>
-      <Plus className="h-4 w-4" aria-hidden="true" />
+      <Plus className="hidden h-4 w-4 sm:block" aria-hidden="true" />
       購入を記録
     </Button>
   );

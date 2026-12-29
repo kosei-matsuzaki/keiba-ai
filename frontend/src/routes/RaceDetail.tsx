@@ -92,12 +92,12 @@ export function RaceDetail() {
     <div className="flex flex-col gap-6 p-4 sm:p-6">
       <div className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2">
-          <Button asChild variant="ghost" size="sm" className="-ml-2 pl-2 pr-0">
+          <Button asChild variant="ghost" size="sm" className="-ml-2 px-2">
             <Link to={back} aria-label="レース一覧へ戻る">
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
                 {formatDayLabel(race.date)}
-                <span className="hidden min-[380px]:inline"> のレース一覧</span>
+                <span className="hidden min-[375px]:inline"> のレース一覧</span>
               </span>
             </Link>
           </Button>

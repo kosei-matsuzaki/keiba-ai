@@ -187,6 +187,24 @@ describe('購入の記録', () => {
     expect(sent()[0].points.map((p) => p.combo)).toEqual(['1-2', '1-3', '1-4', '2-3', '2-4', '3-4']);
   });
 
+  it('同じ券種で、別の買い目を続けて選び、金額を分けて 1 回で記録する', async () => {
+    const user = await open();
+    await user.click(button('馬連'));
+    expect(screen.queryByRole('button', { name: '別の馬連を追加' })).toBeNull();
+    await user.click(button('1番 馬1 1頭目'));
+    await user.click(button('2番 馬2 2頭目'));
+    await user.click(button('別の馬連を追加'));
+    expect(button('1番 馬1 1頭目')).toHaveAttribute('aria-pressed', 'false');
+    await user.click(button('3番 馬3 1頭目'));
+    await user.click(button('4番 馬4 2頭目'));
+    await user.click(button('中山8R 馬連 3-4の1点の金額を増やす'));
+    // 一覧の行を押すと、その買い目を選び直せる
+    await user.click(button('中山8R 馬連 1-2を選び直す'));
+    expect(button('1番 馬1 1頭目')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(button('記録する'));
+    expect(sent()[0].points.map((p) => [p.combo, p.stake])).toEqual([['1-2', 100], ['3-4', 200]]);
+  });
+
   it('記録に失敗したら、選択を残したまま開いておく', async () => {
     vi.mocked(createBetsBulk).mockRejectedValue(new Error('500'));
     const user = await open();
@@ -232,9 +250,10 @@ describe('購入した馬券の編集', () => {
     }]);
   });
 
-  it('すべて外すと、削除のボタンに変わる', async () => {
+  it('買い目をすべて取り消すと、削除のボタンに変わる', async () => {
     const user = await edit();
-    await user.click(button('すべて外す'));
+    await user.click(button('中山8R 単勝を取り消す'));
+    await user.click(button('中山8R 複勝を取り消す'));
     await user.click(button('2点を削除'));
     await waitFor(() => expect(deleteBets).toHaveBeenCalledWith([bets[0].id, bets[1].id]));
     expect(createBetsBulk).not.toHaveBeenCalled();
@@ -243,11 +262,11 @@ describe('購入した馬券の編集', () => {
   it('変更を保存していないときだけ、閉じる前に確認する', async () => {
     const user = await edit();
     await user.click(button('2番 馬2 単勝'));
-    await user.keyboard('{Escape}');
+    await user.click(button('キャンセル'));
     expect(screen.getByRole('alert')).toHaveTextContent('変更を保存していません。');
     await user.click(button('編集に戻る'));
     await user.click(button('2番 馬2 単勝'));
-    await user.keyboard('{Escape}');
+    await user.click(button('キャンセル'));
     expect(onClose).toHaveBeenCalled();
   });
 });
