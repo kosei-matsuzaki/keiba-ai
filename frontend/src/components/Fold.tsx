@@ -9,9 +9,6 @@ interface FoldProps {
   meta?: ReactNode;
   /** 行の右端に示す金額や成績。 */
   aside?: ReactNode;
-  /** 開閉を呼び出し側で管理するときに渡す。渡さなければ、畳んだ状態から始める。 */
-  open?: boolean;
-  onToggle?: () => void;
   /** 開いたときの中身。行ごとに上下 12px の余白を持たせる。無ければ、開けない行になる。 */
   children?: ReactNode;
 }
@@ -23,10 +20,9 @@ export function FoldList({ children }: { children: ReactNode }) {
   return <div className="divide-y divide-border rounded-sm bg-card">{children}</div>;
 }
 
-/** 押すと中身が開く 1 行。`FoldList` の中に並べる。 */
-export function Fold({ title, meta, aside, open, onToggle, children }: FoldProps) {
-  const [own, setOwn] = useState(false);
-  const shown = open ?? own;
+/** 押すと中身が開く 1 行。畳んだ状態から始める。`FoldList` の中に並べる。 */
+export function Fold({ title, meta, aside, children }: FoldProps) {
+  const [shown, setShown] = useState(false);
   const foldable = children != null;
   const row = (
     <>
@@ -54,7 +50,7 @@ export function Fold({ title, meta, aside, open, onToggle, children }: FoldProps
           <button
             type="button"
             aria-expanded={shown}
-            onClick={onToggle ?? (() => setOwn(!own))}
+            onClick={() => setShown(!shown)}
             className={cn(
               ROW,
               'rounded-sm transition-colors hover:bg-card-elevated focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary'

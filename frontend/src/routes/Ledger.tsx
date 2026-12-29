@@ -154,26 +154,17 @@ function Results({ bets, onRecord }: { bets: BetRecordOut[]; onRecord: (target: 
   );
 }
 
-/** 開催日ごとの明細。最も新しい日だけを開いておく。 */
+/** 開催日ごとの明細。 */
 function Days({ bets, onRecord }: { bets: BetRecordOut[]; onRecord: (target: RecordTarget) => void }) {
   const [limit, setLimit] = useState(DAYS);
-  const [toggledDays, setToggledDays] = useState<Set<string>>(new Set());
   const days = useMemo(() => groupByDay(bets), [bets]);
-  const toggle = (date: string) =>
-    setToggledDays((now) => {
-      const next = new Set(now);
-      if (!next.delete(date)) next.add(date);
-      return next;
-    });
 
   return (
     <>
       <FoldList>
-        {days.slice(0, limit).map(({ date, sum, races }, i) => (
+        {days.slice(0, limit).map(({ date, sum, races }) => (
           <Fold
             key={date}
-            open={(i === 0) !== toggledDays.has(date)}
-            onToggle={() => toggle(date)}
             title={
               <>
                 <span className="font-normal text-muted-foreground">{date.slice(0, 4)}年 </span>

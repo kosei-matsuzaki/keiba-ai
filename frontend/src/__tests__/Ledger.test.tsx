@@ -50,6 +50,11 @@ function open() {
 const totals = (label: string) =>
   screen.getAllByText(label).find((x) => x.tagName === 'DT')!.nextElementSibling!.textContent;
 const day = (name: RegExp) => screen.getByRole('button', { name });
+/** 12/26 の明細を開く。 */
+const unfold = async (user: ReturnType<typeof show>) => {
+  await screen.findByText('購入明細');
+  await user.click(day(/12\/26/));
+};
 
 beforeEach(() => {
   vi.mocked(deleteBets).mockReset().mockResolvedValue(undefined as never);
@@ -70,10 +75,12 @@ describe('収支', () => {
     expect(screen.getByText('ほかに結果待ち 1点')).toBeInTheDocument();
   });
 
-  it('明細は開催日ごとに畳み、最も新しい日だけを開く', async () => {
+  it('明細は開催日ごとに畳み、押した日だけを開く', async () => {
     const user = show();
     await screen.findByText('購入明細');
-    expect(day(/12\/26.*2レース・4点/)).toHaveAttribute('aria-expanded', 'true');
+    expect(day(/12\/26.*2レース・4点/)).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('link', { name: '中山11R' })).toBeNull();
+    await user.click(day(/12\/26/));
     expect(screen.getByRole('link', { name: '中山11R' })).toHaveAttribute('href', '/race/202606050811?date=2026-12-26');
     expect(screen.queryByRole('link', { name: '阪神11R' })).toBeNull();
     await user.click(day(/12\/20/));
@@ -100,6 +107,7 @@ describe('収支', () => {
     await screen.findByText('購入明細');
     await user.click(screen.getByRole('button', { name: '券種 すべて' }));
     await user.click(screen.getByRole('option', { name: '複勝' }));
+    await user.click(day(/12\/26/));
     await user.click(screen.getByRole('button', { name: '中山11R の馬券を編集' }));
     await user.click(await screen.findByRole('button', { name: '中山11R 単勝 5を削除' }));
     await user.click(screen.getByRole('button', { name: '中山11R 複勝 5,7を削除' }));
@@ -108,12 +116,13 @@ describe('収支', () => {
   });
 
   it('点数の多い券種は、買い方の形にまとめ、的中に含まれない馬を薄くする', async () => {
-    show(
+    const user = show(
       [2, 3].flatMap((a) => [1, 4, 5, 6].map((c) =>
         betOf({ bet_type: '三連単', combo: `${a}→${5 - a}→${c}`, paid: a === 3 && c === 5 ? 9000 : 0 })
       ))
     );
-    const first = await screen.findByText('1着');
+    await unfold(user);
+    const first = screen.getByText('1着');
     const rows = [...first.closest('dl')!.children].map((x) => x.textContent);
     expect(rows).toEqual(['1着23', '2着23', '3着1456']);
     expect(screen.getByText('8点 各100円')).toBeInTheDocument();
@@ -127,11 +136,12 @@ describe('収支', () => {
   });
 
   it('1 点ずつ並べる券種は、外れた買い目を薄くし、結果を待つ間は薄くしない', async () => {
-    show([
+    const user = show([
       betOf({ bet_type: '単勝', combo: '5', paid: 300 }), betOf({ bet_type: '単勝', combo: '7', paid: 0 }),
       betOf({ bet_type: 'ワイド', combo: '2-3' }),
     ]);
-    expect(await screen.findByRole('img', { name: '5' })).not.toHaveClass('opacity-30');
+    await unfold(user);
+    expect(screen.getByRole('img', { name: '5' })).not.toHaveClass('opacity-30');
     expect(screen.getByRole('img', { name: '7' })).toHaveClass('opacity-30');
     expect(screen.getByRole('img', { name: '2-3' })).not.toHaveClass('opacity-30');
   });
@@ -141,7 +151,8 @@ describe('収支', () => {
       betOf({ bet_type: '馬連', combo: `${i * 2 + 1}-${i * 2 + 2}`, paid: i === 3 ? 900 : 0 })
     );
     const user = show(many);
-    expect(await screen.findByRole('img', { name: '7-8' })).toBeInTheDocument();
+    await unfold(user);
+    expect(screen.getByRole('img', { name: '7-8' })).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: '1-2' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'ほか7点を表示' }));
     expect(screen.getByRole('img', { name: '1-2' })).toBeInTheDocument();
