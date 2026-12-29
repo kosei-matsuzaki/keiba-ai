@@ -204,11 +204,19 @@ uv run keiba-backup --keep 14       # 残す世代数を変更する
 
 ```bash
 node scripts/screenshots.mjs               # すべて
-node scripts/screenshots.mjs race-detail   # 1 枚のみ（race-list / race-detail / models / ledger）
+node scripts/screenshots.mjs race-detail   # 1 枚のみ（race-list / race-detail / race-detail-mobile / models / ledger）
 ```
 
-API と画面の起動、取り込み済みのデータ、学習済みのモデルが必要である。ない場合は空の画面が撮影される。
-Windows の Chrome または Edge を使用するため、playwright は不要である。撮影する日付とレースは、スクリプト冒頭の `SHOTS` で指定する。
+**画面写真は架空のデータだけで撮る。** 取り込んだデータは JRA-VAN の規約により外部に見せられないためである（[jra-van-migration.md](jra-van-migration.md)）。
+スクリプトはデモモードの Vite（ポート 5199）を自分で起動し、撮り終えると止める。API とデータベースは使用しない。
+
+- デモモードは `pnpm dev:demo`（`vite --mode demo`、設定は `frontend/.env.demo`）で、画面だけを開いて確かめることもできる。
+  ブラウザーの中の MSW が `frontend/src/demo/` の架空のデータを返し、`/api/*` の要求を実際の API へは流さない
+- 時計は 2026-12-27（日）13:32 に合わせる。午前のレースは確定し、午後のレースは発走前の状態で、いつ撮っても同じ画面になる
+- 馬名、騎手、レース名はすべて架空である。モデルの画面の成績の表は、[ai-model.md](ai-model.md) に載せた集計値に合わせてある
+- 画面にデモモードの印（`<html data-demo="msw">`）がなければ撮影しない。起動済みのデモモードを使う場合は `KEIBA_UI_BASE` に URL を指定する
+
+Windows の Chrome または Edge を使用するため、playwright は不要である。開くレースと押すボタンは、スクリプト冒頭の `SHOTS` で指定する。
 `dashboard.png` は対応する画面がなく、撮影の対象外である。
 
 ### テストとリント

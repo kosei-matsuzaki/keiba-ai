@@ -19,11 +19,21 @@ import './globals.css';
   }
 })();
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-      <Toaster />
-    </QueryClientProvider>
-  </React.StrictMode>
-);
+function render() {
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+        <Toaster />
+      </QueryClientProvider>
+    </React.StrictMode>
+  );
+}
+
+// デモモード (`pnpm dev:demo`) では、架空のデータを返す MSW を起動してから描画する。
+// 条件はビルドの時点で決まるため、通常のビルドには src/demo/ も msw も含まれない。
+if (import.meta.env.VITE_DEMO === '1') {
+  import('./demo/start').then(({ startDemo }) => startDemo()).then(render);
+} else {
+  render();
+}
