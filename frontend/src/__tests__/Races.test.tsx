@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -83,6 +83,7 @@ function renderRaces(path = '/race') {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${WEEKEND_DATE}T10:00:00+09:00`) });
   vi.mocked(fetchUpcomingRaces).mockResolvedValue(mockWeekend);
   vi.mocked(fetchRacesByDate).mockResolvedValue(mockDayRaces);
   vi.mocked(fetchRacesCalendar).mockResolvedValue({ days: [] });
@@ -98,6 +99,8 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe('Races', () => {
   it('今週末 / Past のタブを持たない', async () => {
     renderRaces();
@@ -106,7 +109,7 @@ describe('Races', () => {
     expect(screen.queryByRole('tab', { name: /今週末/ })).not.toBeInTheDocument();
   });
 
-  it('初めは次の開催日を開く', async () => {
+  it('初めは今日を開く', async () => {
     renderRaces();
     await waitFor(() => {
       expect(vi.mocked(fetchRacesByDate)).toHaveBeenCalledWith(WEEKEND_DATE);
@@ -184,6 +187,14 @@ describe('Races', () => {
       expect(await screen.findByRole('heading', { name: '12/27 (土)' })).toBeInTheDocument();
     });
 
+    it('日を指定しなければ、開催の無い今日を開いて次の開催を示す', async () => {
+      vi.setSystemTime(new Date('2098-12-28T10:00:00+09:00'));
+      renderRaces();
+      expect(await screen.findByRole('heading', { name: '12/28 (日)' })).toBeInTheDocument();
+      expect(await screen.findByText('次の開催')).toBeInTheDocument();
+      expect(screen.getByText('あと 7 日')).toBeInTheDocument();
+    });
+
     it('間の日からは、次の開催のレースへ移れる', async () => {
       const user = userEvent.setup();
       renderRaces('/race?date=2098-12-23');
@@ -202,14 +213,6 @@ describe('Races', () => {
       vi.mocked(fetchRacesCalendar).mockResolvedValue({ days: [] });
       renderRaces('/race?date=2098-12-28');
       expect(await screen.findByText('開催のない日')).toBeInTheDocument();
-    });
-  });
-
-  it('これからの開催が無ければ、最後の開催日を開く', async () => {
-    vi.mocked(fetchUpcomingRaces).mockResolvedValue({ races: [] });
-    renderRaces();
-    await waitFor(() => {
-      expect(vi.mocked(fetchRacesByDate)).toHaveBeenCalledWith('2026-08-22');
     });
   });
 });

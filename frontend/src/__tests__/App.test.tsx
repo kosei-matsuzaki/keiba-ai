@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -72,14 +72,17 @@ function renderAt(path: string) {
 
 // Mock fetch so React Query queries don't throw unhandled errors
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-24T10:00:00+09:00') });
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({}) }));
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe('Routing', () => {
   it('最初に表示されるのは Race 画面 (/race)', async () => {
     renderAt('/race');
-    // 見出しは選択中の日。今週末のレースが無ければ、最後に取り込んだ開催日を開く。
-    expect(await screen.findByRole('heading', { name: '8/22 (土)' })).toBeInTheDocument();
+    // 見出しは選択中の日。初めは今日を開く。
+    expect(await screen.findByRole('heading', { name: '8/24 (月)' })).toBeInTheDocument();
   });
 
   it('renders Models at /models', async () => {
@@ -153,7 +156,7 @@ describe('Routing', () => {
 describe('最新の情報に更新', () => {
   it('開いている画面の情報を読み直す', async () => {
     renderAt('/race');
-    await screen.findByRole('heading', { name: '8/22 (土)' });
+    await screen.findByRole('heading', { name: '8/24 (月)' });
     await waitFor(() => expect(fetchRacesByDate).toHaveBeenCalled());
     const before = vi.mocked(fetchRacesByDate).mock.calls.length;
     const button = screen.getByRole('button', { name: '最新の情報に更新' });

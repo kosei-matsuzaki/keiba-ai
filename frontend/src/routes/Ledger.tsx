@@ -46,14 +46,14 @@ function download(bets: BetRecordOut[]) {
 /** 収支 — 購入した馬券の成績と明細を見る画面。 */
 export function Ledger() {
   const { data, isPending, isError, refetch } = useBetList();
-  const { initial, today } = useRaceDays();
+  const { meetDay } = useRaceDays();
   const [target, setTarget] = useState<RecordTarget | null>(null);
   const bets = data?.items ?? [];
 
   return (
     <div className="flex min-w-0 flex-col gap-8 p-4 sm:p-6">
       <PageHeader title="収支">
-        <Button onClick={() => setTarget({ date: initial ?? today })}>
+        <Button onClick={() => setTarget({ date: meetDay })}>
           <Plus className="h-4 w-4" aria-hidden="true" />
           購入を記録
         </Button>

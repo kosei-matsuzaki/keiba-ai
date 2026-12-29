@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -33,6 +34,7 @@ import {
   fetchHealth,
   fetchRaceDetail,
   fetchRacesByDate,
+  fetchSchedule,
   fetchUpcomingRaces,
 } from '../lib/api';
 
@@ -147,11 +149,28 @@ describe('購入画面', () => {
     expect(await (await section('発走前')).findByText('試験中')).toBeInTheDocument();
   });
 
-  it('これからの開催が無ければ、最後の開催日の結果を開く', async () => {
-    vi.mocked(fetchUpcomingRaces).mockResolvedValue({ races: [raceOf(1, null, '2026-12-25')] });
-    vi.mocked(fetchDataCoverage).mockResolvedValue({ last_date: '2026-12-20' } as never);
+  it('開催の無い日は今日を開いて次の開催を示し、記録の画面は最後の開催日で開く', async () => {
+    vi.setSystemTime(new Date('2026-12-29T10:00:00+09:00'));
+    vi.mocked(fetchUpcomingRaces).mockResolvedValue({ races: [] });
+    vi.mocked(fetchRacesByDate).mockImplementation(async (date) => ({ races: date === '2026-12-29' ? [] : races }));
+    vi.mocked(fetchEdgeDay).mockRejectedValue(new Error('404'));
+    vi.mocked(fetchSchedule).mockResolvedValue({ days: [{ date: '2027-01-04', courses: ['中山', '京都'], graded: [] }] });
     renderBuy();
-    await waitFor(() => expect(fetchRacesByDate).toHaveBeenCalledWith('2026-12-20'));
+    expect(await screen.findByRole('heading', { name: '12/29 (火) の購入候補' })).toBeInTheDocument();
+    expect(await screen.findByText('次の開催')).toBeInTheDocument();
+    expect(screen.getByText('1/4 (月)')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '購入を記録' }));
+    expect(await screen.findByRole('button', { name: '開催日 2026/12/26 (土)' })).toBeInTheDocument();
+  });
+
+  it('出馬表のある次の開催日へ、ボタンで移り、今日へ戻れる', async () => {
+    vi.setSystemTime(new Date('2026-12-25T10:00:00+09:00'));
+    vi.mocked(fetchRacesByDate).mockImplementation(async (date) => ({ races: date === RACE_DAY ? races : [] }));
+    renderBuy();
+    await userEvent.click(await screen.findByRole('button', { name: '12/26 (土)' }));
+    expect(await screen.findByText('馬11')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '12/25 (金)' }));
+    expect(await screen.findByRole('heading', { name: '12/25 (金) の購入候補' })).toBeInTheDocument();
   });
 
   it('?date= で過去の開催日を開き、候補の成績を示す', async () => {
@@ -170,13 +189,6 @@ describe('購入画面', () => {
     expect(closed.getByText('240円')).toBeInTheDocument();
     expect(closed.getByText('240%')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '発走前' })).toBeNull();
-  });
-
-  it('出馬表が 1 つも無ければ、その旨を示す', async () => {
-    vi.mocked(fetchUpcomingRaces).mockResolvedValue({ races: [] });
-    vi.mocked(fetchDataCoverage).mockResolvedValue({ last_date: null } as never);
-    renderBuy();
-    expect(await screen.findByText('出馬表はまだありません')).toBeInTheDocument();
   });
 
   it('公開用の画面を閲覧用のパスワードで開くと、候補だけが見える', async () => {

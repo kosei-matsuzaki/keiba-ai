@@ -47,27 +47,25 @@ const SOON_MINUTES = 15;
 const RECENT_YEARS = 4;
 const IPAT = 'https://www.ipat.jra.go.jp/';
 
-/** 購入 — その日の購入候補を発走順に並べ、購入した馬券を記録する画面。過去の開催日も開ける。 */
+/** 購入 — その日の購入候補を発走順に並べ、購入した馬券を記録する画面。初めは今日を開き、過去の開催日も開ける。 */
 export function Buy() {
   const now = useNow();
   const owner = useIsOwner();
   const [params, setParams] = useSearchParams();
   const [target, setTarget] = useState<RecordTarget | null>(null);
-  const { today, days, initial, isPending, isError } = useRaceDays();
-  const date = params.get('date') ?? initial ?? '';
+  const { today, days, meetDay } = useRaceDays();
+  const date = params.get('date') ?? today;
   const select = (value: string) => setParams({ date: value }, { replace: true });
 
   const live = date >= today ? LIVE : {};
   const racesQuery = useQuery({
     queryKey: ['races', 'by_date', date],
     queryFn: () => racesByDate(date),
-    enabled: date !== '',
     ...live,
   });
   const edgeQuery = useQuery({
     queryKey: ['edge', 'day', date],
     queryFn: () => fetchEdgeDay(date),
-    enabled: date !== '',
     retry: false,
     ...live,
   });
@@ -84,26 +82,7 @@ export function Buy() {
     return (betsQuery.data?.items ?? []).filter((b) => ids.has(b.race_id));
   }, [betsQuery.data, races]);
 
-  if (!date) {
-    return (
-      <div className="flex flex-col gap-6 p-4 sm:p-6">
-        <PageHeader title="購入" />
-        {isPending ? (
-          <Skeleton className="h-96 w-full" />
-        ) : (
-          <EmptyState
-            message={isError ? 'レースを読み込めませんでした' : '出馬表はまだありません'}
-            description={
-              isError
-                ? '通信の状態を確認して、再度開いてください。'
-                : '出馬表が決まると、購入候補を発走の早い順に表示します。'
-            }
-          />
-        )}
-      </div>
-    );
-  }
-
+  const buttons = [...new Set([today, ...days])];
   const edges = new Map((edgeQuery.data?.races ?? []).map((r) => [r.race_id, r]));
   const picks = picksOf(edgeQuery.data?.races ?? []);
   const started = (r: RaceSummary) =>
@@ -115,7 +94,7 @@ export function Buy() {
   const closed = withPicks.filter(started);
   const ahead = races.filter((r) => !started(r));
   const waiting = ahead.filter((r) => !edges.has(r.race_id)).length;
-  const loading = racesQuery.isPending || edgeQuery.isPending;
+  const loading = racesQuery.isPending || (races.length > 0 && edgeQuery.isPending);
 
   const card = (race: RaceSummary) => (
     <RaceCard
@@ -132,8 +111,8 @@ export function Buy() {
   return (
     <div className="flex min-w-0 flex-col gap-8 p-4 sm:p-6">
       <PageHeader title={`${formatDayLabel(date)} の購入候補`} description={<Updated now={now} date={date} />}>
-        {days.length > 1 &&
-          days.map((d) => (
+        {buttons.length > 1 &&
+          buttons.map((d) => (
             <Button
               key={d}
               size="sm"
@@ -210,7 +189,7 @@ export function Buy() {
           <section className="flex min-w-0 flex-col gap-3 self-start">
             <SectionHeading
               aside={
-                <Button variant="outline" size="sm" onClick={() => setTarget({ date })}>
+                <Button variant="outline" size="sm" onClick={() => setTarget({ date: races.length > 0 ? date : meetDay })}>
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   購入を記録
                 </Button>

@@ -8,12 +8,12 @@ import { RaceCalendar } from '@/components/RaceCalendar';
 import { RacelessDay } from '@/components/RacelessDay';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useRaceDays } from '@/hooks/useRaceDays';
+import { useNow } from '@/hooks/useNow';
 import { useRacesByDate } from '@/hooks/useRacesByDate';
 import { cn } from '@/lib/cn';
 import { formatDayLabel, groupByCourse, isGraded, raceNumber, splitGrade } from '@/lib/races';
 import type { CourseSection } from '@/lib/races';
-import { clockOf } from '@/lib/raceTime';
+import { clockOf, jstDate } from '@/lib/raceTime';
 import { isRemote } from '@/lib/remote';
 import type { RaceSummary } from '@/types/api';
 
@@ -70,11 +70,11 @@ function CourseColumn({
   );
 }
 
-/** レース — 日を選び、その日のレース一覧を見る画面。購入候補は購入画面に表示する。 */
+/** レース — 日を選び、その日のレース一覧を見る画面。初めは今日を開く。購入候補は購入画面に表示する。 */
 export function Races() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const days = useRaceDays();
-  const date = searchParams.get('date') ?? days.initial ?? (days.isPending ? '' : days.today);
+  const today = jstDate(useNow());
+  const date = searchParams.get('date') ?? today;
   const select = (value: string) => setSearchParams({ date: value }, { replace: true });
 
   const { data, isPending, isError } = useRacesByDate(date);
@@ -86,7 +86,7 @@ export function Races() {
     <div className="grid gap-x-10 gap-y-8 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <div className="flex min-w-0 flex-col gap-8">
         <PageHeader
-          title={date ? formatDayLabel(date) : 'レース'}
+          title={formatDayLabel(date)}
           description={
             races.length > 0
               ? `${sections.map((s) => s.course).join('・')}で ${races.length} レース`
