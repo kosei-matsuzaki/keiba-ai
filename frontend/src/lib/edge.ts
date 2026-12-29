@@ -52,6 +52,11 @@ export function oddsNote(race: EdgeRace): string | null {
     : `暫定（発走 ${DECIDE_MINUTES} 分前に確定）`;
 }
 
+/** 前日までのオッズしかなく、購入候補をまだ選んでいないレースか (選ばない処理は ai/edge/service.py)。 */
+export const isEve = (race: EdgeRace, date: string) =>
+  race.odds === 'live' && race.odds_at != null && race.odds_at.slice(0, 10) < date;
+export const EVE_NOTE = '当日のオッズが発表されると、購入候補を表示します。';
+
 export interface Pick {
   raceId: string;
   runner: EdgeRunner;

@@ -19,7 +19,7 @@ import { useIsOwner } from '@/hooks/useHealth';
 import { useRaceDetail } from '@/hooks/useRaceDetail';
 import { isNotFoundError } from '@/lib/api';
 import { TrioList } from '@/components/TrioList';
-import { candidatesOf, oddsNote, picksOf, viewOf } from '@/lib/edge';
+import { candidatesOf, EVE_NOTE, isEve, oddsNote, picksOf, viewOf } from '@/lib/edge';
 import { formatCount, formatRatio } from '@/lib/formatters';
 import { groupByRace } from '@/lib/ledger';
 import { formatDayLabel, raceNumber, splitGrade, trackLabel } from '@/lib/races';
@@ -127,7 +127,7 @@ export function RaceDetail() {
         />
       ) : (
         <>
-          <Verdict edge={edge} isPending={edgeQuery.isPending} />
+          <Verdict edge={edge} date={race.date} isPending={edgeQuery.isPending} />
           {owner && <Bought race={race} edge={edge} isPending={edgeQuery.isPending} />}
           <section className="flex flex-col gap-3">
             <SectionHeading>出馬表</SectionHeading>
@@ -177,7 +177,7 @@ function Bought({ race, edge, isPending }: { race: Race; edge: EdgeRace | null; 
 }
 
 /** 購入候補。無いときは、最も近い馬の期待値を示して「無い」ことが分かるようにする。 */
-function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolean }) {
+function Verdict({ edge, date, isPending }: { edge: EdgeRace | null; date: string; isPending: boolean }) {
   const picks = useMemo(() => (edge ? picksOf([edge]) : []), [edge]);
   if (isPending) return <Skeleton className="h-20 w-full" />;
   if (!edge) {
@@ -187,6 +187,14 @@ function Verdict({ edge, isPending }: { edge: EdgeRace | null; isPending: boolea
         <p className="text-sm text-muted-foreground">
           オッズが揃っていないため、計算できません。
         </p>
+      </section>
+    );
+  }
+  if (isEve(edge, date)) {
+    return (
+      <section className="flex flex-col gap-2">
+        <SectionHeading>購入候補</SectionHeading>
+        <p className="text-sm text-muted-foreground">{EVE_NOTE}</p>
       </section>
     );
   }

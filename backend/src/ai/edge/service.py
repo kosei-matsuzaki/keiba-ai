@@ -237,13 +237,29 @@ def _predict(engine: Engine, odds_engine: Engine, race_ids: list[str]) -> dict[s
     with_all = _features(engine, signals[signals["race_id"].isin(pools)])
     full = _all_odds_model(str(folder)).predict(with_all) if len(with_all) else with_all
     combo_rows = dict(iter(full.groupby("race_id")))
+    eve = _on_eve(engine, {r: t["odds_at"] for r, t in taken.items()})
     for race_id, rows in pred.groupby("race_id").indices.items():
+        runners = _runners(pred.iloc[rows], reasons.take(rows))
+        triples = []
+        if race_id in eve:
+            for h in runners:
+                h["pick_win"] = h["pick_place"] = False
+        elif race_id in combo_rows:
+            triples = trio.trio_picks(combos["model"], pools[race_id], combo_rows[race_id])
         result[race_id] = {
-            "source": "model", "odds": state[race_id], **taken[race_id],
-            "runners": _runners(pred.iloc[rows], reasons.take(rows)),
-            "trio": trio.trio_picks(combos["model"], pools[race_id], combo_rows[race_id]) if race_id in combo_rows else [],
+            "source": "model", "odds": state[race_id], **taken[race_id], "runners": runners, "trio": triples,
         }
     return result
+
+
+def _on_eve(engine: Engine, odds_at: dict[str, str | None]) -> set[str]:
+    """前日までのオッズしか無いレース。
+
+    前日は売れている票が少なく、割安に見える馬が大幅に増えるため、購入候補を出さない。
+    """
+    with session_scope(engine) as s:
+        days = s.execute(select(Race.race_id, Race.date).where(Race.race_id.in_(list(odds_at)))).all()
+    return {r for r, day in days if (odds_at[r] or day)[:10] < day}
 
 
 def _features(engine: Engine, signals: pd.DataFrame, since: str | None = None) -> pd.DataFrame:

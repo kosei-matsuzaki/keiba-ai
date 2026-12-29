@@ -337,6 +337,18 @@ describe('RaceDetail — 購入候補と出馬表', () => {
     expect(screen.queryByText(/1点中/)).not.toBeInTheDocument();
   });
 
+  it('前日までのオッズしか無ければ、予想だけを示して当日のオッズを待つ', async () => {
+    vi.mocked(fetchEdgeRace).mockResolvedValue({
+      ...edge, source: 'model', odds: 'live', odds_at: '2024-05-31 20:55:00',
+      runners: edge.runners.map((r) => ({ ...r, pick_win: false, pick_place: false })),
+    });
+    renderRaceDetail();
+    expect(await screen.findByText('当日のオッズが発表されると、購入候補を表示します。')).toBeInTheDocument();
+    expect(screen.queryByText(/購入候補はありません/)).toBeNull();
+    expect(screen.queryByText(/暫定/)).toBeNull();
+    expect(screen.getAllByText('期待値').length).toBeGreaterThan(0);
+  });
+
   it('最初は単勝の予測とオッズを表示する', async () => {
     vi.mocked(fetchEdgeRace).mockResolvedValue(edge);
     renderRaceDetail();

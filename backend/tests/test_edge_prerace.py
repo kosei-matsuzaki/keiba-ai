@@ -155,6 +155,23 @@ def test_model_that_knows_the_result_is_never_used(predict):
     assert predict(missing=(RACE,)) is None
 
 
+def test_no_candidates_from_the_odds_of_the_day_before(predict, monkeypatch, tmp_path):
+    from db.jravan_import import odds_rows, write_odds
+
+    def candidates() -> tuple[bool, bool, int]:
+        race = predict()
+        return race["runners"][0]["pick_win"], race["runners"][0]["pick_place"], len(race["trio"])
+
+    monkeypatch.setattr(service, "usable_variant", lambda signals: None if signals.empty else "full")
+    monkeypatch.setattr(service, "_trio", lambda folder: {"model": None})
+    monkeypatch.setattr(service.trio, "load_odds", lambda s, race_id, *, confirmed: {"三連複": {}})
+    monkeypatch.setattr(service.trio, "trio_picks", lambda model, odds, rows: [{"numbers": [1, 2, 3]}])
+    assert candidates() == (True, False, 1)
+    write_odds(make_odds_engine(tmp_path / "odds.db"), odds_rows([_record(POST - timedelta(hours=14), 9.0)], "x"))
+    assert candidates() == (False, False, 0)
+    assert predict()["runners"][0]["ev_win"] == 4.5  # 予想は前日から見られる
+
+
 def test_trio_uses_the_model_with_all_odds(predict, monkeypatch):
     monkeypatch.setattr(service, "usable_variant", lambda signals: None if signals.empty else "full")
     monkeypatch.setattr(service, "_trio", lambda folder: {"model": None})

@@ -139,6 +139,17 @@ describe('購入画面', () => {
     expect(screen.getByText('オッズ待ち 1レース')).toBeInTheDocument();
   });
 
+  it('前日までのオッズしか無いレースは、当日のオッズを待つことを示す', async () => {
+    vi.setSystemTime(new Date('2026-12-25T21:00:00+09:00'));
+    vi.mocked(fetchEdgeDay).mockResolvedValue({
+      date: RACE_DAY,
+      races: races.map((r) => ({ ...picksFor(r.race_id, '2026-12-25 20:55:00'), runners: [edgeRunner({})] })),
+    });
+    renderBuy(`/buy?date=${RACE_DAY}`);
+    expect(await screen.findByText('当日のオッズが発表されると、購入候補を表示します。')).toBeInTheDocument();
+    expect(screen.queryByText('購入候補はありません。')).toBeNull();
+  });
+
   it('三連複は試験中と示す', async () => {
     const trio = [{ numbers: [3, 5, 12], odds: 42.1, p: 0.03, ev: 1.26, paid: null }];
     vi.mocked(fetchEdgeDay).mockResolvedValue({

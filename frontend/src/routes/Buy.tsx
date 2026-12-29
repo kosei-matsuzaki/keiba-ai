@@ -27,6 +27,8 @@ import { cn } from '@/lib/cn';
 import {
   BET_LABEL,
   DECIDE_MINUTES,
+  EVE_NOTE,
+  isEve,
   picksOf,
   placeRange,
   recentRoi,
@@ -93,7 +95,10 @@ export function Buy() {
   const open = withPicks.filter((r) => !started(r));
   const closed = withPicks.filter(started);
   const ahead = races.filter((r) => !started(r));
-  const waiting = ahead.filter((r) => !edges.has(r.race_id)).length;
+  const waiting = ahead.filter((r) => {
+    const edge = edges.get(r.race_id);
+    return !edge || isEve(edge, r.date);
+  }).length;
   const loading = racesQuery.isPending || (races.length > 0 && edgeQuery.isPending);
 
   const card = (race: RaceSummary) => (
@@ -155,7 +160,7 @@ export function Buy() {
                   ) : (
                     <p className="text-sm text-muted-foreground">
                       {waiting === ahead.length
-                        ? 'オッズが揃うと、購入候補を表示します。'
+                        ? EVE_NOTE
                         : '購入候補はありません。'}
                     </p>
                   )}
